@@ -12,7 +12,7 @@ The standard is `.claude/rules/web-ui.md`. This skill is the procedure. The one 
 
 ## 1. Set up something worth measuring
 - Use the production build; development mode is several times slower and misleads: `corepack pnpm --filter @renderism/web build`, then `corepack pnpm --filter @renderism/web exec next start --hostname 127.0.0.1 --port <a free port, not 3100>`.
-- Use a heavy project. If the seed script from issue #55 exists, use it (20 views, 6 versions each, long chat). Until then, `node evals/seed.ts cafe` plus what you can add at no cost. Point `RENDERISM_DATA_DIR` at a scratch folder so the owner's projects are untouched. Make no paid call to get test data.
+- Use a heavy project. If the seed script from issue #55 exists, use it (20 views, 6 versions each, long chat). Until then, `node evals/seed.ts sample-building` plus what you can add at no cost. Point `RENDERISM_DATA_DIR` at a scratch folder so the owner's projects are untouched. Make no paid call to get test data.
 - Open the page in the browser pane at 1440 px wide.
 
 ## 2. Measure

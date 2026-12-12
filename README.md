@@ -26,7 +26,7 @@ The app listens on localhost only and has no login. Project data (database, uplo
 | `packages/render` | Photoreal rendering: image handling, Nano Banana 3 client, render prompt, structure check, render jobs |
 | `packages/blender` | Persistent headless Blender worker (`worker/server.py`), its client and job types |
 | `packages/agent` | Agent harness: system prompt, project tools, hooks, session runner |
-| `evals` | Test fixtures and the script that makes a project from one (`node evals/seed.ts cafe`) |
+| `evals` | Test fixtures and the script that makes a project from one (`node evals/seed.ts sample-building`) |
 | `spikes` | Phase 0 throwaway scripts |
 
 ## Checks

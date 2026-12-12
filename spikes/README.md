@@ -18,9 +18,7 @@ Throwaway scripts that answer the four risk questions in `docs/PLAN.md` before a
 | 3 | `corepack pnpm spike:video` | `HIGGSFIELD_API_KEY` (combined `KEY_ID:KEY_SECRET`, or key ID plus `HIGGSFIELD_API_SECRET`); uses spike 1 frames if present, else the Blender base frames | Start + end frame video: does the architecture stay stable? |
 | 4 | `corepack pnpm spike:agent` | `ANTHROPIC_API_KEY`, spike 0 | Agent SDK custom tool → Blender → image back to Claude, in a loop |
 
-| 5 | `cd spikes && node --env-file-if-exists=../.env.local 05-snapshot-style.ts AB` | `GEMINI_API_KEY`, your own images in `spikes/out/snap/` (`view1.jpg`, `view2.jpg`, `style1.webp`, `style2.jpg`) | A modelling-app screenshot straight to a render: A = written style only, B = style reference images passed whole; `C` renders the second view with material crops from the first |
-
-Spikes 1–3 and 5 call paid APIs (a handful of images, one 5 s clip). Spike 4 is capped at $2.
+Spikes 1–3 call paid APIs (a handful of images, one 5 s clip). Spike 4 is capped at $2.
 
 The first Cycles render on a Mac compiles Metal kernels once (several minutes); later runs start immediately.
 

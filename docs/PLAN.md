@@ -30,7 +30,7 @@ The user uploads views of the design and, optionally, style references. No 3D mo
 5. **Cross-view comparison.** The agent puts each shared element from the chosen renders side by side and re-renders the view that departs, up to two rounds. What remains is reported as a note on the render.
 6. **Delivery.** "Download 4K" upscales the chosen render once, stores it and downloads it.
 
-Measured on the café fixture (two views): about six renders and six minutes for a first run, $0.18 for images and about $1 for the agent. Open faults: renders read as renders, the surroundings beyond the plot are invented per view, colour can drift between views, and the camera occasionally moves, and a render that goes through several correction rounds starts to look over-processed.
+The time and cost of a run are to be measured again from scratch (C1). Open faults: renders read as renders, the surroundings beyond the plot are invented per view, colour can drift between views, and the camera occasionally moves, and a render that goes through several correction rounds starts to look over-processed.
 
 ## 3. What has to become true
 
@@ -94,13 +94,13 @@ Guidance from the image model's maker, render-engine makers and architectural ph
 
 Issue numbers are those in `ljakupi/renderism`. The issue is the specification; the tables here are an index.
 
-**Definition of "mastered"** (closes milestones 1 to 3): on the benchmark set (café exterior × 2, Modern House exterior × 2 and interior × 2) the owner signs off every image at 4K as indistinguishable from a photograph, with no geometry change that the app did not report and no mismatch between views.
+**Definition of "mastered"** (closes milestones 1 to 3): on the benchmark set (two exterior views supplied by the owner and kept out of git, Modern House exterior × 2 and interior × 2) the owner signs off every image at 4K as indistinguishable from a photograph, with no geometry change that the app did not report and no mismatch between views.
 
 ### Milestone 0 — Groundwork
 
 | ID | Issue | Result |
 |---|---|---|
-| G1 | #1 Test fixtures in the repo | Café views and the SketchUp file under `evals/fixtures`, one command to make a project from them |
+| G1 | #1 Test fixtures in the repo | A drawn sample building and the SketchUp file under `evals/fixtures`, one command to make a project from them; the owner's own views stay in `evals/local`, out of git |
 | G2 | #2 `CLAUDE.md` and working rules | A new session can run, test and follow the rules without being told |
 | G3 | #3 Issue and pull request templates, labels, milestones | Every issue has the same sections |
 | G4 | #4 Checks on every pull request | Dropped: no checks on GitHub for now; tests run locally |
@@ -131,7 +131,7 @@ Issue numbers are those in `ljakupi/renderism`. The issue is the specification; 
 
 | ID | Issue | Result |
 |---|---|---|
-| C1 | #21 Clean re-run of the café project | The rules added after the last run are verified from scratch |
+| C1 | #21 Clean first run on the owner's views | The consistency rules are verified from scratch |
 | C2 | #22 Automatic retry when the camera moved | A reframed render is retried before the agent sees it |
 | C3 | #23 Fixed surroundings | What lies beyond the plot is decided once |
 | C4 | #24 Cross-view colour check | Colour differences of a shared element are measured, not eyeballed |

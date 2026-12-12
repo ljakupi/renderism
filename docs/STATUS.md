@@ -24,7 +24,7 @@ Known limits:
 - Not built yet: opening model files, floor-plan reading, materials and furniture libraries, video, tour. All but SketchUp files are parked (see the last section).
 
 ## Existing-design path (first plan, section 4.8) — done (2026-12-12)
-Asked for after the first real test (two screenshots of a finished design plus two style samples), which the Phase 1 agent could not handle: it had no way to look at uploaded images and no render tool.
+Added because the Phase 1 agent could not handle a finished design supplied as images: it had no way to look at uploaded images and no render tool.
 
 What exists:
 - **Start choice in the upload step:** "I already have a design" or "Start from scratch", changeable later. Separate drop zones for views of the design and for style references, with thumbnails.
@@ -35,54 +35,44 @@ What exists:
 - **Renders gallery:** one card per view, versions kept, original/render compare slider, download, caveats written by the agent, "Create renders" button that starts the whole run.
 - **Costs:** each render and upscale is written to the ledger and counted against the budget, at estimated prices ($0.05 per 2K image, $0.11 per 4K) until real billed figures replace them.
 
-Verified in the app on the test project (two views, two style references), 2026-12-12:
-- First run ("Create renders"): brief written, both views rendered with the same materials and light. The agent corrected two errors by itself (extra panel joints on a neighbouring wall; a road and a parked car where the model has lawn and an empty car park) and listed what still differs. 3 min 40 s, $0.62 ($0.42 agent, four renders at an estimated $0.05).
-- Follow-up asking to move the café tables behind the glass: **not achieved.** Three further renders all kept a row of tables outside. The agent said so, kept the chosen render, did not make the 4K version it had been asked for, and suggested re-exporting the view with visible glass. $0.38 for that turn.
-- 4K version of the other view: 5760 × 2852, about 35 s, $0.15 for the turn.
-- Gallery, compare slider, version strip, notes, 4K download link, brief editing, switching start mode: all work. Production build passes.
+Checked in the app at the time: gallery, compare slider, version strip, notes, 4K download link, brief editing, switching start mode; production build passes. The results of the trial runs were removed on 2026-12-13 (see "Testing starts again from nothing" below).
 
-Fixed along the way (a Phase 1 fault): the agent's cost per turn was over-counted on continued conversations, because the SDK's `total_cost_usd` is a running total for the conversation. Cost and the per-turn cap are now worked out from each turn's own token usage (checked against the SDK's figures). Only the two test projects had wrong rows; they were corrected.
+Fixed along the way (a Phase 1 fault): the agent's cost per turn was over-counted on continued conversations, because the SDK's `total_cost_usd` is a running total for the conversation. Cost and the per-turn cap are now worked out from each turn's own token usage (checked against the SDK's figures).
 
 Known limits:
-- Fully transparent glass in a model view is easy for the image model to misplace (seen: a glazed café front rendered as set back, with tables outside). Correction rounds did not fix it; a view exported with tinted glass or visible frames should.
+- Fully transparent glass in a model view is easy for the image model to misplace. Correction rounds did not fix it; a view exported with tinted glass or visible frames should.
 - Surroundings outside the model (sky, background trees, streets) are invented per render and can differ between views.
-- The image model may restyle secondary things it was not told about (in the test: a neighbouring warehouse got metal cladding). The agent is told to report these as caveats.
+- The image model may restyle secondary things it was not told about. The agent is told to report these as caveats.
 - Model and CAD files can be stored but not opened yet; HEIC and other formats sharp cannot read are not supported as views.
 - Renders run one at a time; a 12 to 20 view project has not been tested.
 - Not built for this path yet: video, the gallery-style tour.
 
 ## Working size, view map and cross-view consistency — done (2026-12-12)
-Asked for after reviewing the first café renders: the neighbour's wall looked different in the two views, the aerial view kept the modelling program's stand-in trees, and renders should be made small while iterating, with 4K only on request. None of this was in the plan; it is described in section 2 of the plan (and in sections 4.8 and 4.9 of the first plan, `archive/PLAN-v1.md`).
+Asked for by the owner after the first renders: something that two views share could look different in each, the modelling program's stand-in trees survived into a render, and renders should be made small while iterating, with 4K only on request. None of this was in the plan; it is described in section 2 of the plan (and in sections 4.8 and 4.9 of the first plan, `archive/PLAN-v1.md`).
 
 What changed:
-- **Working size.** Every render is 1K (1426 × 704 for these 2:1 views), about 16 s and an estimated $0.03. The agent has no upscale tool any more.
-- **4K on request.** A "Download 4K" button on each render makes the 4K version (5704 × 2816, about half a minute, estimated $0.11), stores it and downloads it; later downloads use the stored file. Two clicks share one job; the budget is checked first.
+- **Working size.** Every render is 1K (about 1400 px wide), about 16 s and an estimated $0.03. The agent has no upscale tool any more.
+- **4K on request.** A "Download 4K" button on each render makes the 4K version (about half a minute, estimated $0.11), stores it and downloads it; later downloads use the stored file. Two clicks share one job; the budget is checked first.
 - **View map.** Before anything is rendered the agent works out where each camera stands and lists every element that more than one view shows, with its place in each frame. Saved with the brief (`brief_views`, migration 3) and shown in the app under "Views and shared elements".
 - **Scene brief covers the site.** Neighbours (material, and joints or none), trees (species, size, crown), vehicles and furniture each get one definite appearance. The fixed render rules now forbid invented joints, panels and openings on plain surfaces, and say that trees, cars and furniture in a model view are stand-ins to be replaced by the real thing in the same place.
-- **Reference crops.** Other views get crops of each shared element from the accepted hero render: materials and whole objects (the neighbour's wall, a cypress, the car), each named with where it sits in the target frame. Crops under 100 px on a side are refused and small ones are enlarged before they are sent.
+- **Reference crops.** Other views get crops of each shared element from the accepted hero render: materials and whole objects (a neighbour's wall, a tree, a car), each named with where it sits in the target frame. Crops under 100 px on a side are refused and small ones are enlarged before they are sent.
 - **Cross-view comparison.** After rendering, the agent puts each shared element from the chosen renders side by side, enlarged, and re-renders the view that departs from the hero (up to two rounds). When versions trade faults, the building's own facade wins over neighbours and background.
 - Agent effort raised from medium to high, step limit from 40 to 60.
 
-Verified in the app on a fresh copy of the café project (two views, two style references), 2026-12-12:
-- **First run:** 5 min 54 s, 6 renders. View map and brief written; neighbour warehouse plain grey render without joints in both views; Italian cypresses in both views (no stand-in trees left); the same white car; the café tables are inside the glass this time. Cost $1.19: agent $1.01, renders $0.18.
-- **Not right after the first run:** the café walls were a cooler grey in the aerial view than in the car park view. The agent noticed, tried twice, then kept the first attempt and explained it as shade. A follow-up message ("they are the same walls, make them match") fixed it in two renders (1 min 50 s, $0.66); the rule about hue in shade and the order of priorities were added to the agent's instructions afterwards and have not been re-run from scratch.
-- **Still off in the chosen renders,** all reported by the agent as notes: a faint vertical crease on the warehouse wall in the aerial view, the warehouse a lighter grey there than at eye level, an invented background (a pitched-roof house where the model has a flat white roof), slightly over-sharp cypress foliage in the aerial view.
-- **Wasted renders:** the first two attempts of the car park view moved the camera closer; the structure score (0.32 against 0.74) flagged them and the third attempt kept the framing. Seen once; cause unknown.
-- "Download 4K" in the viewer: file made (5704 × 2816), charged once, button turns into a plain download link. The automatic download after the wait could not be observed in the test browser.
-- Type checks clean, 22 tests pass.
+Not verified: the rule that the same surface keeps its hue in shade, and the order of priorities when versions trade faults, are in the agent's instructions and have not been checked by a run from scratch (#21). The automatic download after "Download 4K" could not be observed in the test browser. Type checks clean, 22 tests pass. The results of the trial runs were removed on 2026-12-13.
 
-Fixed along the way (my earlier fix was incomplete): the agent's cost per turn left out output tokens. The assistant messages the SDK yields while streaming carry only the usage from the start of a reply; the output count arrives in the stream's closing event. The earlier check used two replies of three and four output tokens, so it did not show. Turn cost now merges both reports per reply, and on a new conversation the SDK's own total is used as a floor. The two turns of this test project were recorded as $0.49 and $0.51 and are corrected to $1.01 and $0.60 (from the SDK's running totals). No other project had rows written by the faulty version. The new accounting is covered by a unit test with figures from this run; it has not yet priced a live turn.
+Fixed along the way (my earlier fix was incomplete): the agent's cost per turn left out output tokens. The assistant messages the SDK yields while streaming carry only the usage from the start of a reply; the output count arrives in the stream's closing event. The earlier check used two replies of three and four output tokens, so it did not show. Turn cost now merges both reports per reply, and on a new conversation the SDK's own total is used as a floor. The new accounting is covered by a unit test; it has not yet priced a live turn.
 
 Known limits (in addition to those above):
-- The agent now costs more than the images: about $1 for a two-view project at high effort, against $0.18 for six renders. Medium effort would roughly halve the thinking, untested with the new flow.
-- Consistency is checked by the agent's eyes on crops, not guaranteed by geometry. Two views pass; a 12 to 20 view project has not been tried.
+- At high effort the agent costs more than the images. Both are to be measured again (#27). Medium effort would roughly halve the thinking, untested with the new flow.
+- Consistency is checked by the agent's eyes on crops, not guaranteed by geometry. A 12 to 20 view project has not been tried.
 - Background beyond the model is still invented per view.
 
 ## Roadmap version 2 and groundwork — done (2026-12-12)
 The direction changed: static renders only until they are indistinguishable from photographs; images and SketchUp files as inputs; video, the tour website, floor-plan reading and other formats parked. The plan was rewritten (`PLAN.md`; the first plan is in `archive/PLAN-v1.md`) and split into GitHub issues with acceptance criteria, to be implemented one at a time.
 
 What was added:
-- **Fixtures** under `evals/fixtures`: the café views and style references, and a SketchUp file (`modern-house-furnished.skp`). `node evals/seed.ts <fixture>` creates a local project from one, at no cost.
+- **Fixtures** under `evals/fixtures`: a SketchUp file (`modern-house-furnished.skp`) and, since 2026-12-13, a drawn sample building. `node evals/seed.ts <fixture>` creates a local project from one, at no cost.
 - **`CLAUDE.md`** with commands, layout, rules and the way to work on an issue; an issue template and a pull request template.
 - **Milestones and issues** in `ljakupi/renderism`: groundwork, photographic realism, correct and consistent from images, SketchUp files, workflow for stills, and parked work.
 
@@ -117,6 +107,19 @@ The owner chose the look from a reference image: blue, yellow and grey, a simple
 
 Measured: text contrast of every text token on every ground it is used on is at least 4.5:1 (lowest: status text on its tint, 4.7:1); white on blueprint is 8.3:1. Checked in the browser at 1440 px: `/brand`, the project list and one project, no console errors.
 Not done: the layout itself (phases as navigation, tool rail, floating panels) is issue #56. The colours were chosen by eye from the reference and on one screen; they have not been checked on a second display.
+
+## Redesign of the working area (2026-12-13)
+
+The owner rejected the structure of the project screen and agreed a new one: phases across the top, the tool rail and the list of views on the left, the canvas, and the assistant alone on the right; the render brief and the activity list leave the page. Pictures: `docs/design/redesign/index.html`. Issues #56 to #61. Nothing of it is built.
+
+## Testing starts again from nothing (2026-12-13)
+
+At the owner's request the images, results and records of the earlier trial runs were removed from the repository and from the issues, so that the next tests are made from scratch on the new interface. The general rules those runs led to remain (in the agent's instructions, `CLAUDE.md` and the issues).
+
+- **Free checks** use `evals/fixtures/sample-building`: two flat-shaded views of a generic building and two colour boards, drawn by a script for this repository.
+- **Quality is judged on the owner's own views**, which are never in git: they live in `evals/local/` (ignored), and `node evals/seed.ts <name>` finds fixtures there too.
+- **Nothing about render quality, consistency, time or cost is verified at present.** `evals/calibration/` is empty until #21 has been run.
+- Commits before this date still contain the removed files; the owner chose not to rewrite history.
 
 ## Next
 Groundwork that is still open (the benchmark runner, the reference photographs, the live cost check), then the realism judge and baseline (Q1, Q2) and the SketchUp reader decision (S1). The order is in `PLAN.md`, section 6.

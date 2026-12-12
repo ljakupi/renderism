@@ -1,5 +1,6 @@
 // Creates a local project from a fixture folder, at no API cost:
-//   node evals/seed.ts <fixture name>        (for example: cafe, modern-house)
+//   node evals/seed.ts <fixture name>        (for example: sample-building, modern-house)
+// Fixtures are folders under evals/fixtures (in git) or evals/local (the owner's own files, never in git).
 // Prints the project id and its address in the app.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -8,13 +9,15 @@ import { createProject, INPUT_KINDS, saveInput, START_MODES, updateProject, type
 
 type Fixture = { title: string; startMode: StartMode; inputs: { file: string; kind: InputKind }[] };
 
-const fixturesDir = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures");
-const available = () => readdirSync(fixturesDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtureDirs = [resolve(here, "fixtures"), resolve(here, "local")];
+const available = () => fixtureDirs.filter((d) => existsSync(d)).flatMap((d) => readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
 
 export function readFixture(name: string): { dir: string; fixture: Fixture } {
-  const dir = resolve(fixturesDir, name);
+  const safe = /^[a-z0-9-]+$/.test(name);
+  const dir = (safe && fixtureDirs.map((d) => resolve(d, name)).find((d) => existsSync(resolve(d, "fixture.json")))) || resolve(fixtureDirs[0]!, name);
   const manifest = resolve(dir, "fixture.json");
-  if (!/^[a-z0-9-]+$/.test(name) || !existsSync(manifest)) throw new Error(`unknown fixture "${name}"; available: ${available().join(", ")}`);
+  if (!safe || !existsSync(manifest)) throw new Error(`unknown fixture "${name}"; available: ${available().join(", ")}`);
   const fixture = JSON.parse(readFileSync(manifest, "utf8")) as Fixture;
   if (!fixture.title || !START_MODES.includes(fixture.startMode)) throw new Error(`${manifest}: needs a title and a valid startMode`);
   for (const input of fixture.inputs) {

@@ -152,7 +152,7 @@ export function createProjectTools(projectId: string, signal: AbortSignal) {
       samples: z.array(z.object({
         from: z.string().describe("An accepted render of this building from another view"),
         box,
-        what: z.string().max(300).describe("What the crop shows, by its name in the view map, and where that element is in THIS frame, e.g. 'neighbour warehouse wall: plain smooth concrete, no joints; in this frame it is the long wall along the top left edge, seen from above' or 'facade render'"),
+        what: z.string().max(300).describe("What the crop shows, by its name in the view map, and where that element is in THIS frame, e.g. 'neighbouring building's wall: plain smooth concrete, no joints; in this frame it is the long wall along the top left edge, seen from above' or 'facade render'"),
       })).max(10).default([]).describe("Reference crops from accepted renders of other views: one per material or object that this view shares with them"),
       fix: z.object({
         render: z.string().describe("The earlier attempt to correct"),

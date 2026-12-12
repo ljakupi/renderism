@@ -16,7 +16,7 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 | One package's tests | `corepack pnpm --filter @renderism/render test` |
 | Production build of the app | `corepack pnpm --filter @renderism/web build` |
 | Run the app | `corepack pnpm dev`, then http://localhost:3100 (launch config `renderism-web` in `.claude/launch.json`) |
-| Project from a fixture, free | `node evals/seed.ts cafe` or `node evals/seed.ts modern-house` |
+| Project from a fixture, free | `node evals/seed.ts sample-building` or `node evals/seed.ts modern-house` |
 | Implement issues, test-first | `/implement-issue 5 29` or `/implement-issue G5 S1` (see "Working on an issue") |
 | Check an issue's branch | `/verify-issue 5` |
 | One real agent turn, paid | in `packages/agent`: `node --env-file-if-exists=../../.env.local scripts/try-turn.ts "<message>"` |

@@ -85,14 +85,12 @@ Status per spike, plus API facts checked against official docs on 2026-12-11. Up
 - **Cube faces are out** as a finishing path. If tiles are needed for loading performance, cut them from the finished equirect.
 - **Fallback stays** Cycles-only panoramas (no AI finish) for nodes that fail QA.
 
-### Spike 5 notes (modelling-app screenshot straight to a render, with style references)
+### Notes on rendering straight from a modelling-app screenshot, with style references
 
-Run after Phase 1 on a real two-view project (SketchUp-style screenshots, 1477×729) with two style reference images of other buildings. Script: `spikes/05-snapshot-style.ts`.
-
-- **Geometry holds without a Blender scene.** The screenshot as IMAGE 1 plus fidelity rules gave a photoreal 2852×1408 image with the building, openings, canopy, boundary wall, paving and parking bays in place. ~20–35 s per image; with no `aspect_ratio` the output follows the screenshot's ratio.
-- **Style references of other buildings can be passed whole.** With an explicit "different buildings, look only" role the model took the light and mood and copied no architecture. This differs from Spike 1, where a second view of the *same* scene was copied; the swatch rule still applies there.
-- **The failure mode is generalising from the scene text.** A second view rendered with a generic description ("café on the glazed ground floor") and a sample named "asphalt with bay line" came back with glazing along the whole ground floor and the foreground lawn turned into a car park. Fix: a per-view description of what is where (ground surfaces by area, solid versus glazed stretches, counts), and samples only for materials that the target view shows.
-- **Edge similarity is view-dependent.** Good renders scored 0.70 on the mostly-building view and 0.52 on the aerial view with trees and a neighbour (after leaving blank background and planting out of the comparison); the wrong aerial render scored 0.43. Useful to rank attempts of one view and to point at regions, not as a fixed pass mark. A per-region colour-family check (green covered 69 % of this part in the source, 0 % in the render) caught the lawn error directly.
+- **Geometry holds without a Blender scene.** The screenshot as IMAGE 1 plus fidelity rules gives a photoreal image with the building, its openings and the ground surfaces in place. With no `aspect_ratio` the output follows the screenshot's ratio.
+- **Style references of other buildings can be passed whole.** With an explicit "different buildings, look only" role the model takes the light and mood and copies no architecture. This differs from Spike 1, where a second view of the *same* scene was copied; the swatch rule still applies there.
+- **The failure mode is generalising from the scene text.** A second view rendered with a generic description of the building's use, and a material sample for something that view does not show, can come back with glazing where there is none and one ground surface turned into another. Fix: a per-view description of what is where (ground surfaces by area, solid versus glazed stretches, counts), and samples only for materials that the target view shows.
+- **Edge similarity is view-dependent.** A view that is mostly building scores higher than one with trees and neighbours. It is useful to rank attempts of one view and to point at regions, not as a fixed pass mark. A per-region colour-family check catches a swapped ground surface directly.
 
 ### Agent SDK cost reporting (found during the existing-design work)
 

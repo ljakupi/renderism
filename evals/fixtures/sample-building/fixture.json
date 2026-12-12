@@ -1,0 +1,10 @@
+{
+  "title": "Sample building",
+  "startMode": "existing",
+  "inputs": [
+    { "file": "views/street-side.jpg", "kind": "snapshot" },
+    { "file": "views/from-above.jpg", "kind": "snapshot" },
+    { "file": "references/board-warm.jpg", "kind": "reference" },
+    { "file": "references/board-cool.jpg", "kind": "reference" }
+  ]
+}
