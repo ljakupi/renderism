@@ -5,8 +5,10 @@ Runs inside Blender 5.3, headless:
     Blender -b --factory-startup --python-exit-code 1 --python blender_view.py -- \
         <model.glb> <report.json> <out.png> <size_px> [unit scale] [scene index] [square fov override, degrees]
 
-Unit scale is 0.001 for OpenSKP's .glb, which is written in millimetres (its
-documented contract) although glTF means metres.
+Unit scale defaults to 1, which is right for every .glb run.sh makes. It is
+only for a .glb still in millimetres: OpenSKP's Python export writes those (its
+documented contract), but probe_openskp.py already rescales its file to metres
+(wrap_in_metres), so do not pass 0.001 for it or the model is scaled twice.
 
 The camera comes from the reader's report.json (eye, target, up in inches,
 vertical field of view in degrees), so what is checked is the reader's camera,

@@ -200,10 +200,14 @@ def main() -> None:
     t_scene = time.perf_counter() - t1
     tris = sum(len(p.indices) // 3 for p in scene.glb_primitives)
     surface_tris = sum(len(p.indices) // 3 for p in scene.surface_primitives)
+    # Painted back sides are extra triangles inside the surface primitives.
+    back_side_tris = sum(len(p.back_triangles) for p in scene.surface_primitives)
     report["scene"] = {
         "primitives": len(scene.glb_primitives),
         "triangles_incl_back_copies": tris,
         "triangles_surfaces": surface_tris,
+        "triangles_painted_back_sides": back_side_tris,
+        "triangles_front_sides_only": surface_tris - back_side_tris,
         "gltf_materials": len(scene.gltf_materials),
         "textures": len(scene.textures),
         "layer_hidden": scene.layer_hidden,
@@ -227,7 +231,8 @@ def main() -> None:
         f"definitions {len(all_defs)} ({len(components)} components, {len(groups)} groups, "
         f"{len(images)} images); instance records {inst_records}; placements expanded "
         f"{report['placements_expanded']}; nesting depth {report['nesting_depth']}\n"
-        f"faces {face_records} (records); triangles placed {surface_tris}\n"
+        f"faces {face_records} (records); triangles {tris} in all, {surface_tris} without the back copies "
+        f"of unpainted faces, {surface_tris - back_side_tris} front sides only\n"
         f"materials {len(model.materials)} ({report['materials_textured']} textured); "
         f"tags {len(model.layers)}: {[l.name for l in model.layers]}\n"
         f"scenes {len(model.pages)}: {[p.name for p in model.pages]}\n"

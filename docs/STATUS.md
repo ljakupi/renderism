@@ -135,7 +135,7 @@ Known limits:
 - Its `.glb` carries no tags; the tags come from its scene tree and have to be applied by the import (#32). Faces with their own tag inside a shared mesh (3 definitions here) cannot be hidden per tag.
 - Colorized textures (3 materials here) need an image codec or separate tinting.
 - Files saved before SketchUp 2021 are untested.
-- The spike's code lives in `spikes/skp/`; its environments (`.venv`, `node/node_modules`, `work/`) are not in git.
+- The spike's code lives in `spikes/skp/`; its environments (`.venv`, `node/node_modules`), the vendored third-party sources (`vendor/`) and its output (`work/`) are not in git.
 
 ## Next
 Groundwork that is still open (the benchmark runner, the reference photographs, the live cost check), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.

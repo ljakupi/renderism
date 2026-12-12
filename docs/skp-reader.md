@@ -1,6 +1,6 @@
 # Reader for SketchUp files (S1, issue #29)
 
-Decision, 2026-12-12. Tested on `evals/fixtures/modern-house/modern-house-furnished.skp` (SketchUp 2026, format 26.2.0, 4.9 MB) on this Mac (Apple Silicon, Node 24.22, Blender 5.3.1). Everything here can be repeated for free with `spikes/skp/run.sh` (add `FIT=1` for the field-of-view fit).
+Decision, 2026-12-12. Tested on `evals/fixtures/modern-house/modern-house-furnished.skp` (SketchUp 2026, format 26.2.0, 4.9 MB) on this Mac (Apple Silicon, Node 24.22, Blender 5.3.1). Every count, Blender figure and overlay here can be repeated for free with `spikes/skp/run.sh`, which prints them and writes the overlays to `spikes/skp/work/out/overlay/` under the names used in `docs/skp-reader/` (`DOCS=1` copies them there; `FIT=1` adds the field-of-view fit). Times and peak memory are printed too, but vary with the machine's load.
 
 ## Decision
 
@@ -24,7 +24,7 @@ Counts from `spikes/skp/probe_openskp_ts.mjs`, `probe_openskp.py` and `probe_skp
 | Placements when expanded, nesting depth | 1439 (1440 nodes with the root), 8 | 1439, 8 | 1439, 8 |
 | Transforms | 4x4 per placement; 69 mirrored and 82 scaled placements, all placed right (overlay) | same | same matrices (`w` = 1 everywhere) |
 | Faces | 32,683 | 32,683 | 32,683 |
-| Triangles placed | 203,385: both sides where they are painted differently, and 11,458 back copies of unpainted faces | 203,556 (same kinds; 143,866 front sides only) | 144,060, one side per face |
+| Triangles placed | 203,385: both sides where they are painted differently, and 11,458 back copies of unpainted faces | 203,556 of the same kinds; the probe also prints 192,098 without the back copies of unpainted faces, and 143,866 front sides only | 144,060, one side per face |
 | Materials, textured | 27, 16 | 27, 16 | 27, 16 |
 | Tags and visibility | Layer0, 1st floor, 2nd floor, roof; all visible | same | same |
 | Tags on faces and placements | 106 placements carry their own tag, 524 inherit; 539 faces in 5 definitions carry their own tag (3 definitions mix tags) | same | 539 faces with their own tag |
@@ -41,7 +41,7 @@ Counts from `spikes/skp/probe_openskp_ts.mjs`, `probe_openskp.py` and `probe_skp
 | `.glb` | 15.0 MB, one mesh object of 1640 parts; or 8.4 MB with instancing kept (1440 nodes, 280 shared meshes) | 12.9 MB, 1640 objects, **in millimetres** | none; the spike's own writer gives 5.7 MB |
 | Opened in Blender 5.3.1 | yes: 203,357 triangles, 39 materials, 20 with an image texture, 15 images (225 x 225 to 2134 x 425), bounds 13.416 x 20.444 x 7.047 m; instanced file: 1111 objects, same triangles and bounds | yes (the spike wraps the file in a node scaled by 0.001): 203,501 triangles, 20 textured materials, same bounds | yes: 144,060 triangles, 15 textured materials, same bounds |
 | Overlay on thumbnail (edge correlation) | 0.844 (instanced: 0.844) | 0.846 | 0.825 |
-| Time (parse, scene, `.glb`) | 1.6 s, 2.2 s, under 0.1 s; instanced 5 s | 0.7 s, 3.3 s, 3.9 s | 1.0 s parse; the spike's pure-Python flattening 33 to 54 s |
+| Time (parse, scene, `.glb`) | 1.6 s, 2.2 s, under 0.1 s; instanced 5 s | 0.7 s, 3.3 s, 3.9 s | 1.0 s parse; the spike's pure-Python flattening 33 s at best, up to 9 minutes when the machine was most loaded |
 | Peak memory | 620 to 720 MB | 374 to 397 MB | 286 to 328 MB |
 
 What the fixture's description in the issue predicted, and was found: format 26.2.0; 31 material folders of which four are tag colours, so 27 materials; 16 with a texture; tags "1st floor", "2nd floor", "roof" (plus the default Layer0); one scene, "Scene 1"; V-Ray sun, sky and physical camera.
@@ -50,7 +50,7 @@ What the fixture's description in the issue predicted, and was found: format 26.
 
 `spikes/skp/blender_view.py` imports the `.glb` with Blender's glTF importer and renders it (Workbench, textures on) from Scene 1's camera as the reader reports it: eye, target and up converted from inches, the 35° taken as the vertical angle. `make_overlay.py` draws the render's edges in red over `meta/model_thumbnail.png` from the container.
 
-![OpenSKP .glb from Scene 1's camera over the thumbnail](skp-reader/overlay-openskp.jpg)
+![OpenSKP .glb from Scene 1's camera over the thumbnail](skp-reader/overlay-openskp-ts.jpg)
 
 ![skppy .glb from Scene 1's camera over the thumbnail](skp-reader/overlay-skppy.jpg)
 
@@ -96,7 +96,7 @@ Fallback (skppy), when needed:
 | OpenSKP, TypeScript | 1.8.0 | Tag `v1.8.0`, commit `fe47a09662e7847621a5752e514fe03f1b692d8a` (2026-12-04). npm tarball `gitHead` is the same commit. | `spikes/skp/node/node_modules` via `npm ci --ignore-scripts`; contents identical to the tarball that was scanned |
 | OpenSKP, Python | 1.8.0 | Same commit. Wheel `openskp-1.8.0-py3-none-any.whl`, sha256 `33bfb1c4…f034`: its `openskp/` folder is byte-identical to `packages/python/src/openskp` at the tag | `spikes/skp/.venv` |
 | skppy | 0.10.0 | Tag `v0.10.0`, commit `cdefeb76fed34d1533444fa30464730ad9da2bf6` (2026-08-23). Wheel sha256 `23c06cd9…e458`: identical to `skppy/` at the tag apart from the generated `_version.py` | `spikes/skp/.venv` |
-| Dependencies | earcut 3.2.4, fflate 0.8.4, flatbuffers 25.9.23 (npm); numpy 2.5.5, trimesh 5.2.5, shapely 2.2.0, defusedxml 0.7.1, mapbox-earcut 2.1.0, pillow 13.0.0 (Python) | Pure-code packages scanned (below). The compiled wheels (numpy, shapely, pillow, mapbox-earcut) were pinned by hash, not read. | as above |
+| Dependencies | earcut 3.2.4, fflate 0.8.4, flatbuffers 25.9.23 (npm); numpy 2.5.5, trimesh 5.2.5, shapely 2.2.0, defusedxml 0.7.1, mapbox-earcut 2.1.0, pillow 13.0.0 (Python) | Pure-code packages scanned (below). The compiled wheels (numpy, shapely, pillow, mapbox-earcut) were pinned by hash, not read; the chosen TypeScript route needs none of them, so #32 brings in only the four pure-JavaScript npm packages (openskp, earcut, fflate, flatbuffers). | as above |
 
 How the code was read: the parts this decision relies on were read (OpenSKP's model types, `buildScene`, `buildInstancedScene`, `toGLB`, its file access in `node-builtins.ts`, the Python package's model, scene and `.glb` export; skppy's loader, model, camera, scene graph, mesh preparation and triangulation). The rest of each package (OpenSKP about 45,000 lines of Python and 1 MB of built JavaScript, skppy 28,000 lines, trimesh 57,000 lines) was searched for network access, process launching, `eval`/`exec`/`new Function`, native calls, deserialisation and import-time side effects. Found, and judged harmless: OpenSKP's `dataset build` command starts copies of itself as worker processes (not used here); its code generator writes Python source but never runs it; trimesh has a deprecated `eval_cached` method and a web resolver that needs `httpx` (not installed), neither called; fflate can use worker threads for its asynchronous functions. Nothing runs at install time (wheels and tarballs only, no `.pth` files, no npm scripts). The fixture was parsed from a copy in `spikes/skp/work/fixture/`, with Python in isolated mode.
 
