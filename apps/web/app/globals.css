@@ -1,22 +1,79 @@
 @import "tailwindcss";
 
+/* The brand's values. How to use them: .claude/rules/brand.md. What they look like: /brand. */
 @theme {
-  --color-paper: #f6f5f1;
-  --color-surface: #ffffff;
-  --color-sunken: #efede7;
-  --color-line: #e2dfd6;
-  --color-line-strong: #cfcbbf;
-  --color-ink: #1c1b18;
-  --color-ink-soft: #55524a;
-  --color-ink-faint: #8b877c;
-  --color-accent: #1f4b43;
-  --color-accent-soft: #e4eeeb;
-  --color-warn: #9a5b13;
-  --color-warn-soft: #fbf0dc;
-  --color-bad: #a3271f;
-  --color-bad-soft: #fbe9e6;
-  --font-sans: ui-sans-serif, -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  /* Paper and concrete: the neutral ground. No hue, so a render beside it is judged fairly. */
+  --color-paper: #f2f2ef;
+  --color-surface: #fcfcfb;
+  --color-sunken: #e9e9e5;
+  --color-line: #dfdfda;
+  --color-line-strong: #c5c5bf;
+  --color-concrete: #a8a9a4;
+
+  /* Graphite: text. ink-faint is the lightest that still reads on paper, surface and sunken (4.5:1). */
+  --color-ink: #17181c;
+  --color-ink-soft: #4a4c55;
+  --color-ink-faint: #636570;
+
+  /* Blueprint: the drawn line. Actions, the current phase, the selected tool, links, focus. */
+  --color-accent: #1530e0;
+  --color-accent-deep: #0e22ae;
+  --color-accent-soft: #e6eafd;
+
+  /* Canary: tracing paper and highlighter. Notes, marked regions, the floating list panel. */
+  --color-trace: #ffe24d;
+  --color-trace-soft: #fff5b8;
+  --color-trace-line: #e6d67c;
+
+  --color-good: #17794a;
+  --color-good-soft: #e2f3e9;
+  --color-warn: #a84a0a;
+  --color-warn-soft: #fdebdc;
+  --color-bad: #c22a1e;
+  --color-bad-soft: #fce8e5;
+
+  /* Corners by rank: images 6, controls 10, tool buttons 14, panels 20. */
+  --radius-md: 0.375rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.25rem;
+
+  /* One shadow, for things that float over the canvas (tool rail, panels, menus). Never on an image. */
+  --shadow-float: 0 1px 2px rgb(23 24 28 / 0.06), 0 10px 28px -14px rgb(23 24 28 / 0.18);
+
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* Archivo is loaded in app/layout.tsx; "inline" keeps the reference to its variable. */
+@theme inline {
+  --font-sans: var(--font-archivo), ui-sans-serif, -apple-system, "Segoe UI", system-ui, sans-serif;
+}
+
+/* One family at three widths: wide for the name, normal for text, narrow for figures. */
+@utility wordmark {
+  font-weight: 900;
+  font-stretch: 112%;
+  letter-spacing: -0.02em;
+  line-height: 0.9;
+}
+@utility display {
+  font-weight: 800;
+  font-stretch: 108%;
+  letter-spacing: -0.025em;
+  line-height: 1;
+}
+/* Sizes, prices, counts and versions: narrow and tabular, like the dimension text on a drawing. */
+@utility figures {
+  font-stretch: 86%;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+/* A faint drafting grid for an empty canvas. Never behind an image. */
+@utility drafting-grid {
+  background-image:
+    linear-gradient(to right, rgb(23 24 28 / 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(23 24 28 / 0.045) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
 html, body { height: 100%; }
@@ -29,7 +86,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
-::selection { background: var(--color-accent-soft); }
+::selection { background: var(--color-trace); color: var(--color-ink); }
+
+/* Icons are drawn with a thin line, like the rest of the drawing. */
+svg.lucide { stroke-width: 1.5; }
 
 /* Agent replies are short markdown: keep it tight. */
 .prose-chat > * + * { margin-top: 0.6em; }

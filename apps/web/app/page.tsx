@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { listArtifacts, listProjects } from "@renderism/core";
 import { NewProjectButton } from "@/components/project-form";
+import { Logo } from "@/components/logo";
 import { Badge } from "@/components/ui";
 import { displayPath, fileUrl, STAGE_LABELS, timeAgo } from "@/lib/client";
 
@@ -12,8 +13,8 @@ export default function ProjectsPage() {
     <main className="mx-auto max-w-6xl px-6 py-10">
       <header className="mb-8 flex items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-medium uppercase tracking-[0.14em] text-ink-faint">Renderism</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Projects</h1>
+          <Logo />
+          <h1 className="display mt-6 text-3xl">Projects</h1>
         </div>
         <NewProjectButton />
       </header>

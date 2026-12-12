@@ -103,5 +103,20 @@ Tried: the gate script on a throwaway branch (RED with tests only passes; a test
 Not yet tried: `/implement-issue` end to end on a real issue. The first run is that test; expect to adjust the skill after it.
 Known gap: interface criteria that only a browser can show have no automated test until the browser test harness exists (#45), so until then they are checked in the running app by the verifier and the interface reviewer. #45 is moved forward in the order of work for that reason.
 
+## Brand (2026-12-12)
+
+The owner chose the look from a reference image: blue, yellow and grey, a simple interface laid out like a design tool.
+
+- **Rules for the agents**: `.claude/rules/brand.md` (loaded for everything under `apps/web`). The interface standard, the implementer and the interface reviewer point to it; a new colour, typeface, icon set or shadow without the owner's agreement is a blocking finding in review.
+- **Values**: `apps/web/app/globals.css`. Paper and concrete greys with no hue, graphite text, blueprint blue (`accent`), canary yellow (`trace`), three status colours. Corners by rank and one shadow for floating things.
+- **Type**: Archivo, one family at three widths (`wordmark`, `display`, default, `figures`), loaded with `next/font`, which fetches the font file once when the app is built or first run and serves it from the app itself.
+- **Icons**: Lucide, already installed, with a 1.5 px line set globally. `/brand` lists which icon means what.
+- **Logo**: `components/logo.tsx` (`Mark`, `Wordmark`, `Logo`) and `app/icon.svg`.
+- **Reference page**: `/brand` in the running app, with a picture of the target layout of a project screen.
+- The existing screens take the new colours, typeface and corners through the tokens; the home page and the project header use the logo. Their structure is unchanged.
+
+Measured: text contrast of every text token on every ground it is used on is at least 4.5:1 (lowest: status text on its tint, 4.7:1); white on blueprint is 8.3:1. Checked in the browser at 1440 px: `/brand`, the project list and one project, no console errors.
+Not done: the layout itself (phases as navigation, tool rail, floating panels) is issue #56. The colours were chosen by eye from the reference and on one screen; they have not been checked on a second display.
+
 ## Next
 Groundwork that is still open (the benchmark runner, the reference photographs, the live cost check), then the realism judge and baseline (Q1, Q2) and the SketchUp reader decision (S1). The order is in `PLAN.md`, section 6.

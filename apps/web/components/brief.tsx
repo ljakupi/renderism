@@ -78,7 +78,7 @@ function BriefPart({ title, text }: { title: string; text: string }) {
   const long = text.length > 420;
   return (
     <div className="px-4 py-3">
-      <dt className="text-xs font-medium uppercase tracking-wide text-ink-faint">{title}</dt>
+      <dt className="text-xs font-semibold text-ink-soft">{title}</dt>
       <dd className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink">
         {long && !open ? `${text.slice(0, 380).trimEnd()}…` : text}
         {long && (

@@ -16,7 +16,7 @@ export function Button({ variant = "secondary", size = "md", busy, className, ch
       className={cx(
         "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-colors disabled:opacity-50 disabled:pointer-events-none",
         size === "sm" ? "h-7 px-2.5 text-[13px]" : "h-9 px-3.5 text-sm",
-        variant === "primary" && "bg-accent text-white hover:bg-[#173a34]",
+        variant === "primary" && "bg-accent text-white hover:bg-accent-deep",
         variant === "secondary" && "bg-surface text-ink border border-line-strong hover:bg-sunken",
         variant === "ghost" && "text-ink-soft hover:bg-sunken hover:text-ink",
         variant === "danger" && "bg-surface text-bad border border-line-strong hover:bg-bad-soft",
@@ -44,13 +44,14 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
-export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "accent" | "warn" | "bad"; children: ReactNode }) {
+export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "accent" | "good" | "warn" | "bad"; children: ReactNode }) {
   return (
     <span
       className={cx(
         "inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium",
         tone === "neutral" && "bg-sunken text-ink-soft",
         tone === "accent" && "bg-accent-soft text-accent",
+        tone === "good" && "bg-good-soft text-good",
         tone === "warn" && "bg-warn-soft text-warn",
         tone === "bad" && "bg-bad-soft text-bad",
       )}

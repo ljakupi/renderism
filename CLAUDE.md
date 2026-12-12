@@ -72,7 +72,7 @@ Rules that hold for anyone working on an issue, by that command or by hand:
 
 Research issues end in a written decision under `docs/`, with the evidence; they have nothing to write a failing test for, and are verified and reviewed instead. Code they leave behind is test-first like any other.
 
-Interface work follows `.claude/rules/web-ui.md`, which also says which design skill to use when. The app will hold many large images; speed in the browser is a requirement.
+Interface work follows `.claude/rules/web-ui.md`, which also says which design skill to use when, and `.claude/rules/brand.md`, which sets how the app looks (colours, type, icons, logo, the layout of a project screen); the page `/brand` in the running app shows it. The app will hold many large images; speed in the browser is a requirement.
 
 ## Things that bite
 

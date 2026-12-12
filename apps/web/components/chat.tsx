@@ -191,7 +191,7 @@ function Row({ message, approvals, projectId, onOpenImage, onError }: { message:
   return (
     <p className="border-b border-line pb-3 text-xs text-ink-faint">
       {data.note ? `${data.note} ` : ""}
-      {typeof data.costUsd === "number" && data.costUsd > 0 && <span className="font-mono tabular-nums">This turn cost {money(data.costUsd)}</span>}
+      {typeof data.costUsd === "number" && data.costUsd > 0 && <span className="figures">This turn cost {money(data.costUsd)}</span>}
     </p>
   );
 }
@@ -255,7 +255,7 @@ function ApprovalCard({ title, detail, approval, onError }: { title: string; det
 
   return (
     <div className={cx("rise rounded-xl border p-3.5", status === "pending" ? "border-accent bg-accent-soft/60" : "border-line bg-paper")}>
-      <p className="text-xs font-medium uppercase tracking-wide text-ink-faint">Approval</p>
+      <p className="text-xs font-semibold text-ink-soft">Approval</p>
       <p className="mt-1 text-sm font-medium">{title}</p>
       {detail && <p className="mt-1 whitespace-pre-wrap text-[13px] text-ink-soft">{detail}</p>}
       {status === "pending" ? (

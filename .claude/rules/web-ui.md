@@ -10,7 +10,7 @@ Next.js 16 (App Router), React 19, Tailwind 4, no component or animation library
 ## Structure
 - Pages and layouts are server components. A file gets `"use client"` only when it needs state, effects or browser APIs, and as low in the tree as possible.
 - Server-only helpers live in `lib/server.ts` and are never imported by a client file. Browser helpers live in `lib/client.ts`.
-- Shared primitives are in `components/ui.tsx` (`Button`, `Modal`, `Badge`, `cx`, ...). Use them; add a primitive there when a pattern appears a second time. Colours, fonts and radii come from the tokens in `app/globals.css`, not literal values in components.
+- Shared primitives are in `components/ui.tsx` (`Button`, `Modal`, `Badge`, `cx`, ...). Use them; add a primitive there when a pattern appears a second time. Colours, fonts and radii come from the tokens in `app/globals.css`, not literal values in components. What each token is for, the logo, the icons and the layout of a project screen are in `brand.md`; the page `/brand` shows them.
 - A component file holds one feature. Split when a file passes about 300 lines or a component takes more than about seven props.
 - API routes validate their input with `zod`, return `{ error }` with a plain sentence on failure, and never trust a path from the request.
 
@@ -54,7 +54,7 @@ Motion
 ## Design skills: which one when
 | Situation | Use |
 |---|---|
-| A new screen or a visibly new component | `frontend-design` for the direction, then `impeccable` (`craft-floor`, `layout`, `typeset`) |
+| A new screen or a visibly new component | `brand.md` and `/brand` for the look; `frontend-design` for composition and wording inside it; then `impeccable` (`craft-floor`, `layout`, `typeset`) |
 | Reviewing or refining an existing screen | `impeccable critique`, `audit`, `polish`, `harden`, `clarify` |
 | Adding or changing motion | `animate`; check with `review-animations` and `interrupt-ui` |
 | Something feels slow or janky | `ui-performance` first, then `animation-performance`, `remove-animations` |
@@ -66,4 +66,5 @@ These skills come from elsewhere (`.claude/THIRD_PARTY.md`). **Where they disagr
 - They assume phones first; this app is used on desktop screens. Check 1280 px and wider first, then narrower.
 - Some name libraries (Motion, Base UI, Sonner, Playwright) or tell you to run `npm` or `npx`. Add nothing without the owner's agreement, and use `corepack pnpm`.
 - Some push for more motion and bolder styling. This app is calm and image-first: the renders are the content, and the interface must not compete with or tint them.
+- Some tell you to choose a fresh visual direction (palette, typefaces, layout) for each screen. The direction is already set, in `brand.md`; use those skills for craft inside it, not to change it.
 - Some write files of their own (`DESIGN.md`, `PRODUCT.md`, plans, demo toggles). Write only what the issue asks for, and remove any test toggle before the pull request.

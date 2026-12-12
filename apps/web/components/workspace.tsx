@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Settings2 } from "lucide-react";
+import { Settings2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useReducer, useState } from "react";
 import { api, money } from "@/lib/client";
@@ -11,6 +11,7 @@ import { Brief } from "./brief";
 import { Chat } from "./chat";
 import { Lightbox, Previews } from "./previews";
 import { ProjectSettings } from "./project-form";
+import { Mark } from "./logo";
 import { groupRenders, Renders, RenderViewer } from "./renders";
 import { UploadStep } from "./upload";
 import { workflow } from "@/lib/workflow";
@@ -46,27 +47,24 @@ export function Workspace({ initial }: { initial: ProjectState }) {
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line bg-surface px-4">
-        <Link href="/" aria-label="All projects" className="rounded-md p-1.5 text-ink-soft hover:bg-sunken hover:text-ink">
-          <ArrowLeft className="size-4" />
+        <Link href="/" aria-label="All projects" title="All projects" className="rounded-lg">
+          <Mark size={28} />
         </Link>
         <div className="min-w-0">
           <h1 className="truncate text-[15px] font-semibold leading-tight">{project.title}</h1>
           {project.buildingType && <p className="truncate text-xs leading-tight text-ink-faint">{project.buildingType}</p>}
         </div>
 
-        <ol className="mx-auto hidden items-center gap-1 lg:flex" aria-label="Workflow stages">
+        <ol className="mx-auto hidden h-full items-stretch gap-7 lg:flex" aria-label="Phases">
           {steps.map((step, index) => (
-            <li key={step.key} className="flex items-center gap-1">
-              {index > 0 && <span className="h-px w-4 bg-line-strong" aria-hidden />}
+            <li key={step.key} className="relative flex items-center">
               <span
                 aria-current={index === current ? "step" : undefined}
-                className={cx(
-                  "rounded-full px-2.5 py-1 text-xs font-medium",
-                  index === current ? "bg-accent text-white" : index < current ? "bg-accent-soft text-accent" : "text-ink-faint",
-                )}
+                className={cx("text-[13px]", index === current ? "font-semibold text-ink" : index < current ? "text-ink-soft" : "text-ink-faint")}
               >
                 {step.label}
               </span>
+              {index === current && <span className="absolute inset-x-0 bottom-2 mx-auto size-1.5 rounded-full bg-accent" aria-hidden />}
             </li>
           ))}
         </ol>
@@ -74,7 +72,7 @@ export function Workspace({ initial }: { initial: ProjectState }) {
         <div className="ml-auto flex items-center gap-3 lg:ml-0">
           {!state.connected && <span className="text-xs text-warn">Reconnecting…</span>}
           <div className="text-right" title="Spent so far on AI models, renders and video, out of this project's budget">
-            <p className="font-mono text-xs tabular-nums text-ink">
+            <p className="figures text-[13px] text-ink">
               {money(cost.spentUsd)} <span className="text-ink-faint">of {money(cost.budgetUsd)}</span>
             </p>
             <div className="mt-1 h-1 w-28 overflow-hidden rounded-full bg-sunken">

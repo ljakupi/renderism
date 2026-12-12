@@ -14,6 +14,7 @@ Renderism turns a building design into photographs of it. Until that is mastered
 | **The owner signs off quality** | On a fixed benchmark set. An automatic judge filters first; it does not decide. |
 | **Exterior and interior are independent** | A project may be exteriors only, interiors only (one apartment in a building), or both. Each group has its own brief, look approval and renders; neither waits for the other. |
 | **Work is done issue by issue, test-first** | Each GitHub issue is a specification with acceptance criteria. One agent writes failing tests from them, a different agent implements against those tests without changing them, and independent reviewers check acceptance, security and code quality, each issue in its own branch and pull request (`/implement-issue`, see `CLAUDE.md`). |
+| **One look, set once** | Blueprint blue, canary yellow and neutral grey; one typeface; thin-line icons; a project screen laid out like a design tool (phases across the top, tools on the left, floating panels). Written down in `.claude/rules/brand.md` and shown on the page `/brand`. Agents build inside it; changing it is the owner's decision. |
 | **No checks on GitHub for now** | One developer. The gate is the type check and the unit tests run locally before each pull request. |
 
 The first plan (model building from floor plans, materials library, video, tour) is kept in [archive/PLAN-v1.md](archive/PLAN-v1.md). Its sections on parked work stay valid as a starting point for later.
@@ -168,6 +169,7 @@ Issue numbers are those in `ljakupi/renderism`. The issue is the specification; 
 | W8 | #46 Real image prices | Billed figures replace estimates |
 | W9 | #47 Focus the start screen | No dead ends for parked features |
 | W10 | #55 Keep the app fast with many renders | A performance budget on a heavy project, with a local check |
+| W11 | #56 App shell | Phases across the top, the tool rail and the floating panels, as on `/brand`; the existing parts move into their phase |
 
 ### Parked
 
@@ -179,7 +181,7 @@ One tracking issue each, labelled `parked`: #48 video clips, #49 interactive tou
 2. Measure, then the look: Q1, Q2, then Q3, Q4, Q5. In parallel: S1, S2.
 3. Q6, Q7; S3, S4, S5.
 4. S6 to S10; Q8 to Q10; C1 to C5, C8.
-5. W1 to W10; C6, C7; Q11; then the sign-off, Q12.
+5. W11 first (the other workflow issues add their tools and panels to its shell), then W1 to W10; C6, C7; Q11; then the sign-off, Q12.
 
 Milestones 1 and 3 do not depend on each other; S10 uses the interior rules from Q8. Q8 itself needs only interior views of any design, not the SketchUp work.
 
