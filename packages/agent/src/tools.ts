@@ -1,0 +1,239 @@
+import { readFileSync } from "node:fs";
+import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { sceneExec, sceneInfo, scenePreview } from "@renderify/blender";
+import { addMessage, createApproval, emitEvent, resolveInProject, updateProject, waitForApproval } from "@renderify/core";
+import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, renderView, setFinalRender, type Box } from "@renderify/render";
+import { z } from "zod";
+
+export const SERVER_NAME = "renderify";
+export const TOOL_NAMES = [
+  "look_at", "set_brief", "render_view", "set_final_render",
+  "scene_info", "blender_exec", "blender_preview", "request_approval", "report_progress",
+] as const;
+export const qualified = (name: string) => `mcp__${SERVER_NAME}__${name}`;
+
+const vec3 = z.tuple([z.number(), z.number(), z.number()]);
+const box = z.tuple([z.number(), z.number(), z.number(), z.number()])
+  .describe("[left, top, right, bottom] as fractions of the image, 0 to 1, origin at the top left");
+const text = (value: string) => ({ type: "text" as const, text: value });
+/** An image block Claude can see: at most 1568 px on the long side. */
+const seen = async (path: string, part?: Box) => {
+  const image = await encodeImage(path, { maxEdge: 1568, quality: 82, box: part });
+  return { type: "image" as const, data: image.data, mimeType: image.mimeType };
+};
+const failure = (error: unknown) => ({
+  content: [text(`Error: ${error instanceof Error ? error.message : String(error)}`)],
+  isError: true,
+});
+
+/**
+ * The project's tools, bound to one project and one run. Every tool goes through the
+ * app's job queue or database, so the UI sees the same thing the agent does.
+ */
+export function createProjectTools(projectId: string, signal: AbortSignal) {
+  const sceneInfoTool = tool(
+    "scene_info",
+    "List what is in the project's 3D scene: objects with type, location and dimensions (metres), overall bounds, cameras, lights, materials and collections. Read-only. Use it before changing a scene you have not looked at this turn.",
+    {},
+    async () => {
+      try {
+        return { content: [text(JSON.stringify(await sceneInfo(projectId)))] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    { annotations: { readOnlyHint: true } },
+  );
+
+  const blenderExec = tool(
+    "blender_exec",
+    "Run a Python (bpy) script against the project's Blender scene. `bpy`, `Vector`, `math` and `PROJECT_DIR` are predefined. The scene is saved after a successful run. If the script raises, nothing is kept: the scene returns to its last saved state and you get the error and line number. Returns the script's stdout.",
+    {
+      purpose: z.string().max(140).describe("One short line saying what this script does, shown to the user"),
+      code: z.string().describe("The Python source to run"),
+    },
+    async ({ code }) => {
+      try {
+        const result = await sceneExec(projectId, { code });
+        if (!result.ok) {
+          return {
+            content: [text(`Script failed${result.line ? ` at line ${result.line}` : ""}: ${result.error}\nThe scene was restored to its last saved state.${result.stdout ? `\nstdout before the error:\n${result.stdout}` : ""}`)],
+            isError: true,
+          };
+        }
+        return { content: [text(`Script ran in ${result.seconds} s. The scene now has ${result.object_count} objects and was saved.${result.stdout ? `\nstdout:\n${result.stdout}` : ""}`)] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  const blenderPreview = tool(
+    "blender_preview",
+    "Render a quick preview of the scene and see the image. view='perspective' needs eye and target (metres, z up), or the name of a camera in the scene. view='top' is an orthographic plan view of the whole scene; with cut_height (metres above the lowest point, 1.2 is typical) everything above is hidden, which gives a floor-plan-like slice. mode='clay' shows plain geometry without materials. Does not change the scene.",
+    {
+      view: z.enum(["perspective", "top"]).default("perspective"),
+      mode: z.enum(["shaded", "clay"]).default("shaded"),
+      eye: vec3.optional().describe("Camera position [x, y, z]"),
+      target: vec3.optional().describe("Point the camera looks at [x, y, z]"),
+      lens: z.number().min(8).max(200).default(20).describe("Focal length in mm; 16 to 24 suits interiors"),
+      camera: z.string().optional().describe("Name of an existing camera to look through instead of eye/target"),
+      cut_height: z.number().optional().describe("Top view only: hide everything above this height"),
+      label: z.string().max(80).default("").describe("Short caption shown to the user"),
+    },
+    async (args) => {
+      try {
+        const result = await scenePreview(projectId, {
+          view: args.view, mode: args.mode, eye: args.eye, target: args.target, lens: args.lens,
+          camera: args.camera, cutHeight: args.cut_height, label: args.label,
+        });
+        const image = readFileSync(resolveInProject(projectId, result.relPath)).toString("base64");
+        return {
+          content: [
+            text(`Preview saved as ${result.relPath} (${result.width}x${result.height}, ${result.seconds} s). Scene bounds: min ${JSON.stringify(result.bounds.min)}, max ${JSON.stringify(result.bounds.max)}.`),
+            { type: "image" as const, data: image, mimeType: "image/png" },
+          ],
+        };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    { annotations: { readOnlyHint: true } },
+  );
+
+  const lookAt = tool(
+    "look_at",
+    "See images from the project: uploaded views, style references, renders or scene previews. Give project-relative paths exactly as listed in <project_state> or returned by other tools, up to four per call. With `box`, only that part is shown, enlarged. Use boxes to check a detail, to confirm a reference crop before using it, and to put the same element from two views or two renders next to each other.",
+    { images: z.array(z.object({ file: z.string(), box: box.optional() })).min(1).max(4) },
+    async ({ images }) => {
+      try {
+        const content = [];
+        for (const item of images) {
+          const path = imagePath(projectId, item.file);
+          const size = await imageSize(path);
+          content.push(text(`${item.file} (${size.width}x${size.height} px)${item.box ? `, part ${JSON.stringify(item.box)}` : ""}:`), await seen(path, item.box as Box | undefined));
+        }
+        return { content };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    { annotations: { readOnlyHint: true } },
+  );
+
+  const setBrief = tool(
+    "set_brief",
+    "Save the project's render brief, which the user sees in the app. `views`: the view map (where each camera stands, and every element that more than one view shows, with where it is in each frame). `scene`: the building and its site, element by element, with one definite appearance each. `look`: the photographic style. `scene` and `look` are added to every render prompt, which is what keeps the views consistent; `views` is your own reference for writing view notes and choosing reference crops. Pass only the parts you want to replace; the others are kept.",
+    {
+      views: z.string().max(6000).optional().describe("The view map: one line per camera, then one line per shared element"),
+      scene: z.string().max(6000).optional().describe("The building, its site and everything on it, element by element"),
+      look: z.string().max(4000).optional().describe("The photographic look shared by all renders"),
+    },
+    async ({ views, scene, look }) => {
+      try {
+        if (views === undefined && scene === undefined && look === undefined) throw new Error("pass views, scene, look or any combination");
+        const project = updateProject(projectId, {
+          ...(views === undefined ? {} : { briefViews: views }), ...(scene === undefined ? {} : { briefScene: scene }), ...(look === undefined ? {} : { briefLook: look }),
+        });
+        return { content: [text(`Brief saved (view map ${project.briefViews.length} characters, scene ${project.briefScene.length}, look ${project.briefLook.length}).`)] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  const renderViewTool = tool(
+    "render_view",
+    `Make a photoreal render of one view with the image model (paid, about $${ESTIMATED_PRICE_USD[WORKING_SIZE].toFixed(2)}, about 20 seconds). Renders are working size, about 1400 px wide: enough to judge and to show, and cheap to repeat. \`source\` is the image whose geometry must be kept: an uploaded view or a scene preview. The saved brief (scene and look) is added automatically, so \`view_notes\` only says what this frame shows and where. Returns the source and the render so you can compare them, plus a structure score.`,
+    {
+      source: z.string().describe("Project-relative path of the view to render, e.g. inputs/ab12cd34-front.jpg"),
+      view_notes: z.string().max(4000).describe("What is where in this frame, by position: ground surfaces by area, which stretches of wall are solid and which are glazed, how many windows per floor, anything easy to get wrong"),
+      style_references: z.array(z.string()).max(4).default([]).describe("Style reference images (other buildings) to pass for the look"),
+      samples: z.array(z.object({
+        from: z.string().describe("An accepted render of this building from another view"),
+        box,
+        what: z.string().max(300).describe("What the crop shows, by its name in the view map, and where that element is in THIS frame, e.g. 'neighbour warehouse wall: plain smooth concrete, no joints; in this frame it is the long wall along the top left edge, seen from above' or 'facade render'"),
+      })).max(10).default([]).describe("Reference crops from accepted renders of other views: one per material or object that this view shares with them"),
+      fix: z.object({
+        render: z.string().describe("The earlier attempt to correct"),
+        problems: z.string().max(3000).describe("Each error as: where in the frame, what it should be (as in the source, or as in the accepted render of another view), what the attempt shows instead"),
+      }).optional(),
+      label: z.string().max(80).default("").describe("Short name of the view, shown to the user"),
+    },
+    async (args) => {
+      try {
+        const result = await renderView(projectId, {
+          source: args.source, viewNotes: args.view_notes, styleReferences: args.style_references,
+          samples: args.samples, fix: args.fix, label: args.label,
+        });
+        const flagged = result.structure.regions.length
+          ? `\nParts of the frame to check first:\n${result.structure.regions.map((r) => `- ${r.where}: ${r.note}`).join("\n")}`
+          : "";
+        return {
+          content: [
+            text(
+              `Render saved as ${result.relPath} (${result.width}x${result.height}, attempt ${result.attempt} of this view, ${result.seconds} s).\n` +
+              `Structure match with the source: ${result.structure.score.toFixed(2)} (0.65 or more is typical when the frame is mostly building; views with much planting, neighbouring buildings or empty background often score around 0.5 and can still be right; below 0.45 something has usually moved, been added or been replaced).` +
+              (result.aspectChanged ? "\nWarning: the render's proportions differ from the source, so the framing changed." : "") +
+              flagged + "\nThe source follows, then the render. Compare them element by element before you accept it.",
+            ),
+            await seen(imagePath(projectId, args.source)),
+            await seen(resolveInProject(projectId, result.webPath)),
+          ],
+        };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  const setFinal = tool(
+    "set_final_render",
+    "Mark one render as the chosen version of its view, with any remaining deviations as `caveats`. The gallery shows it first, with the caveats; other attempts of the same view stay available as versions.",
+    {
+      render: z.string().describe("Project-relative path of the render"),
+      caveats: z.string().max(600).default("").describe("What still differs from the source or was invented in a way the user should know, in one or two plain sentences for the user. Empty if nothing."),
+    },
+    async ({ render, caveats }) => {
+      try {
+        setFinalRender(projectId, render, caveats);
+        return { content: [text(`${render} is now the chosen render of its view.`)] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  const requestApproval = tool(
+    "request_approval",
+    "Ask the user to approve or reject something before you continue, for example a finished model or a choice that later work builds on. Blocks until they answer. Returns their decision and any note they added.",
+    {
+      title: z.string().max(140).describe("The question, phrased so that 'Approve' is a clear answer"),
+      detail: z.string().max(2000).default("").describe("What exactly is being approved and what happens next"),
+    },
+    async ({ title, detail }) => {
+      const approval = createApproval({ projectId, title, detail });
+      addMessage({ projectId, role: "system", kind: "approval", data: { approvalId: approval.id, title, detail, status: "pending" } });
+      emitEvent(projectId, { type: "agent.status", running: true, activity: "Waiting for your approval" });
+      const answered = await waitForApproval(approval.id, signal);
+      return { content: [text(`The user's answer: ${answered.status}.${answered.note ? ` Note: ${answered.note}` : ""}`)] };
+    },
+  );
+
+  const reportProgress = tool(
+    "report_progress",
+    "Show the user one short line about what you are doing now. Use it at the start of a longer piece of work, not for every tool call.",
+    { message: z.string().max(140) },
+    async ({ message }) => {
+      emitEvent(projectId, { type: "agent.status", running: true, activity: message });
+      return { content: [text("ok")] };
+    },
+  );
+
+  return createSdkMcpServer({
+    name: SERVER_NAME,
+    version: "0.1.0",
+    alwaysLoad: true, // nine tools: keep them in the prompt instead of behind tool search
+    tools: [lookAt, setBrief, renderViewTool, setFinal, sceneInfoTool, blenderExec, blenderPreview, requestApproval, reportProgress],
+  });
+}

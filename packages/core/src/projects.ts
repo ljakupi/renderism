@@ -1,0 +1,72 @@
+import { rmSync } from "node:fs";
+import { desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { db, schema } from "./db/client.ts";
+import { emitEvent } from "./events.ts";
+import { newId, now } from "./ids.ts";
+import { ensureProjectDirs, projectDir } from "./paths.ts";
+import { STAGES, START_MODES, type Stage, type StartMode } from "./stages.ts";
+import type { Project } from "./types.ts";
+
+export { STAGES, START_MODES, type Stage, type StartMode };
+
+export const projectInput = z.object({
+  title: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(2000).default(""),
+  buildingType: z.string().trim().max(80).default(""),
+  styleNotes: z.string().trim().max(2000).default(""),
+});
+export const projectPatch = projectInput.partial().extend({
+  stage: z.enum(STAGES).optional(),
+  budgetUsd: z.number().min(0).max(10000).optional(),
+  startMode: z.enum(START_MODES).nullable().optional(),
+  briefScene: z.string().trim().max(8000).optional(),
+  briefLook: z.string().trim().max(8000).optional(),
+  briefViews: z.string().trim().max(8000).optional(),
+});
+
+export function createProject(input: z.input<typeof projectInput>): Project {
+  const values = projectInput.parse(input);
+  const t = now();
+  const project = { id: newId(), ...values, stage: "upload", budgetUsd: 25, startMode: null, briefScene: "", briefLook: "", briefViews: "", createdAt: t, updatedAt: t };
+  db().insert(schema.projects).values(project).run();
+  ensureProjectDirs(project.id);
+  return project;
+}
+
+export const listProjects = (): Project[] =>
+  db().select().from(schema.projects).orderBy(desc(schema.projects.updatedAt)).all();
+
+export const getProject = (id: string): Project | undefined =>
+  db().select().from(schema.projects).where(eq(schema.projects.id, id)).get();
+
+export function requireProject(id: string): Project {
+  const project = getProject(id);
+  if (!project) throw new Error(`project ${id} not found`);
+  return project;
+}
+
+export function updateProject(id: string, patch: z.input<typeof projectPatch>): Project {
+  const values = projectPatch.parse(patch);
+  db().update(schema.projects).set({ ...values, updatedAt: now() }).where(eq(schema.projects.id, id)).run();
+  const project = requireProject(id);
+  emitEvent(id, { type: "project.updated", project });
+  return project;
+}
+
+export const touchProject = (id: string) =>
+  db().update(schema.projects).set({ updatedAt: now() }).where(eq(schema.projects.id, id)).run();
+
+/** Deletes the project's rows and its folder on disk. */
+export function deleteProject(id: string) {
+  requireProject(id);
+  const d = db();
+  d.transaction((tx) => {
+    for (const table of [schema.inputs, schema.jobs, schema.artifacts, schema.approvals, schema.costLedger, schema.messages]) {
+      tx.delete(table).where(eq(table.projectId, id)).run();
+    }
+    tx.delete(schema.agentSessions).where(eq(schema.agentSessions.projectId, id)).run();
+    tx.delete(schema.projects).where(eq(schema.projects.id, id)).run();
+  });
+  rmSync(projectDir(id), { recursive: true, force: true });
+}

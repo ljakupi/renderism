@@ -1,0 +1,57 @@
+import { appendFileSync } from "node:fs";
+import type { HookCallback, HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
+import { checkBudget, ensureProjectDirs, resolveInProject } from "@renderify/core";
+import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderify/render";
+import { qualified } from "./tools.ts";
+
+/**
+ * Estimated cost in USD of one call to a tool that spends money outside the model
+ * itself (image and video generation). The budget guard below refuses a call whose
+ * estimate does not fit in what is left of the project budget.
+ */
+export const PAID_TOOLS: Record<string, (input: Record<string, unknown>) => number> = {
+  render_view: () => ESTIMATED_PRICE_USD[WORKING_SIZE],
+};
+
+/** PreToolUse: refuse a tool call that would take the project over its budget. */
+export function budgetGuard(projectId: string, paidTools = PAID_TOOLS): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse") return {};
+    const estimate = Object.entries(paidTools).find(([name]) => qualified(name) === input.tool_name)?.[1];
+    const estimateUsd = estimate ? estimate((input.tool_input ?? {}) as Record<string, unknown>) : 0;
+    const decision = checkBudget(projectId, estimateUsd);
+    // With nothing left, stop free tools too: every further step still costs model tokens.
+    if (decision.allowed && decision.remainingUsd > 0) return {};
+    const reason = decision.allowed
+      ? "The project budget is used up. Stop here and tell the user; they can raise the budget in the project settings."
+      : `${decision.reason} Do not retry. Tell the user and let them decide (raise the budget, or a cheaper option).`;
+    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
+  };
+}
+
+/** PostToolUse: one line per tool call in the project's log, for debugging and review. */
+export function toolAudit(projectId: string): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== "PostToolUse" && input.hook_event_name !== "PostToolUseFailure") return {};
+    ensureProjectDirs(projectId);
+    const toolInput = JSON.stringify("tool_input" in input ? input.tool_input : null) ?? "";
+    const entry = {
+      at: new Date().toISOString(),
+      tool: input.tool_name,
+      ok: input.hook_event_name === "PostToolUse",
+      durationMs: "duration_ms" in input ? input.duration_ms : undefined,
+      input: toolInput.length > 4000 ? `${toolInput.slice(0, 4000)}…` : toolInput,
+    };
+    appendFileSync(resolveInProject(projectId, "logs/agent-tools.jsonl"), JSON.stringify(entry) + "\n");
+    return {};
+  };
+}
+
+export function projectHooks(projectId: string): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+  return {
+    // A failing budget check must block the call, not wave it through.
+    PreToolUse: [{ hooks: [budgetGuard(projectId)], onFailure: "block" }],
+    PostToolUse: [{ hooks: [toolAudit(projectId)] }],
+    PostToolUseFailure: [{ hooks: [toolAudit(projectId)] }],
+  };
+}

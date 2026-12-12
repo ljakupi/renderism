@@ -1,0 +1,281 @@
+import { query, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { registerBlenderJobs } from "@renderify/blender";
+import { registerRenderJobs } from "@renderify/render";
+import {
+  addCost, addMessage, clearAgentSession, costSummary, emitEvent, ensureProjectDirs, getAgentSessionId,
+  newId, requireProject, setAgentSessionId, touchProject, updateMessage,
+} from "@renderify/core";
+import { projectHooks } from "./hooks.ts";
+import { MODEL, SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
+import { SERVER_NAME, TOOL_NAMES, createProjectTools, qualified } from "./tools.ts";
+
+/** Most one chat turn may spend on the model, on top of the project budget check. */
+export const TURN_CAP_USD = 3;
+const MAX_TURNS = 60;
+// USD per million tokens for claude-opus-5-5. A turn's cost is worked out from its own token
+// usage: on a resumed conversation the SDK's total_cost_usd is the running total of the whole
+// conversation, not of the turn (measured: three turns reported 0.42, 0.66, 0.70 for a real
+// spend of 0.42, 0.23, 0.04).
+const PRICE = { input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 };
+
+/** Cost in USD of the model requests whose usage records are given. */
+/**
+ * Combine two usage reports of the same API message. Later reports repeat or extend earlier
+ * ones (counts only grow), and a report may leave fields out, so each count keeps its largest value.
+ */
+export function mergeUsage(previous: any, next: any): any {
+  if (!previous) return next;
+  const merged = { ...previous, ...next };
+  for (const key of ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]) {
+    merged[key] = Math.max(previous[key] ?? 0, next[key] ?? 0);
+  }
+  merged.cache_creation = next.cache_creation ?? previous.cache_creation;
+  return merged;
+}
+
+export function usageCost(usages: Iterable<any>): number {
+  let usd = 0;
+  for (const u of usages) {
+    // Cache writes cost more with the one-hour lifetime; without the breakdown assume five minutes.
+    const write1h = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
+    const write5m = u.cache_creation?.ephemeral_5m_input_tokens ?? Math.max(0, (u.cache_creation_input_tokens ?? 0) - write1h);
+    usd += ((u.input_tokens ?? 0) * PRICE.input + (u.output_tokens ?? 0) * PRICE.output +
+      (u.cache_read_input_tokens ?? 0) * PRICE.cacheRead + write5m * PRICE.cacheWrite5m + write1h * PRICE.cacheWrite1h) / 1e6;
+  }
+  return usd;
+}
+
+type Running = { abort: AbortController; done: Promise<void> };
+// Runs live in this process, also across Next.js dev reloads.
+const running: Map<string, Running> = ((globalThis as any).__renderifyAgentRuns ??= new Map());
+
+export const isAgentRunning = (projectId: string) => running.has(projectId);
+
+export function stopAgentTurn(projectId: string) {
+  running.get(projectId)?.abort.abort();
+}
+
+/** Forget the conversation (the transcript shown in the UI stays). */
+export function resetAgentSession(projectId: string) {
+  if (running.has(projectId)) throw new Error("the agent is working; stop it first");
+  clearAgentSession(projectId);
+  addMessage({ projectId, role: "system", kind: "result", data: { note: "Started a new conversation. The agent no longer remembers earlier messages." } });
+}
+
+/**
+ * Start one chat turn. Returns as soon as the run has started; everything it produces
+ * reaches the UI through project events and the stored transcript.
+ */
+export function startAgentTurn(projectId: string, userText: string): { done: Promise<void> } {
+  const text = userText.trim();
+  if (!text) throw new Error("empty message");
+  requireProject(projectId);
+  if (running.has(projectId)) throw new Error("the agent is already working on this project");
+  if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set. Add it to .env.local and restart the app.");
+  if (costSummary(projectId).remainingUsd <= 0) throw new Error("The project budget is used up. Raise it in the project settings to continue.");
+
+  registerBlenderJobs();
+  registerRenderJobs();
+  addMessage({ projectId, role: "user", kind: "text", data: { text } });
+  touchProject(projectId);
+
+  const abort = new AbortController();
+  const done = runTurn(projectId, text, abort)
+    .catch((error) => {
+      if (!abort.signal.aborted) {
+        addMessage({ projectId, role: "system", kind: "error", data: { text: error instanceof Error ? error.message : String(error) } });
+      }
+    })
+    .finally(() => {
+      running.delete(projectId);
+      emitEvent(projectId, { type: "agent.status", running: false });
+    });
+  running.set(projectId, { abort, done });
+  emitEvent(projectId, { type: "agent.status", running: true, activity: "Thinking" });
+  return { done };
+}
+
+async function runTurn(projectId: string, text: string, abort: AbortController) {
+  const resume = getAgentSessionId(projectId);
+  try {
+    await consume(projectId, text, abort, resume);
+  } catch (error) {
+    // A session file can be missing (deleted, or made on another machine): start fresh once.
+    if (resume && !abort.signal.aborted && /no conversation found|session.*not found|ENOENT/i.test(String(error))) {
+      clearAgentSession(projectId);
+      await consume(projectId, text, abort, undefined);
+    } else {
+      throw error;
+    }
+  }
+}
+
+async function consume(projectId: string, text: string, abort: AbortController, resume: string | undefined) {
+  // The cap is enforced here, from token usage, for the same reason the cost is: the SDK's own
+  // budget option would be measured against the conversation's running total.
+  const cap = Math.min(TURN_CAP_USD, costSummary(projectId).remainingUsd);
+  let overCap = false;
+  const options: Options = {
+    model: MODEL,
+    effort: "high", // mapping views and comparing renders is careful visual work
+    systemPrompt: SYSTEM_PROMPT,
+    mcpServers: { [SERVER_NAME]: createProjectTools(projectId, abort.signal) },
+    tools: [], // no built-in tools: everything the agent does goes through the project's own tools
+    allowedTools: TOOL_NAMES.map(qualified),
+    settingSources: [],
+    cwd: ensureProjectDirs(projectId),
+    maxTurns: MAX_TURNS,
+    includePartialMessages: true,
+    hooks: projectHooks(projectId),
+    abortController: abort,
+    ...(resume ? { resume } : {}),
+  };
+
+  const toolMessages = new Map<string, string>(); // tool_use id -> transcript message id
+  const toolNames = new Map<string, string>(); // tool_use id -> tool name
+  const streaming: string[] = []; // transcript ids of text blocks being streamed, oldest first
+  const usageByMessage = new Map<string, any>(); // API message id -> its usage so far
+  let streamingReply: string | undefined; // API message id of the reply being streamed
+  let gotResult = false;
+
+  try {
+    for await (const message of query({ prompt: `${projectStateBlock(projectId)}\n\n${text}`, options })) {
+      if (handle(message)) gotResult = true;
+    }
+  } finally {
+    for (const messageId of toolMessages.values()) updateMessage(messageId, { status: "stopped" });
+    if (!gotResult) {
+      // Stopped, over its cap, or crashed before the final result message.
+      const usd = usageCost(usageByMessage.values());
+      if (usd > 0) addCost(projectId, { provider: "anthropic", kind: "agent_turn", amountUsd: usd, meta: { stopped: true, overCap } });
+      if (overCap) addMessage({ projectId, role: "system", kind: "result", data: { costUsd: usd, note: RESULT_NOTES.error_max_budget_usd } });
+      else if (abort.signal.aborted) addMessage({ projectId, role: "system", kind: "result", data: { note: "Stopped." } });
+    }
+  }
+
+  function recordUsage(messageId: string, usage: any) {
+    if (usage) usageByMessage.set(messageId, mergeUsage(usageByMessage.get(messageId), usage));
+  }
+  function checkCap() {
+    if (!overCap && usageCost(usageByMessage.values()) >= cap) {
+      overCap = true;
+      abort.abort();
+    }
+  }
+
+  /** Returns true for the final result message. */
+  function handle(message: SDKMessage): boolean {
+    if (message.type === "system" && message.subtype === "init") {
+      setAgentSessionId(projectId, message.session_id);
+      return false;
+    }
+    if ("parent_tool_use_id" in message && message.parent_tool_use_id) return false; // subagent chatter
+
+    if (message.type === "stream_event") {
+      const event = message.event as any;
+      // Token usage arrives in two parts: input and cache counts when a reply starts, and the
+      // output count (which includes thinking) when it ends. The assistant messages the SDK
+      // yields in between carry only the first part, so a turn priced from them alone misses
+      // all of its output.
+      if (event.type === "message_start" && event.message?.id) {
+        streamingReply = event.message.id;
+        recordUsage(event.message.id, event.message.usage);
+      } else if (event.type === "message_delta" && streamingReply) {
+        recordUsage(streamingReply, event.usage);
+        checkCap();
+      } else if (event.type === "content_block_start" && event.content_block?.type === "text") {
+        streaming.push(newId());
+      } else if (event.type === "content_block_delta" && event.delta?.type === "text_delta" && streaming.length) {
+        emitEvent(projectId, { type: "assistant.delta", messageId: streaming[streaming.length - 1]!, text: event.delta.text });
+      }
+      return false;
+    }
+
+    if (message.type === "assistant") {
+      if (message.message.id) recordUsage(message.message.id, message.message.usage);
+      checkCap();
+      for (const block of message.message.content) {
+        if (block.type === "text" && block.text.trim()) {
+          addMessage({ id: streaming.shift() ?? newId(), projectId, role: "assistant", kind: "text", data: { text: block.text } });
+        } else if (block.type === "tool_use" || block.type === "mcp_tool_use") {
+          const name = block.name.replace(`mcp__${SERVER_NAME}__`, "");
+          const input = (block.input ?? {}) as Record<string, any>;
+          // Progress is the status line and an approval is its own card: neither needs a tool row.
+          if (name === "report_progress" || name === "request_approval") continue;
+          const row = addMessage({
+            projectId, role: "tool", kind: "tool",
+            data: { name, status: "running", summary: toolSummary(name, input), code: name === "blender_exec" ? input.code : undefined },
+          });
+          toolMessages.set(block.id, row.id);
+          toolNames.set(block.id, name);
+          emitEvent(projectId, { type: "agent.status", running: true, activity: toolSummary(name, input) });
+        }
+      }
+      return false;
+    }
+
+    if (message.type === "user") {
+      const content = message.message.content;
+      if (!Array.isArray(content)) return false;
+      for (const block of content) {
+        if (block.type !== "tool_result") continue;
+        const messageId = toolMessages.get(block.tool_use_id);
+        if (!messageId) continue;
+        toolMessages.delete(block.tool_use_id);
+        const parts = Array.isArray(block.content) ? block.content : [{ type: "text" as const, text: String(block.content ?? "") }];
+        const output = parts.map((p: any) => (p.type === "text" ? p.text : "")).join("\n")
+          .replace(/\[Image: source: [^\]]*\]/g, "").trim(); // the SDK's note about where it cached the image
+        // A call cut off by Stop comes back as an error carrying the SDK's own interrupt text.
+        const stopped = abort.signal.aborted && Boolean(block.is_error);
+        updateMessage(messageId, {
+          status: stopped ? "stopped" : block.is_error ? "error" : "done",
+          output: stopped ? "" : output.slice(0, 4000),
+          // Tools name the files they wrote; show those images in the transcript. (look_at names
+          // files it only read, which the user has already seen.)
+          images: toolNames.get(block.tool_use_id) === "look_at" ? [] : [...new Set(output.match(/\b(?:previews|renders|panoramas)\/[\w.\-]+\.(?:png|jpg)\b/g) ?? [])],
+        });
+      }
+      emitEvent(projectId, { type: "agent.status", running: true, activity: "Thinking" });
+      return false;
+    }
+
+    if (message.type === "result") {
+      // On a new conversation the SDK's total is this turn alone and exact, so it is a floor for
+      // our own count; on a resumed one it is the running total and can only be recorded.
+      const counted = usageCost(usageByMessage.values());
+      const costUsd = resume ? counted : Math.max(counted, message.total_cost_usd ?? 0);
+      if (costUsd > 0) {
+        addCost(projectId, {
+          provider: "anthropic", kind: "agent_turn", amountUsd: costUsd,
+          meta: { turns: message.num_turns, subtype: message.subtype, sdkRunningTotalUsd: message.total_cost_usd },
+        });
+      }
+      const note = RESULT_NOTES[message.subtype] ?? (message.subtype === "success" ? undefined : `The run ended early (${message.subtype}).`);
+      addMessage({ projectId, role: "system", kind: "result", data: { costUsd, turns: message.num_turns, durationMs: message.duration_ms, note } });
+      return true;
+    }
+    return false;
+  }
+}
+
+const RESULT_NOTES: Record<string, string> = {
+  error_max_turns: `Paused after ${MAX_TURNS} steps. Say "continue" to carry on.`,
+  error_max_budget_usd: `Paused: this turn reached its spending cap. Say "continue" to carry on, or raise the project budget.`,
+};
+
+function toolSummary(name: string, input: Record<string, any>): string {
+  switch (name) {
+    case "blender_exec": return input.purpose || "Running a scene script";
+    case "blender_preview": return input.label || (input.view === "top" ? "Top view preview" : "Preview");
+    case "scene_info": return "Reading the scene";
+    case "look_at": {
+      const files: string[] = (input.images ?? []).map((i: any) => String(i.file ?? "").replace(/^inputs\/[0-9a-f]{8}-/, "").replace(/^\w+\//, ""));
+      if (files.length > 1 && (input.images ?? []).every((i: any) => i.box)) return `Comparing ${files.length} details`;
+      return files.length === 1 ? `Looking at ${files[0]}` : `Looking at ${files.length} images`;
+    }
+    case "set_brief": return input.views && !input.scene && !input.look ? "Mapping the views" : "Writing the render brief";
+    case "render_view": return `${input.fix ? "Correcting the render" : "Rendering"}${input.label ? `: ${input.label}` : ""}`;
+    case "set_final_render": return "Choosing the final version";
+    default: return name;
+  }
+}

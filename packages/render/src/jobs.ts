@@ -1,0 +1,174 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  addArtifact, addCost, checkBudget, ensureProjectDirs, getArtifactByPath, listArtifacts, newId, registerJobHandler, requireProject,
+  resolveInProject, runJob, updateArtifactMeta, type Job,
+} from "@renderify/core";
+import { z } from "zod";
+import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
+import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE, generateImage, upscaleImage, type Part } from "./nano-banana.ts";
+import { buildRenderText } from "./prompt.ts";
+
+const box = z.tuple([z.number(), z.number(), z.number(), z.number()]);
+export const renderViewPayload = z.object({
+  source: z.string().min(1),
+  viewNotes: z.string().max(4000).default(""),
+  styleReferences: z.array(z.string()).max(4).default([]),
+  samples: z.array(z.object({ from: z.string(), box, what: z.string().min(1).max(300) })).max(10).default([]),
+  fix: z.object({ render: z.string(), problems: z.string().min(1).max(3000) }).optional(),
+  label: z.string().max(120).default(""),
+});
+export const renderUpscalePayload = z.object({ render: z.string().min(1) });
+
+export type RenderResult = {
+  relPath: string; webPath: string; artifactId: string; width: number; height: number; seconds: number;
+  attempt: number; structure: StructureReport; aspectChanged: boolean;
+};
+/** The delivery version of a render, recorded on the render it was made from. */
+export type Hires = { relPath: string; size: string; width: number; height: number };
+export type UpscaleResult = Hires & { seconds: number };
+
+/** A reference crop smaller than this on either side is refused: it is a smudge of colour, not a reference. */
+const MIN_CROP_PX = 100;
+
+/** Images the agent may read: uploads and things the app generated. */
+export const IMAGE_DIRS = /^(inputs|renders|previews|panoramas)\//;
+export const IMAGE_FILE = /\.(png|jpe?g|webp|avif|heic)$/i;
+
+/** Absolute path of a project image, or an error the agent can act on. */
+export function imagePath(projectId: string, relPath: string): string {
+  if (!IMAGE_DIRS.test(relPath) || !IMAGE_FILE.test(relPath)) {
+    throw new Error(`${relPath} is not an image in inputs/, renders/, previews/ or panoramas/`);
+  }
+  const full = resolveInProject(projectId, relPath);
+  if (!existsSync(full)) throw new Error(`${relPath} does not exist in this project`);
+  return full;
+}
+
+/** The browser-sized JPEG that is written next to every full-size render. */
+export const webCopyPath = (relPath: string) => relPath.replace(/\.png$/, ".web.jpg");
+
+/** Register the render job types. Safe to call more than once. */
+export function registerRenderJobs() {
+  registerJobHandler("render.view", async (job: Job, ctx): Promise<RenderResult> => {
+    const payload = renderViewPayload.parse(job.payload);
+    const projectId = job.projectId;
+    const project = requireProject(projectId);
+    ensureProjectDirs(projectId);
+    const sourcePath = imagePath(projectId, payload.source);
+
+    ctx.progress(0.05, "Preparing images");
+    const text = buildRenderText({
+      scene: project.briefScene, look: project.briefLook, viewNotes: payload.viewNotes,
+      styleReferences: payload.styleReferences.length, samples: payload.samples.map((s) => s.what), fixProblems: payload.fix?.problems,
+    });
+    const parts: Part[] = [{ text: text.main }, { image: await encodeImage(sourcePath, { maxEdge: 1920, quality: 95 }) }];
+    if (text.style) {
+      parts.push({ text: text.style });
+      for (const ref of payload.styleReferences) parts.push({ image: await encodeImage(imagePath(projectId, ref), { maxEdge: 1280, quality: 88 }) });
+    }
+    if (text.samples) {
+      parts.push({ text: text.samples });
+      for (const sample of payload.samples) {
+        const from = imagePath(projectId, sample.from);
+        const crop = await boxSize(from, sample.box as Box);
+        if (Math.min(crop.width, crop.height) < MIN_CROP_PX) {
+          throw new Error(`The reference crop "${sample.what.slice(0, 60)}" is only ${crop.width}x${crop.height} px, too small to carry a material or an object. Choose a larger box (at least ${MIN_CROP_PX} px on each side; the render is ${(await imageSize(from)).width} px wide).`);
+        }
+        parts.push({ image: await encodeImage(from, { maxEdge: 1024, minEdge: 512, quality: 92, box: sample.box as Box }) });
+      }
+    }
+    if (text.fix && payload.fix) {
+      parts.push({ text: text.fix }, { image: await encodeImage(imagePath(projectId, payload.fix.render), { maxEdge: 1568, quality: 90 }) });
+    }
+
+    ctx.progress(0.15, "Rendering (about 20 seconds)");
+    const generated = await generateImage(parts, { size: WORKING_SIZE, signal: ctx.signal });
+    // The call is billed once it returns, whatever happens to the file afterwards.
+    addCost(projectId, { provider: "gemini", kind: "render", amountUsd: ESTIMATED_PRICE_USD[WORKING_SIZE], meta: { estimated: true, model: IMAGE_MODEL, size: WORKING_SIZE, usage: generated.usage } });
+
+    ctx.progress(0.85, "Checking the result against the source");
+    const relPath = `renders/${newId().slice(0, 8)}.png`;
+    const full = resolveInProject(projectId, relPath);
+    writeFileSync(full, generated.png);
+    const webPath = webCopyPath(relPath);
+    await writeWebCopy(full, resolveInProject(projectId, webPath));
+    const [size, sourceSize, structure] = await Promise.all([imageSize(full), imageSize(sourcePath), compareStructure(sourcePath, full)]);
+    const aspectChanged = Math.abs(size.width / size.height - sourceSize.width / sourceSize.height) / (sourceSize.width / sourceSize.height) > 0.03;
+    const attempt = listArtifacts(projectId, 1000).filter((a) => a.kind === "render" && a.meta.source === payload.source).length + 1;
+
+    const artifact = addArtifact({
+      projectId, kind: "render", relPath, jobId: job.id, label: payload.label,
+      meta: {
+        source: payload.source, attempt, size: WORKING_SIZE, width: size.width, height: size.height, web: webPath,
+        structure: structure.score, regions: structure.regions, aspectChanged, viewNotes: payload.viewNotes,
+        fixOf: payload.fix?.render, seconds: generated.seconds, final: false,
+      },
+    });
+    return { relPath, webPath, artifactId: artifact.id, ...size, seconds: generated.seconds, attempt, structure, aspectChanged };
+  });
+
+  registerJobHandler("render.upscale", async (job: Job, ctx): Promise<UpscaleResult> => {
+    const payload = renderUpscalePayload.parse(job.payload);
+    const projectId = job.projectId;
+    const artifact = getArtifactByPath(projectId, payload.render);
+    if (!artifact || artifact.kind !== "render") throw new Error(`${payload.render} is not a render of this project`);
+    const full = imagePath(projectId, payload.render);
+
+    ctx.progress(0.1, `Making the ${DELIVERY_SIZE} version (about half a minute)`);
+    const generated = await upscaleImage({ data: readFileSync(full).toString("base64"), mimeType: "image/png", ...(await imageSize(full)) }, { size: DELIVERY_SIZE, signal: ctx.signal });
+    addCost(projectId, { provider: "gemini", kind: "upscale", amountUsd: ESTIMATED_PRICE_USD[DELIVERY_SIZE], meta: { estimated: true, model: IMAGE_MODEL, size: DELIVERY_SIZE, usage: generated.usage } });
+
+    const relPath = payload.render.replace(/\.png$/, `.${DELIVERY_SIZE.toLowerCase()}.png`);
+    const out = resolveInProject(projectId, relPath);
+    writeFileSync(out, generated.png);
+    const size = await imageSize(out);
+    const hires: Hires = { relPath, size: DELIVERY_SIZE, ...size };
+    updateArtifactMeta(artifact.id, { hires });
+    return { ...hires, seconds: generated.seconds };
+  });
+}
+
+export const renderView = (projectId: string, payload: z.input<typeof renderViewPayload>) =>
+  runJob<RenderResult>({ projectId, type: "render.view", payload }).then((r) => r.result);
+
+/**
+ * The 4K version of a render for download. Made once, on the user's request, and kept:
+ * asking again returns the stored file without a second charge.
+ */
+export function deliveryVersion(projectId: string, relPath: string): Promise<Hires & { created: boolean }> {
+  // Two clicks on the same render share one job (and one charge).
+  const key = `${projectId}/${relPath}`;
+  const running = pending.get(key);
+  if (running) return running;
+  const made = makeDeliveryVersion(projectId, relPath).finally(() => pending.delete(key));
+  pending.set(key, made);
+  return made;
+}
+const pending: Map<string, Promise<Hires & { created: boolean }>> = ((globalThis as any).__renderifyDelivery ??= new Map());
+
+async function makeDeliveryVersion(projectId: string, relPath: string): Promise<Hires & { created: boolean }> {
+  const artifact = getArtifactByPath(projectId, relPath);
+  if (!artifact || artifact.kind !== "render") throw new Error(`${relPath} is not a render of this project`);
+  const existing = artifact.meta.hires as Hires | undefined;
+  if (existing?.relPath && existsSync(resolveInProject(projectId, existing.relPath))) return { ...existing, created: false };
+  const budget = checkBudget(projectId, ESTIMATED_PRICE_USD[DELIVERY_SIZE]);
+  if (!budget.allowed) throw new Error(budget.reason);
+  const { result } = await runJob<UpscaleResult>({ projectId, type: "render.upscale", payload: { render: relPath } });
+  const { seconds: _seconds, ...hires } = result;
+  return { ...hires, created: true };
+}
+
+/**
+ * Mark one render as the chosen version of its view (and unmark the others of that view).
+ * `caveats`, when given, records what still differs from the source, in words the user can read.
+ */
+export function setFinalRender(projectId: string, relPath: string, caveats?: string) {
+  const chosen = getArtifactByPath(projectId, relPath);
+  if (!chosen || chosen.kind !== "render") throw new Error(`${relPath} is not a render of this project`);
+  for (const other of listArtifacts(projectId, 1000)) {
+    if (other.kind === "render" && other.meta.source === chosen.meta.source && other.meta.final && other.id !== chosen.id) {
+      updateArtifactMeta(other.id, { final: false });
+    }
+  }
+  return updateArtifactMeta(chosen.id, { final: true, ...(caveats === undefined ? {} : { caveats: caveats.trim() }) });
+}

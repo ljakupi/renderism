@@ -1,0 +1,41 @@
+/** Call the app's own API. Throws an Error carrying the server's message. */
+export async function api<T = any>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const { json, ...rest } = init ?? {};
+  const response = await fetch(path, {
+    ...rest,
+    ...(json === undefined ? {} : { body: JSON.stringify(json), headers: { "Content-Type": "application/json", ...rest.headers } }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
+  return body as T;
+}
+
+export const fileUrl = (projectId: string, relPath: string) =>
+  `/api/projects/${projectId}/files/${relPath.split("/").map(encodeURIComponent).join("/")}`;
+
+/** Full-size renders are large PNGs; each has a browser-sized JPEG next to it. */
+export const displayPath = (relPath: string) => (/^renders\/[\w.\-]+\.png$/.test(relPath) ? relPath.replace(/\.png$/, ".web.jpg") : relPath);
+export const isImageName = (name: string) => /\.(png|jpe?g|webp|avif|gif)$/i.test(name);
+
+export const money = (usd: number) => (usd > 0 && usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`);
+
+export function fileSize(bytes: number) {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} kB`;
+}
+
+export function timeAgo(ms: number, nowMs = Date.now()) {
+  const s = Math.max(0, Math.round((nowMs - ms) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+export const STAGE_LABELS: Record<string, string> = {
+  upload: "Upload", model: "Model", materials: "Materials", views: "Views", renders: "Renders", videos: "Videos", tour: "Tour",
+};
+export const KIND_LABELS: Record<string, string> = {
+  floor_plan: "Floor plan", model_3d: "3D model", cad: "CAD drawing", snapshot: "View of the design", reference: "Style reference", other: "Other",
+};

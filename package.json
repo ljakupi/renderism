@@ -1,0 +1,19 @@
+{
+  "name": "renderify",
+  "private": true,
+  "version": "0.0.0",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "corepack pnpm --filter @renderify/web dev",
+    "test": "corepack pnpm -r --filter './packages/*' run test",
+    "typecheck": "corepack pnpm -r --filter './packages/*' --filter @renderify/web run typecheck",
+    "spike:blender": "bash spikes/00-blender-base.sh",
+    "spike:render": "corepack pnpm --filter @renderify/spikes run render",
+    "spike:pano": "corepack pnpm --filter @renderify/spikes run pano",
+    "spike:video": "corepack pnpm --filter @renderify/spikes run video",
+    "spike:agent": "corepack pnpm --filter @renderify/spikes run agent"
+  }
+}

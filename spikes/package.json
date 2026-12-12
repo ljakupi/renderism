@@ -1,0 +1,20 @@
+{
+  "name": "@renderify/spikes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "render": "node --env-file-if-exists=../.env.local 01-nano-banana-render.ts",
+    "pano": "node --env-file-if-exists=../.env.local 02-panorama.ts",
+    "video": "node --env-file-if-exists=../.env.local 03-higgsfield-video.ts",
+    "agent": "node --env-file-if-exists=../.env.local 04-agent-blender.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.341",
+    "@google/genai": "^3.9.0",
+    "@higgsfield/client": "latest",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0"
+  }
+}

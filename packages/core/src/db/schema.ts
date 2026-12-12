@@ -1,0 +1,98 @@
+import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+const id = () => text("id").primaryKey();
+const createdAt = () => integer("created_at").notNull();
+const projectId = () => text("project_id").notNull();
+
+export const projects = sqliteTable("projects", {
+  id: id(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  buildingType: text("building_type").notNull().default(""),
+  styleNotes: text("style_notes").notNull().default(""),
+  stage: text("stage").notNull().default("upload"),
+  budgetUsd: real("budget_usd").notNull().default(25),
+  /** How the project starts: null until chosen in the upload step. */
+  startMode: text("start_mode"),
+  /** The render brief: what the building is made of, and the photographic look. Every render prompt includes both. */
+  briefScene: text("brief_scene").notNull().default(""),
+  briefLook: text("brief_look").notNull().default(""),
+  /** The view map: where each camera stands, and which elements the views share. Written before the first render. */
+  briefViews: text("brief_views").notNull().default(""),
+  createdAt: createdAt(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const inputs = sqliteTable("inputs", {
+  id: id(),
+  projectId: projectId(),
+  kind: text("kind").notNull(),
+  filename: text("filename").notNull(),
+  relPath: text("rel_path").notNull(),
+  mime: text("mime").notNull().default(""),
+  sizeBytes: integer("size_bytes").notNull().default(0),
+  createdAt: createdAt(),
+});
+
+export const jobs = sqliteTable("jobs", {
+  id: id(),
+  projectId: projectId(),
+  type: text("type").notNull(),
+  status: text("status").notNull().default("queued"),
+  progress: real("progress").notNull().default(0),
+  message: text("message").notNull().default(""),
+  payload: text("payload").notNull().default("{}"),
+  result: text("result"),
+  error: text("error"),
+  createdAt: createdAt(),
+  startedAt: integer("started_at"),
+  finishedAt: integer("finished_at"),
+});
+
+export const artifacts = sqliteTable("artifacts", {
+  id: id(),
+  projectId: projectId(),
+  kind: text("kind").notNull(),
+  relPath: text("rel_path").notNull(),
+  label: text("label").notNull().default(""),
+  meta: text("meta").notNull().default("{}"),
+  jobId: text("job_id"),
+  createdAt: createdAt(),
+});
+
+export const approvals = sqliteTable("approvals", {
+  id: id(),
+  projectId: projectId(),
+  kind: text("kind").notNull().default("gate"),
+  title: text("title").notNull(),
+  detail: text("detail").notNull().default(""),
+  status: text("status").notNull().default("pending"),
+  note: text("note").notNull().default(""),
+  createdAt: createdAt(),
+  resolvedAt: integer("resolved_at"),
+});
+
+export const costLedger = sqliteTable("cost_ledger", {
+  id: id(),
+  projectId: projectId(),
+  provider: text("provider").notNull(),
+  kind: text("kind").notNull(),
+  amountUsd: real("amount_usd").notNull(),
+  meta: text("meta").notNull().default("{}"),
+  createdAt: createdAt(),
+});
+
+export const agentSessions = sqliteTable("agent_sessions", {
+  projectId: text("project_id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const messages = sqliteTable("messages", {
+  id: id(),
+  projectId: projectId(),
+  role: text("role").notNull(),
+  kind: text("kind").notNull(),
+  data: text("data").notNull().default("{}"),
+  createdAt: createdAt(),
+});

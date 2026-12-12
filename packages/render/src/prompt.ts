@@ -1,0 +1,58 @@
+/** What the render prompt is assembled from. All text is written by the agent except RULES. */
+export type RenderRequest = {
+  /** The building and its materials, element by element. Shared by every render of the project. */
+  scene: string;
+  /** The photographic look. Shared by every render of the project. */
+  look: string;
+  /** What this particular view shows and where, plus anything specific to it. */
+  viewNotes: string;
+  /** Number of style reference images (other buildings) that follow. */
+  styleReferences: number;
+  /** Names of the reference crops (materials and objects cut from approved renders of this building) that follow. */
+  samples: string[];
+  /** Set when this render corrects an earlier attempt, which is then passed as an image. */
+  fixProblems?: string;
+};
+
+/** The fixed part of every render prompt: what may change and what may not. */
+export const RULES = `Turn IMAGE 1 into a photorealistic architectural photograph of the same building from the same camera. IMAGE 1 is a view exported from a 3D modelling program (flat shading, outline strokes, placeholder textures, often a blank background).
+
+IMAGE 1 is the only source of geometry:
+- Keep the camera position, perspective, framing and crop exactly.
+- Keep every built element where it is, with the same shape, size and proportions: walls, roof lines, parapets, every window and door opening and its divisions, balustrades, canopies, chimneys, boundary walls, paving edges and ground surfaces. This includes neighbouring buildings: same outline, same number of volumes, same openings or none.
+- A surface keeps its kind: lawn stays lawn, paving stays paving, asphalt stays asphalt, a solid wall stays solid, glazing stays glazing.
+- A plain surface stays plain. Do not invent joints, panel lines, cladding seams, steps, recesses, openings, signs or fixtures that IMAGE 1 does not show and the text below does not ask for.
+- Do not add, remove, move, extend or redesign anything. Do not change how many windows there are or where they sit.
+- Where IMAGE 1 has a blank background, add a plausible sky and distant surroundings that do not draw attention.
+
+Trees, shrubs, cars, people and furniture in IMAGE 1 are the modelling program's stand-ins. Each one stays in its place, at its size and facing the same way, and none is added or removed, but each becomes the real thing described in the text below: a real tree of the named species instead of a low-polygon or cut-out tree, a real car of the named type and colour instead of a blocky model. No stand-in may survive into the photograph as it is drawn.
+
+Replace only what is not real: flat shading, outline strokes and placeholder textures become real materials, real light with soft shadows, and natural reflections. No people unless the text below asks for them, no text, no watermark, no border.`;
+
+/**
+ * The text blocks of a render request, in the order the images are interleaved:
+ * [main, source image, style block?, style images…, crops block?, reference crops…, fix block?, previous attempt].
+ */
+export function buildRenderText(r: RenderRequest) {
+  const main = [
+    RULES,
+    r.scene && `THE BUILDING AND ITS MATERIALS\n${r.scene}`,
+    r.viewNotes && `THIS VIEW\n${r.viewNotes}`,
+    r.look && `THE LOOK\n${r.look}`,
+    "IMAGE 1 follows.",
+  ].filter(Boolean).join("\n\n");
+
+  const style = r.styleReferences
+    ? `The next ${r.styleReferences === 1 ? "image is a STYLE REFERENCE showing a DIFFERENT building" : `${r.styleReferences} images are STYLE REFERENCES showing DIFFERENT buildings`}. Take only the photographic look from ${r.styleReferences === 1 ? "it" : "them"}: quality and direction of light, sky, colour grading, mood, and how real and detailed the materials feel. Never copy architecture, windows, objects, people, framing or aspect ratio from a style reference. The output keeps the framing and aspect ratio of IMAGE 1.`
+    : undefined;
+
+  const samples = r.samples.length
+    ? `The next ${r.samples.length} image${r.samples.length === 1 ? " is a REFERENCE CROP" : "s are REFERENCE CROPS"} cut from approved photographs of this same building and site, taken from other cameras, in this order: ${r.samples.map((s, i) => `(${i + 1}) ${s}`).join("; ")}. Each shows a material or an object that IMAGE 1 also shows. It is the same physical thing, so in the output it must look the same: the same material, colour, surface pattern and joints (or the same absence of joints), the same tree species and crown, the same car, the same light. A crop only says what a thing looks like. Its position, size, outline and viewing angle come from IMAGE 1 alone: never copy the camera or framing of a crop, and never add an element because a crop shows it.`
+    : undefined;
+
+  const fix = r.fixProblems
+    ? `The last image is a PREVIOUS ATTEMPT at this render. Keep its look and everything that is right in it, but correct these errors:\n${r.fixProblems}\nIn the corrected render the geometry matches IMAGE 1${r.samples.length ? ", and every element shown in a reference crop looks as it does in that crop" : ""}.`
+    : undefined;
+
+  return { main, style, samples, fix };
+}

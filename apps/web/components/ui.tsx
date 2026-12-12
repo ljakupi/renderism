@@ -1,0 +1,103 @@
+"use client";
+
+import { Loader2, X } from "lucide-react";
+import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+
+const cx = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(" ");
+export { cx };
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger"; size?: "sm" | "md"; busy?: boolean };
+
+export function Button({ variant = "secondary", size = "md", busy, className, children, disabled, ...props }: ButtonProps) {
+  return (
+    <button
+      {...props}
+      disabled={disabled || busy}
+      className={cx(
+        "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-colors disabled:opacity-50 disabled:pointer-events-none",
+        size === "sm" ? "h-7 px-2.5 text-[13px]" : "h-9 px-3.5 text-sm",
+        variant === "primary" && "bg-accent text-white hover:bg-[#173a34]",
+        variant === "secondary" && "bg-surface text-ink border border-line-strong hover:bg-sunken",
+        variant === "ghost" && "text-ink-soft hover:bg-sunken hover:text-ink",
+        variant === "danger" && "bg-surface text-bad border border-line-strong hover:bg-bad-soft",
+        className,
+      )}
+    >
+      {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
+      {children}
+    </button>
+  );
+}
+
+const field = "w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20";
+
+export const Input = ({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) => <input {...props} className={cx(field, "h-9", className)} />;
+export const Textarea = ({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...props} className={cx(field, "py-2 leading-relaxed", className)} />;
+
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[13px] font-medium text-ink">{label}</span>
+      {children}
+      {hint && <span className="mt-1 block text-xs text-ink-faint">{hint}</span>}
+    </label>
+  );
+}
+
+export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "accent" | "warn" | "bad"; children: ReactNode }) {
+  return (
+    <span
+      className={cx(
+        "inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium",
+        tone === "neutral" && "bg-sunken text-ink-soft",
+        tone === "accent" && "bg-accent-soft text-accent",
+        tone === "warn" && "bg-warn-soft text-warn",
+        tone === "bad" && "bg-bad-soft text-bad",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+export const Spinner = ({ className }: { className?: string }) => <Loader2 className={cx("animate-spin text-ink-faint", className ?? "size-4")} aria-label="Working" />;
+
+/** Modal built on the native dialog element: focus trap, Escape and backdrop come for free. */
+export function Modal({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+      // The browser focuses the first control (the close button); prefer the marked field.
+      dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    }
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onClick={(event) => event.target === ref.current && onClose()}
+      className={cx("m-auto w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-ink/30", wide ? "max-w-5xl" : "max-w-lg")}
+    >
+      {open && (
+        <div>
+          <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+            <h2 className="text-[15px] font-semibold">{title}</h2>
+            <button onClick={onClose} aria-label="Close" className="rounded-md p-1 text-ink-faint hover:bg-sunken hover:text-ink">
+              <X className="size-4" />
+            </button>
+          </div>
+          <div className="p-5">{children}</div>
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+export function ErrorNote({ children }: { children: ReactNode }) {
+  if (!children) return null;
+  return <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad">{children}</p>;
+}

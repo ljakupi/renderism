@@ -1,0 +1,12 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "spikes"
+
+allowBuilds:
+  better-sqlite3: true
+  protobufjs: false
+  sharp: false
+
+minimumReleaseAgeExclude:
+  - lucide-react@1.91.0
