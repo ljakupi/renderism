@@ -5,11 +5,16 @@ import { CAFE_VIEWS, cafeViewPath, expect, pngSize, test } from "./support/harne
 test("whole flow: create a project, upload the café views, get the brief and renders, compare, download 4K", async ({ page }) => {
   // Create a project.
   await page.goto("/");
-  await page.getByRole("button", { name: "New project" }).first().click();
   const form = page.getByRole("dialog");
+  // On a cold dev server the button can be clicked before React has hydrated it: click until the form opens.
+  await expect(async () => {
+    await page.getByRole("button", { name: "New project" }).first().click();
+    await expect(form).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
   await form.getByLabel("Title").fill("Café, whole flow");
   await form.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[a-z0-9-]{8,64}$/);
+  // The first visit compiles the project page on the dev server, which can take a while.
+  await expect(page).toHaveURL(/\/projects\/[a-z0-9-]{8,64}$/, { timeout: 90_000 });
   await expect(page.getByRole("heading", { level: 1, name: "Café, whole flow" })).toBeVisible();
 
   // Choose the start mode.

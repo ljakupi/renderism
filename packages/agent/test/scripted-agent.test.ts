@@ -134,6 +134,44 @@ test("stubs cannot be switched on when real keys are present: the scripted agent
   assert.deepEqual(core.listMessages(project.id), []);
 });
 
+test("scripted agent: when a view cannot be rendered, the closing message says so instead of claiming every view was rendered", async () => {
+  process.env.RENDERISM_STUB_AGENT = "1";
+  process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
+  const { project, views } = await projectWithViews("One broken view");
+  // A text file with an image name: the upload accepts it as a view, but it cannot be rendered.
+  const broken = core.saveInput(project.id, { filename: "broken.jpg", mime: "image/jpeg", bytes: new TextEncoder().encode("this is not an image"), kind: "snapshot" });
+
+  const { done } = startAgentTurn(project.id, "Make photoreal renders of my 3 uploaded views.");
+  await done;
+
+  const renders = core.listArtifacts(project.id).filter((a) => a.kind === "render");
+  assert.deepEqual(renders.map((r) => String(r.meta.source)).sort(), views.map((v) => v.relPath).sort(), "the two good views are rendered, the broken one is not");
+  const messages = core.listMessages(project.id);
+  const failed = messages.filter((m) => m.role === "tool" && m.data.name === "render_view" && m.data.status === "error");
+  assert.equal(failed.length, 1, "the broken view's render call is shown as failed");
+  const replies = messages.filter((m) => m.role === "assistant").map((m) => String(m.data.text ?? ""));
+  const closing = replies[replies.length - 1] ?? "";
+  assert.ok(closing.includes(broken.filename), `the closing message names the view that could not be rendered; it was: ${JSON.stringify(closing)}`);
+});
+
+test("scripted agent: a view with a file name longer than 120 characters is rendered like any other", async () => {
+  process.env.RENDERISM_STUB_AGENT = "1";
+  process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
+  const project = core.createProject({ title: "Long file name" });
+  core.updateProject(project.id, { startMode: "existing" });
+  const filename = `${"Cafe-eye-level-from-the-car-park-towards-the-glazed-facade-".repeat(3)}final.jpg`;
+  assert.ok(filename.length > 120);
+  const view = core.saveInput(project.id, { filename, mime: "image/jpeg", bytes: fixture("front.jpg"), kind: "snapshot" });
+
+  const { done } = startAgentTurn(project.id, "Make photoreal renders of my uploaded view.");
+  await done;
+
+  const renders = core.listArtifacts(project.id).filter((a) => a.kind === "render");
+  assert.deepEqual(renders.map((r) => r.meta.source), [view.relPath], "the view gets its render");
+  const tools = core.listMessages(project.id).filter((m) => m.role === "tool");
+  assert.ok(tools.every((m) => m.data.status === "done"), `every call succeeded: ${JSON.stringify(tools.map((t) => [t.data.name, t.data.status, String(t.data.output ?? "").slice(0, 160)]))}`);
+});
+
 test("regression guard: Stop during a scripted turn ends it at once, renders nothing more and leaves no call running", async () => {
   process.env.RENDERISM_STUB_AGENT = "1";
   process.env.RENDERISM_STUB_IMAGE_MODEL = "1";

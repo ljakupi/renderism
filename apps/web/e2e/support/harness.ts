@@ -14,7 +14,10 @@
 //     ...
 //   });
 //
-// Every test also checks, when it ends, that the app made no connection to Anthropic or Google.
+// Every test also fails on an uncaught error or a console error in the page, and checks, when it
+// ends, that the app's Node code made no connection to Anthropic or Google. Connections made by
+// native code (Turbopack, for example fetching web fonts) are not visible to that guard; the
+// unit test apps/web/test/no-google-fonts.test.ts covers the one the app is known to make.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,25 +84,41 @@ export async function seedProject(request: APIRequestContext, options: SeedOptio
     if (!views.length) throw new Error("seedProject: renders need at least one view");
     const chat = await request.post(`/api/projects/${project.id}/chat`, { data: { text: "Make photoreal renders of my uploaded views." } });
     expect(chat.status(), await chat.text()).toBe(202);
-    await expect
-      .poll(async () => {
-        const state = (await (await request.get(`/api/projects/${project.id}/state`)).json()) as ProjectStateLike;
-        const error = state.messages.find((m) => m.kind === "error");
-        if (error) throw new Error(`The scripted agent failed: ${JSON.stringify(error.data)}`);
-        const renders = state.artifacts.filter((a) => a.kind === "render").length;
-        return !state.agent.running && renders >= views.length;
-      }, { timeout: 90_000, message: "the scripted agent renders every view" })
-      .toBe(true);
+    await waitForRenders(request, project.id, views.length);
   }
 
   return { id: project.id, url: `/projects/${project.id}`, title };
 }
 
 type ProjectStateLike = {
-  messages: { kind: string; data: unknown }[];
+  messages: { role: string; kind: string; data: { name?: string; status?: string; output?: string; text?: string } }[];
   artifacts: { kind: string }[];
   agent: { running: boolean };
 };
+
+/**
+ * Wait until the scripted agent has rendered `count` views. Fails at once, with the cause, when a
+ * call in the transcript failed or the turn ended short, instead of waiting for the timeout.
+ */
+export async function waitForRenders(request: APIRequestContext, projectId: string, count: number, timeoutMs = 90_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const state = (await (await request.get(`/api/projects/${projectId}/state`)).json()) as ProjectStateLike;
+    const failed = state.messages.filter((m) => m.kind === "error" || (m.role === "tool" && m.data.status === "error"));
+    if (failed.length) {
+      const causes = failed.map((m) => (m.kind === "error" ? m.data.text : `${m.data.name}: ${m.data.output}`)).join("\n");
+      throw new Error(`The scripted agent failed:\n${causes}`);
+    }
+    const renders = state.artifacts.filter((a) => a.kind === "render").length;
+    if (renders >= count && !state.agent.running) return;
+    if (!state.agent.running && renders < count) {
+      const calls = state.messages.filter((m) => m.role === "tool").map((m) => `${m.data.name}: ${m.data.status}`).join(", ");
+      throw new Error(`The scripted agent finished with ${renders} of ${count} renders (calls: ${calls || "none"}).`);
+    }
+    if (Date.now() > deadline) throw new Error(`The scripted agent did not render ${count} views within ${timeoutMs / 1000} s (${renders} so far).`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
 
 /** Width and height of a PNG, read from its header. */
 export function pngSize(bytes: Buffer): { width: number; height: number } {
@@ -117,7 +136,13 @@ export const test = base.extend<{ staysOffline: void }>({
     async ({ context }, use) => {
       // The browser stays on this machine too.
       await context.route((url) => !isLocal(url), (route) => route.abort("blockedbyclient"));
+      const pageErrors: string[] = [];
+      context.on("weberror", (error) => pageErrors.push(`uncaught: ${error.error().message}`));
+      context.on("console", (message) => {
+        if (message.type() === "error") pageErrors.push(`console: ${message.text()} (${message.location().url})`);
+      });
       await use();
+      expect(pageErrors, "the page logged errors").toEqual([]);
       const seen = outsideConnections();
       expect(seen.guardLoaded, "the network guard is loaded into the app under test").toBe(true);
       expect(seen.hosts.filter((host) => PAID_SERVICE.test(host)), "the app tried to reach Anthropic or Google").toEqual([]);
