@@ -121,5 +121,20 @@ At the owner's request the images, results and records of the earlier trial runs
 - **Nothing about render quality, consistency, time or cost is verified at present.** `evals/calibration/` is empty until #21 has been run.
 - Commits before this date still contain the removed files; the owner chose not to rewrite history.
 
+## Browser test of the whole flow (#45) — done (2026-12-13)
+
+What exists:
+- **`corepack pnpm --filter @renderism/web test:e2e`** (Playwright, Chromium): starts the app on port 3245 with a temporary data folder, no API keys and every outside connection refused and logged, then runs the whole flow (new project, "I already have a design", upload the café views, "Create renders", the brief, one render per view in the gallery, the viewer, the compare slider, "Download 4K" and a PNG of at least 5000 px) and one example test per screen. `apps/web/e2e/support/harness.ts` has `seedProject`, so a new interface criterion is a test of a few lines. `CLAUDE.md` says to run it before every pull request that touches `apps/web`.
+- **Image model stand-in** (`RENDERISM_STUB_IMAGE_MODEL=1`, `packages/render/src/image-model-stub.ts`): `generateImage` returns a warm-tinted copy of the first image of the request at the measured working size (1426 px on the long side, the source's proportions); `upscaleImage` returns the same picture at 5704 px. No network.
+- **Scripted agent** (`RENDERISM_STUB_AGENT=1`, `packages/agent/src/scripted-agent.ts`): `startAgentTurn` runs `set_brief` and then `render_view` once per uploaded view through the project's real tool handlers (`projectTools` in `tools.ts`), with transcript rows like the real agent's. No model call.
+- **Refused next to real keys** (`stubSwitchedOn` in `packages/core/src/stubs.ts`): either stand-in throws, naming itself and the key, when `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set to a non-empty value. Any value but empty or `0` switches a stand-in on, so a misspelt value cannot fall through to a paid call.
+
+Measured: 6 browser tests pass in about 3 minutes on this Mac, most of it the dev server compiling pages on first request; the network log showed no connection to Anthropic or Google.
+
+Known limits:
+- The stand-in render is a tinted copy, so the test proves the flow and the screens, not anything about the image.
+- Renders made by the stand-in still write the estimated price to the cost ledger, as real renders do; only the temporary test database sees them.
+- It cannot run while another `next dev` runs in the same folder (Next.js allows one dev server per folder).
+
 ## Next
 Groundwork that is still open (the benchmark runner, the reference photographs, the live cost check), then the realism judge and baseline (Q1, Q2) and the SketchUp reader decision (S1). The order is in `PLAN.md`, section 6.
