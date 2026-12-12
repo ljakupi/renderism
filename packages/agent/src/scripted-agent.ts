@@ -1,4 +1,5 @@
 import { addMessage, emitEvent, isImageInput, listInputs, updateMessage } from "@renderism/core";
+import { z } from "zod";
 import { projectTools } from "./tools.ts";
 
 type ToolResult = Awaited<ReturnType<ReturnType<typeof projectTools>["set_brief"]["handler"]>>;
@@ -29,42 +30,68 @@ export async function runScriptedTurn(projectId: string, signal: AbortSignal): P
     return;
   }
 
-  const steps = [
-    { name: "set_brief", summary: "Writing the render brief", run: () => tools.set_brief.handler(BRIEF, undefined) },
-    ...views.map((view) => ({
-      name: "render_view",
-      summary: `Rendering: ${view.filename}`,
-      run: () => tools.render_view.handler({
-        source: view.relPath, view_notes: "", style_references: styleReferences, samples: [], fix: undefined, label: view.filename,
-      }, undefined),
-    })),
-  ];
-  for (const step of steps) {
+  const brief = await recordToolCall(projectId, "set_brief", "Writing the render brief", () => callTool(tools.set_brief, BRIEF), signal);
+  const notRendered: string[] = [];
+  for (const view of views) {
     if (signal.aborted) break;
-    await recordToolCall(projectId, step.name, step.summary, step.run, signal);
+    const label = viewLabel(view.filename);
+    const render = () => callTool(tools.render_view, {
+      source: view.relPath, view_notes: "", style_references: styleReferences, samples: [], fix: undefined, label,
+    });
+    if ((await recordToolCall(projectId, "render_view", `Rendering: ${label}`, render, signal)) !== "done") notRendered.push(view.filename);
   }
 
   if (signal.aborted) {
     addMessage({ projectId, role: "system", kind: "result", data: { note: "Stopped." } });
     return;
   }
-  addMessage({
-    projectId, role: "assistant", kind: "text",
-    data: { text: `I wrote the render brief and rendered ${views.length === 1 ? "your view" : `your ${views.length} views`}.` },
-  });
-  addMessage({ projectId, role: "system", kind: "result", data: { costUsd: 0, turns: steps.length } });
+  addMessage({ projectId, role: "assistant", kind: "text", data: { text: closingMessage(views.length, notRendered, brief === "done") } });
+  addMessage({ projectId, role: "system", kind: "result", data: { costUsd: 0, turns: views.length + 1 } });
 }
 
+/** What the turn did, from what succeeded: a failed render is named, never counted as made. */
+function closingMessage(viewCount: number, notRendered: string[], briefWritten: boolean): string {
+  const rendered = viewCount - notRendered.length;
+  const brief = briefWritten ? "" : "I could not write the render brief; the reason is shown above. ";
+  if (!notRendered.length) {
+    return `${briefWritten ? "I wrote the render brief and rendered" : `${brief}I rendered`} ${viewCount === 1 ? "your view" : `your ${viewCount} views`}.`;
+  }
+  const names = notRendered.length === 1 ? notRendered[0] : `${notRendered.slice(0, -1).join(", ")} and ${notRendered[notRendered.length - 1]}`;
+  const done = rendered === 0 ? "None of your views could be rendered." : `I rendered ${rendered} of your ${viewCount} views.`;
+  return `${brief}${done} ${names} could not be rendered; the reason is shown above.`;
+}
+
+/** render_view takes a short name of the view (at most 80 characters); a file name can be longer. */
+const MAX_LABEL = 80;
+const viewLabel = (filename: string) => {
+  const name = filename.replace(/\.[^.]+$/, "");
+  return name.length > MAX_LABEL ? `${name.slice(0, MAX_LABEL - 1).trimEnd()}…` : name;
+};
+
+/** Call a tool's handler with its input checked against the tool's own schema, as the agent's calls are. */
+async function callTool<Args>(definition: { inputSchema: z.ZodRawShape; handler: (args: Args, extra: unknown) => Promise<ToolResult> }, input: Args) {
+  z.object(definition.inputSchema).parse(input);
+  return definition.handler(input, undefined);
+}
+
+type ToolStatus = "done" | "error" | "stopped";
+
 /** One tool call as a transcript row: running, then done, failed or stopped, with what it returned. */
-async function recordToolCall(projectId: string, name: string, summary: string, run: () => Promise<ToolResult>, signal: AbortSignal) {
+async function recordToolCall(projectId: string, name: string, summary: string, run: () => Promise<ToolResult>, signal: AbortSignal): Promise<ToolStatus> {
   const row = addMessage({ projectId, role: "tool", kind: "tool", data: { name, status: "running", summary } });
   emitEvent(projectId, { type: "agent.status", running: true, activity: summary });
-  const result = await run();
+  let result: ToolResult;
+  try {
+    result = await run();
+  } catch (error) {
+    result = { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : String(error)}` }], isError: true };
+  }
   const output = result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n").trim();
-  const status = signal.aborted ? "stopped" : result.isError ? "error" : "done";
+  const status: ToolStatus = signal.aborted ? "stopped" : result.isError ? "error" : "done";
   updateMessage(row.id, {
     status,
     output: status === "stopped" ? "" : output.slice(0, 4000),
     images: [...new Set(output.match(/\brenders\/[\w.\-]+\.(?:png|jpg)\b/g) ?? [])],
   });
+  return status;
 }
