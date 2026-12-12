@@ -18,6 +18,7 @@ labels: ""
 <!-- Files to read and change, functions to reuse, constraints. -->
 
 ## Acceptance criteria
+<!-- Each one checkable by a test, a command or a named person. These become the failing tests that are written before the code, so say what must be true, with numbers and cases, not how to build it. Mark the ones that need a paid run or the owner. -->
 - [ ] 
 
 ## How to verify

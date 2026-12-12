@@ -12,7 +12,9 @@ Renderify turns a building design into photographs of it. Until that is mastered
 | **No SketchUp on the computer that runs Renderify** | The tool opens `.skp` files by itself. |
 | **Small while working, large on request** | Every render is made at working size (about 1400 px wide). The 4K version is made only when the user presses "Download 4K". |
 | **The owner signs off quality** | On a fixed benchmark set. An automatic judge filters first; it does not decide. |
-| **Work is done issue by issue** | Each GitHub issue is a specification with acceptance criteria, implemented by Claude in its own branch and pull request. |
+| **Exterior and interior are independent** | A project may be exteriors only, interiors only (one apartment in a building), or both. Each group has its own brief, look approval and renders; neither waits for the other. |
+| **Work is done issue by issue, test-first** | Each GitHub issue is a specification with acceptance criteria. One agent writes failing tests from them, a different agent implements against those tests without changing them, and independent reviewers check acceptance, security and code quality, each issue in its own branch and pull request (`/implement-issue`, see `CLAUDE.md`). |
+| **No checks on GitHub for now** | One developer. The gate is the type check and the unit tests run locally before each pull request. |
 
 The first plan (model building from floor plans, materials library, video, tour) is kept in [archive/PLAN-v1.md](archive/PLAN-v1.md). Its sections on parked work stay valid as a starting point for later.
 
@@ -49,7 +51,7 @@ The video "I create an Interactive Architecture Walkthrough using AI" (The Archi
 | The agent reads the model first and confirms it has what it needs | Model audit before rendering (S3) |
 | Views are set in the modelling program; a shot list in walkthrough order | Saved scenes become the shot list (W1); where a file has too few, the agent proposes cameras (S9) |
 | A small sample first, to settle accuracy, materials and style | Look lock on two to four views before the batch (W2) |
-| Exterior look first, interiors after | Separate look locks (W2, Q8) |
+| Exterior look first, interiors after | Not taken over as an order. That example was a whole house; here exterior and interior are independent, each with its own look approval (W2, Q8) |
 | Low quality while iterating, highest quality only after approval | Already the rule; the final pass itself gets tested (Q6) |
 | Approve each still, redo single images | Per-view review state (W3) |
 | Draw on a screenshot to show what is wrong | Markup on a render (W4) |
@@ -100,11 +102,12 @@ Issue numbers are those in `ljakupi/renderism`. The issue is the specification; 
 | G1 | #1 Test fixtures in the repo | Café views and the SketchUp file under `evals/fixtures`, one command to make a project from them |
 | G2 | #2 `CLAUDE.md` and working rules | A new session can run, test and follow the rules without being told |
 | G3 | #3 Issue and pull request templates, labels, milestones | Every issue has the same sections |
-| G4 | #4 Checks on every pull request | Type check and unit tests run on GitHub, free |
+| G4 | #4 Checks on every pull request | Dropped: no checks on GitHub for now; tests run locally |
 | G5 | #5 Benchmark runner | One command renders the benchmark views and writes a contact sheet and scores |
 | G6 | #6 Real-photograph reference set | 20 to 30 licensed architectural photographs for judging and look presets |
 | G7 | #7 Verify agent cost accounting on live turns | Recorded cost matches the SDK's figures |
 | G8 | #8 Plan and status documents, version 2 | This document |
+| G9 | #54 Agentic development setup in `.claude` | Coding standards, `/implement-issue`, reviewers, and the interface design skills |
 
 ### Milestone 1 — Photographic realism
 
@@ -117,7 +120,7 @@ Issue numbers are those in `ljakupi/renderism`. The issue is the specification; 
 | Q5 | #13 Reference handling and look presets | One job per reference; a photographic look without any reference |
 | Q6 | #14 Final-quality pass for the 4K delivery | The best route from approved render to 4K, chosen by test |
 | Q7 | #15 Photographic finish | Grain, vignette and tone added without touching geometry |
-| Q8 | #16 Interiors | Interior views reach the same standard |
+| Q8 | #16 Interiors as a path of their own | Interior views reach the same standard, with or without any exterior in the project |
 | Q9 | #17 Realism critic in the agent loop | An independent reviewer names what still looks computer-made |
 | Q10 | #18 Entourage policy | People, cars and props by setting, the same in every view |
 | Q11 | #19 Other image models | A measured comparison behind a provider interface |
@@ -155,15 +158,16 @@ Issue numbers are those in `ljakupi/renderism`. The issue is the specification; 
 
 | ID | Issue | Result |
 |---|---|---|
-| W1 | #39 Shot list | Named, ordered views; exterior and interior groups |
-| W2 | #40 Look lock on samples | The look is approved on a few views before the batch |
+| W1 | #39 Shot list | Named, ordered views; exterior and interior as two independent groups |
+| W2 | #40 Look lock on samples | The look is approved on a few views before the batch, per group, in any order |
 | W3 | #41 Per-view review state | Approved or needs changes, per view |
 | W4 | #42 Refine with markup | Draw a box on a render and say what is wrong |
 | W5 | #43 Parallel renders | The batch runs three at a time |
 | W6 | #44 Download all | One zip; all 4K versions with the price shown first |
-| W7 | #45 Browser test of the flow | The whole flow tested on GitHub at no cost |
+| W7 | #45 Browser test of the flow | The whole flow tested locally at no cost |
 | W8 | #46 Real image prices | Billed figures replace estimates |
 | W9 | #47 Focus the start screen | No dead ends for parked features |
+| W10 | #55 Keep the app fast with many renders | A performance budget on a heavy project, with a local check |
 
 ### Parked
 
@@ -171,13 +175,13 @@ One tracking issue each, labelled `parked`: #48 video clips, #49 interactive tou
 
 ## 6. Order of work
 
-1. Groundwork: G4, G5, G6, G7 (G1, G2, G3, G8 are done).
+1. Groundwork: G5, G6, G7 (G1, G2, G3, G8, G9 are done; G4 is dropped), and W7, the browser test of the flow, moved forward: all code is written test-first, and interface criteria can only be tested first once that harness exists.
 2. Measure, then the look: Q1, Q2, then Q3, Q4, Q5. In parallel: S1, S2.
 3. Q6, Q7; S3, S4, S5.
 4. S6 to S10; Q8 to Q10; C1 to C5, C8.
-5. W1 to W9; C6, C7; Q11; then the sign-off, Q12.
+5. W1 to W10; C6, C7; Q11; then the sign-off, Q12.
 
-Milestones 1 and 3 do not depend on each other until S10 and Q8, which share the Modern House views.
+Milestones 1 and 3 do not depend on each other; S10 uses the interior rules from Q8. Q8 itself needs only interior views of any design, not the SketchUp work.
 
 ## 7. Risks
 

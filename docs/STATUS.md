@@ -90,5 +90,18 @@ Found while planning, not yet built on:
 - A `.skp` file (2021 format and later) is a zip container behind a short header. Its materials (name, colour, transparency, texture scale) and texture images can be read directly; geometry and saved scenes sit in one binary part that needs a reader. Two open-source readers exist and have not been tried here yet.
 - Nothing in the current render request describes a photograph (camera, lens, exposure, wear, atmosphere). That is the first thing the realism milestone changes.
 
+## Adjustments before implementation starts (2026-12-12)
+
+Three decisions by the owner, applied to the plan, the issues and the repository:
+
+- **No checks on GitHub.** Issue #4 is closed as not planned. The gate is `corepack pnpm typecheck` and `corepack pnpm test` run locally before each pull request. The browser test of the flow (#45) runs locally.
+- **Exterior and interior are independent.** A project may be interiors only (one apartment), exteriors only, or both. Rewritten for this: #16 (interiors as a path of their own, no longer waiting for the SketchUp work), #40 (look approval per group, in any order), #39, #37, #31, #23, #38. It is rule 9 in `CLAUDE.md`. Nothing in the code was changed for it yet; today's instructions and request text still speak of "the building", which #16 addresses.
+- **Agentic development setup** (#54, done): `.claude/rules/` (standards for TypeScript, the web app and its performance, tests, the database, the render and agent packages), and a test-first workflow that is mandatory for all code: `/implement-issue` has a `test-writer` agent write failing tests from the acceptance criteria (RED), a different `issue-implementer` agent implement against them without being able to change them (GREEN), and `issue-verifier`, `code-reviewer` (security and quality, every issue) and `ui-reviewer` check the result. `tdd-gate.mjs` proves RED, untouched tests and GREEN from git; a hook refuses the implementer's edits to test files. Also the skills `/verify-issue`, `add-migration`, `ui-performance`. Third-party design skills copied in at pinned commits after being read: Anthropic's `frontend-design`, eight of Emil Kowalski's skills, and the reference files of Impeccable. Impeccable's launcher program, hooks and agents were deliberately not installed (it downloads a native program, can upload reports and writes hooks into Claude's settings); `.claude/THIRD_PARTY.md` explains and says how the owner can install the full plugin. `.claude/settings.json` stops Claude's file tools from reading `.env.local`.
+- New issue #55: a performance budget for the app with many renders, with a local check.
+
+Tried: the gate script on a throwaway branch (RED with tests only passes; a test edited after RED is caught; GREEN fails before the feature exists and passes after; a RED commit containing implementation is refused), and the hook, both directly and inside a running `issue-implementer` agent (its edit to a test file was refused with the hook's message; an ordinary file went through).
+Not yet tried: `/implement-issue` end to end on a real issue. The first run is that test; expect to adjust the skill after it.
+Known gap: interface criteria that only a browser can show have no automated test until the browser test harness exists (#45), so until then they are checked in the running app by the verifier and the interface reviewer. #45 is moved forward in the order of work for that reason.
+
 ## Next
-Groundwork that is still open (checks on pull requests, the benchmark runner, the reference photographs, the live cost check), then the realism judge and baseline (Q1, Q2) and the SketchUp reader decision (S1). The order is in `PLAN.md`, section 6.
+Groundwork that is still open (the benchmark runner, the reference photographs, the live cost check), then the realism judge and baseline (Q1, Q2) and the SketchUp reader decision (S1). The order is in `PLAN.md`, section 6.

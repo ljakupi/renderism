@@ -13,3 +13,6 @@ __pycache__/
 *.blend1
 next-env.d.ts
 *.tsbuildinfo
+
+# Claude Code worktrees for parallel issue work
+.claude/worktrees/

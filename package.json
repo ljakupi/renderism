@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "corepack pnpm --filter @renderify/web dev",
-    "test": "corepack pnpm -r --filter './packages/*' run test",
+    "test": "corepack pnpm -r --filter './packages/*' --filter @renderify/web run test",
     "typecheck": "corepack pnpm -r --filter './packages/*' --filter @renderify/web --filter @renderify/evals run typecheck",
     "spike:blender": "bash spikes/00-blender-base.sh",
     "spike:render": "corepack pnpm --filter @renderify/spikes run render",

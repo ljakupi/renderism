@@ -2,7 +2,7 @@
 
 A single-user, local tool that turns a building design into photographs of it: an agent (Claude Agent SDK, `claude-opus-5-5`) drives an image model (Nano Banana 3) and checks the results. Inputs are views exported from a modelling program (images) and SketchUp files.
 
-**Current focus: static renders only.** They must be indistinguishable from photographs and consistent across views. Video, the tour website, floor-plan reading and other file formats are parked; do not build towards them. Roadmap: `docs/PLAN.md`. What exists and what was measured: `docs/STATUS.md`.
+**Current focus: static renders only.** They must be indistinguishable from photographs and consistent across views. A project may be exteriors only, interiors only (one apartment in a building), or both; the two are independent and neither waits for the other. Video, the tour website, floor-plan reading and other file formats are parked; do not build towards them. Roadmap: `docs/PLAN.md`. What exists and what was measured: `docs/STATUS.md`.
 
 ## Commands
 
@@ -17,6 +17,8 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 | Production build of the app | `corepack pnpm --filter @renderify/web build` |
 | Run the app | `corepack pnpm dev`, then http://localhost:3100 (launch config `renderify-web` in `.claude/launch.json`) |
 | Project from a fixture, free | `node evals/seed.ts cafe` or `node evals/seed.ts modern-house` |
+| Implement issues, test-first | `/implement-issue 5 29` or `/implement-issue G5 S1` (see "Working on an issue") |
+| Check an issue's branch | `/verify-issue 5` |
 | One real agent turn, paid | in `packages/agent`: `node --env-file-if-exists=../../.env.local scripts/try-turn.ts "<message>"` |
 
 ## Layout
@@ -29,6 +31,7 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 | `packages/agent` | The agent: instructions (`prompt.ts`), tools (`tools.ts`), budget and audit hooks (`hooks.ts`), turn runner and cost accounting (`session.ts`) |
 | `packages/blender` | Persistent headless Blender worker and its client |
 | `evals` | Fixtures (`fixtures/`), the seed script, and (as they are built) the benchmark runner, judge and results |
+| `.claude` | How Claude works here: coding standards by path (`rules/`), the agents of the test-first workflow (`agents/`), skills (`skills/`; third-party ones are listed in `THIRD_PARTY.md`), and the hook that keeps the implementer out of test files (`hooks/`) |
 | `spikes` | Throwaway scripts from the first experiments; not maintained |
 | `data/` | Local database, uploads and renders. Not in git |
 
@@ -36,27 +39,40 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 
 1. **Secrets.** Keys live in `.env.local`. Never read it aloud, print its values, or commit it. The owner enters keys themselves.
 2. **Working size only.** Every render the code or the agent makes is `WORKING_SIZE` (1K, about 1400 px wide). The 4K version is made only by the user's "Download 4K" click (`deliveryVersion` in `packages/render/src/jobs.ts`). No tool, test, script or agent instruction may produce 4K on its own. Benchmark and research issues that need 4K say so explicitly and state the cost.
-3. **Paid calls are stated before they run.** Anything that calls the image model or runs an agent turn costs money. Say what it will cost first, use the fixtures, and record what was spent in the pull request. Unit tests and CI never make paid calls: stub the image model.
+3. **Paid calls are stated before they run.** Anything that calls the image model or runs an agent turn costs money. Say what it will cost first, use the fixtures, and record what was spent in the pull request. Unit tests never make paid calls: stub the image model.
 4. **Geometry comes from the source view or the model file, never from the image model.** The image model may only change how surfaces, light and stand-in objects look. A whole render of another view is never passed as a reference (the model copies its camera); pass crops.
 5. **Same thing, same look, in every view.** Any new rendering feature has to keep the view map, the scene brief and reference crops working, or replace them with something stricter.
 6. **No look-alike claims without the benchmark.** A change that is meant to make renders more photographic is judged on the benchmark set and signed off by the owner, not by one nice image.
 7. **Report what was not achieved.** If an acceptance criterion is not met, say so in the pull request with the evidence. Do not weaken a criterion to pass it.
 8. **The user-facing text of the app is for architects, not programmers.** Plain words, no internal names.
+9. **Exterior and interior are independent.** No step, instruction, label or check may assume a project has exterior views, or interior ones. Each group has its own brief, look approval and renders.
+10. **The tests run here, not on GitHub.** There are no checks on pull requests. `corepack pnpm typecheck` and `corepack pnpm test` must pass locally before a pull request is opened, and the pull request says so.
 
 ## Working on an issue
 
-One issue, one branch, one pull request. The issue body is the specification.
+One issue, one branch, one pull request. The issue body is the specification. **All code is written test-first, and the tests and the code are written by different agents.** This is not optional.
 
-1. Read the issue fully, and the issues it depends on. If the specification is wrong or incomplete, say so in the issue before writing code.
-2. Read the files named under "Design notes" before changing them.
-3. Branch from `main` as `issue-<number>-<short-name>`.
-4. Write tests for the acceptance criteria first where they can be tested without paid calls.
-5. Implement. Keep the change inside the issue's scope; note anything else you find as a new issue.
-6. Verify every acceptance criterion, in the app where it has a user-visible part. Run `corepack pnpm typecheck` and `corepack pnpm test`.
-7. Update `docs/STATUS.md` (what exists now, what was measured, known limits). Update `docs/PLAN.md` only if the issue changed the plan.
-8. Open the pull request with the template: each acceptance criterion ticked or explained, what was spent on paid calls, and `Closes #<number>`. The owner merges.
+The way to do it is **`/implement-issue <issues>`** (`.claude/skills/implement-issue`). It reads the issues, orders them by their "Depends on" sections, runs independent ones in parallel, each in its own worktree, and dependent or colliding ones one after the other. For each issue:
 
-Research issues end in a written decision under `docs/`, with the evidence, instead of a feature.
+1. **RED.** A `test-writer` agent turns the acceptance criteria into tests, runs them and shows that they fail because the feature is missing. It writes no implementation. The tests are committed on their own.
+2. **GREEN.** A different agent, `issue-implementer`, in a new session that has not seen the test writer's reasoning, implements the feature against those tests. It never changes a test: edits to test files are refused, and a gate compares them with the RED commit. A test it believes is wrong goes back to the test writer.
+3. **Gates.** The orchestrator runs `tdd-gate.mjs` itself after each step: only tests in the RED commit and at least one failing for the right reason; then tests unchanged since RED, type check and every test passing.
+4. **Review**, by agents that did not write the code and have not seen its authors' reasoning: `issue-verifier` (each acceptance criterion), `code-reviewer` (security and code quality, on every issue), and `ui-reviewer` for interface changes. Blocking findings are fixed and reviewed again.
+5. **Pull request**, one per issue, with the record: acceptance criteria, RED and GREEN evidence, review verdicts, money spent. It asks before spending money and never merges. The owner merges.
+
+Rules that hold for anyone working on an issue, by that command or by hand:
+
+- Read the issue fully, and the issues it depends on. If the specification is wrong, incomplete or has criteria nobody could check, say so in the issue before anything is written.
+- Read the files named under "Design notes" before changing them. The standards in `.claude/rules/` apply to the paths they name.
+- Branch from `main` as `issue-<number>-<short-name>` (or from the branch of an unmerged issue it depends on).
+- Never weaken a test or a criterion to pass it. What is not met is reported, with the evidence.
+- Keep the change inside the issue's scope; anything else found becomes a proposed new issue.
+- `corepack pnpm typecheck` and `corepack pnpm test` pass before the pull request.
+- Update `docs/STATUS.md` (what exists now, what was measured, known limits). Update `docs/PLAN.md` only if the issue changed the plan.
+
+Research issues end in a written decision under `docs/`, with the evidence; they have nothing to write a failing test for, and are verified and reviewed instead. Code they leave behind is test-first like any other.
+
+Interface work follows `.claude/rules/web-ui.md`, which also says which design skill to use when. The app will hold many large images; speed in the browser is a requirement.
 
 ## Things that bite
 
