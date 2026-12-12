@@ -169,7 +169,12 @@ Issue numbers are those in `ljakupi/renderism`. The issue is the specification; 
 | W8 | #46 Real image prices | Billed figures replace estimates |
 | W9 | #47 Focus the start screen | No dead ends for parked features |
 | W10 | #55 Keep the app fast with many renders | A performance budget on a heavy project, with a local check |
-| W11 | #56 App shell | Phases across the top, the tool rail and the floating panels, as on `/brand`; the existing parts move into their phase |
+| W11 | #56 App shell | Phases across the top, the tool rail and the views panel on the left, the assistant alone on the right; the render brief and the activity list leave the page |
+| W12 | #57 Model | Views as a contact sheet, drop anywhere, each file reports on its own tile; the model file as a card |
+| W13 | #58 Look | Reference photos, the look in one line, renders to judge it on; the brief behind "Read the brief" |
+| W14 | #59 Render, all views | One tile per view with its state and its progress in place |
+| W15 | #60 Render, one view | The image on the canvas, compare with the original, versions strip; the assistant knows which view and version |
+| W16 | #61 Deliver | Each view's chosen render, what size exists, and the 4K price before the click |
 
 ### Parked
 
@@ -181,7 +186,7 @@ One tracking issue each, labelled `parked`: #48 video clips, #49 interactive tou
 2. Measure, then the look: Q1, Q2, then Q3, Q4, Q5. In parallel: S1, S2.
 3. Q6, Q7; S3, S4, S5.
 4. S6 to S10; Q8 to Q10; C1 to C5, C8.
-5. W11 first (the other workflow issues add their tools and panels to its shell), then W1 to W10; C6, C7; Q11; then the sign-off, Q12.
+5. The redesign first, in this order: W11 (the shell), W12, W13, W14, W15, W16; the pictures agreed with the owner are in `docs/design/redesign/index.html`. Then W1 to W10, which add their controls to those pages; C6, C7; Q11; then the sign-off, Q12.
 
 Milestones 1 and 3 do not depend on each other; S10 uses the interior rules from Q8. Q8 itself needs only interior views of any design, not the SketchUp work.
 
