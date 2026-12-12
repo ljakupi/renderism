@@ -27,7 +27,7 @@ The user uploads views of the design and, optionally, style references. No 3D mo
 5. **Cross-view comparison.** The agent puts each shared element from the chosen renders side by side and re-renders the view that departs, up to two rounds. What remains is reported as a note on the render.
 6. **Delivery.** "Download 4K" upscales the chosen render once, stores it and downloads it.
 
-Measured on the café fixture (two views): about six renders and six minutes for a first run, $0.18 for images and about $1 for the agent. Open faults: renders read as renders, the surroundings beyond the plot are invented per view, colour can drift between views, and the camera occasionally moves.
+Measured on the café fixture (two views): about six renders and six minutes for a first run, $0.18 for images and about $1 for the agent. Open faults: renders read as renders, the surroundings beyond the plot are invented per view, colour can drift between views, and the camera occasionally moves, and a render that goes through several correction rounds starts to look over-processed.
 
 ## 3. What has to become true
 
@@ -47,7 +47,7 @@ The video "I create an Interactive Architecture Walkthrough using AI" (The Archi
 |---|---|
 | A detailed model with materials, assets and site is the base of consistency | SketchUp milestone: views, materials and masks come from the file |
 | The agent reads the model first and confirms it has what it needs | Model audit before rendering (S3) |
-| Views are set in the modelling program; a shot list in walkthrough order | Saved scenes become the shot list (W1) |
+| Views are set in the modelling program; a shot list in walkthrough order | Saved scenes become the shot list (W1); where a file has too few, the agent proposes cameras (S9) |
 | A small sample first, to settle accuracy, materials and style | Look lock on two to four views before the batch (W2) |
 | Exterior look first, interiors after | Separate look locks (W2, Q8) |
 | Low quality while iterating, highest quality only after approval | Already the rule; the final pass itself gets tested (Q6) |
@@ -60,6 +60,7 @@ Measured on `evals/fixtures/modern-house/modern-house-furnished.skp` (SketchUp 2
 
 - The file is a zip container behind a 65-byte header. It holds `materials/<name>/material.xml` for each of its 31 materials (name, colour, transparency, texture scale, physically based fields), the texture images of 16 of them, styles, thumbnails, and one binary `model.dat` with geometry, components, tags and scenes.
 - Materials and textures can therefore be read without any SketchUp software. Geometry and scene cameras need a reader for `model.dat`.
+- The fixture appears to hold a single saved scene ("Scene 1") and settings from the V-Ray renderer (sun, sky, camera). A file with one scene cannot supply a set of views, so the tool also has to propose cameras in the model (S9).
 
 Readers, from web research (none has been run here yet; issue S1 does that):
 
@@ -133,48 +134,50 @@ Issue numbers are those in `ljakupi/renderism`. The issue is the specification; 
 | C5 | #25 Transparent glass warning | The user is told before the first render |
 | C6 | #26 Twelve-view project | The flow holds on a realistic number of views |
 | C7 | #27 Lower the agent's cost | Same result for half the agent cost |
+| C8 | #28 Corrections restart from the source | A render never degrades through a chain of corrections |
 
 ### Milestone 3 — SketchUp files
 
 | ID | Issue | Result |
 |---|---|---|
-| S1 | #28 Choose the reader for geometry and scenes | A tested decision with a fallback |
-| S2 | #29 Materials from the file | Names, colours, textures and scale extracted on upload |
-| S3 | #30 Model audit and "what's in your file" | The user sees what the file contains and what it lacks |
-| S4 | #31 Geometry and scenes into a Blender scene | The model with its saved cameras, ready to draw |
-| S5 | #32 Base images and passes from scenes | A source view, material mask, depth and outlines per scene |
-| S6 | #33 Material-true rendering | Renders follow the file's materials |
-| S7 | #34 Mask-based checks | Consistency and outlines measured per material |
-| S8 | #35 Screenshots plus file | Views from images, materials from the file |
-| S9 | #36 End to end on Modern House | Four scenes through the whole flow, signed off |
+| S1 | #29 Choose the reader for geometry and scenes | A tested decision with a fallback |
+| S2 | #30 Materials from the file | Names, colours, textures and scale extracted on upload |
+| S3 | #31 Model audit and "what's in your file" | The user sees what the file contains and what it lacks |
+| S4 | #32 Geometry and scenes into a Blender scene | The model with its saved cameras, ready to draw |
+| S5 | #33 Base images and passes from scenes | A source view, material mask, depth and outlines per view |
+| S6 | #34 Material-true rendering | Renders follow the file's materials |
+| S7 | #35 Mask-based checks | Consistency and outlines measured per material |
+| S8 | #36 Screenshots plus file | Views from images, materials from the file |
+| S9 | #37 Views beyond the saved scenes | The agent proposes cameras in the model; the user picks |
+| S10 | #38 End to end on Modern House | Four views through the whole flow, signed off |
 
 ### Milestone 4 — Workflow for stills
 
 | ID | Issue | Result |
 |---|---|---|
-| W1 | #37 Shot list | Named, ordered views; exterior and interior groups |
-| W2 | #38 Look lock on samples | The look is approved on a few views before the batch |
-| W3 | #39 Per-view review state | Approved or needs changes, per view |
-| W4 | #40 Refine with markup | Draw a box on a render and say what is wrong |
-| W5 | #41 Parallel renders | The batch runs three at a time |
-| W6 | #42 Download all | One zip; all 4K versions with the price shown first |
-| W7 | #43 Browser test of the flow | The whole flow tested on GitHub at no cost |
-| W8 | #44 Real image prices | Billed figures replace estimates |
-| W9 | #45 Focus the start screen | No dead ends for parked features |
+| W1 | #39 Shot list | Named, ordered views; exterior and interior groups |
+| W2 | #40 Look lock on samples | The look is approved on a few views before the batch |
+| W3 | #41 Per-view review state | Approved or needs changes, per view |
+| W4 | #42 Refine with markup | Draw a box on a render and say what is wrong |
+| W5 | #43 Parallel renders | The batch runs three at a time |
+| W6 | #44 Download all | One zip; all 4K versions with the price shown first |
+| W7 | #45 Browser test of the flow | The whole flow tested on GitHub at no cost |
+| W8 | #46 Real image prices | Billed figures replace estimates |
+| W9 | #47 Focus the start screen | No dead ends for parked features |
 
 ### Parked
 
-One tracking issue each, labelled `parked`: #46 video clips, #47 interactive tour website, #48 IFC and other 3D formats, #49 floor plan to 3D, #50 DXF and DWG, #51 designing from scratch. No work until the stills are signed off.
+One tracking issue each, labelled `parked`: #48 video clips, #49 interactive tour website, #50 IFC and other 3D formats, #51 floor plan to 3D, #52 DXF and DWG, #53 designing from scratch. No work until the stills are signed off.
 
 ## 6. Order of work
 
 1. Groundwork: G4, G5, G6, G7 (G1, G2, G3, G8 are done).
 2. Measure, then the look: Q1, Q2, then Q3, Q4, Q5. In parallel: S1, S2.
 3. Q6, Q7; S3, S4, S5.
-4. S6 to S9; Q8 to Q10; C1 to C5.
+4. S6 to S10; Q8 to Q10; C1 to C5, C8.
 5. W1 to W9; C6, C7; Q11; then the sign-off, Q12.
 
-Milestones 1 and 3 do not depend on each other until S9 and Q8, which share the Modern House scenes.
+Milestones 1 and 3 do not depend on each other until S10 and Q8, which share the Modern House views.
 
 ## 7. Risks
 
