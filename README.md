@@ -1,8 +1,9 @@
 # Renderify
 
-A single-user tool that turns a building design into consistent photoreal renders, and later short videos and an interactive tour. A project starts either from an existing design (views exported from ArchiCAD, SketchUp, Revit and the like, rendered directly) or from scratch (the agent builds a Blender scene first). Style reference images set the look. Renders are made at a small working size (about 1400 px wide) while the agent iterates; the 4K version of a render is made only when you press "Download 4K" on it. An agent (Claude Agent SDK, `claude-opus-5-5`) does the work; images come from Nano Banana 3.
+A single-user tool that turns a building design into photographs of it. A project starts from views of a finished design (screenshots or exports from SketchUp, ArchiCAD, Revit and the like); reading SketchUp files directly is being built. Style reference images set the look. Renders are made at a small working size (about 1400 px wide) while the agent iterates; the 4K version of a render is made only when you press "Download 4K" on it. An agent (Claude Agent SDK, `claude-opus-5-5`) does the work; images come from Nano Banana 3. Video and an interactive tour are parked until the stills are indistinguishable from photographs.
 
-- Plan and phases: [docs/PLAN.md](docs/PLAN.md)
+- Plan, milestones and issue index: [docs/PLAN.md](docs/PLAN.md)
+- Working rules for Claude sessions: [CLAUDE.md](CLAUDE.md)
 - What the Phase 0 spikes found: [docs/phase0-findings.md](docs/phase0-findings.md)
 - Status: [docs/STATUS.md](docs/STATUS.md)
 
@@ -25,6 +26,7 @@ The app listens on localhost only and has no login. Project data (database, uplo
 | `packages/render` | Photoreal rendering: image handling, Nano Banana 3 client, render prompt, structure check, render jobs |
 | `packages/blender` | Persistent headless Blender worker (`worker/server.py`), its client and job types |
 | `packages/agent` | Agent harness: system prompt, project tools, hooks, session runner |
+| `evals` | Test fixtures and the script that makes a project from one (`node evals/seed.ts cafe`) |
 | `spikes` | Phase 0 throwaway scripts |
 
 ## Checks

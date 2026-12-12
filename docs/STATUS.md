@@ -21,9 +21,9 @@ Known limits:
 - The stage shown in the header is fixed at "Upload": stage gates arrive with the stages themselves.
 - UI components are hand-written in the shadcn style (Tailwind tokens, no component library installed yet).
 - Agent cost is computed from token counts at list prices, not read from a bill.
-- Not built yet: file import (IFC/glTF/DXF), floor-plan reading, materials and furniture libraries, photoreal rendering, video, tour.
+- Not built yet: opening model files, floor-plan reading, materials and furniture libraries, video, tour. All but SketchUp files are parked (see the last section).
 
-## Existing-design path (plan section 4.8, Phase 9 brought forward) — done (2026-12-12)
+## Existing-design path (first plan, section 4.8) — done (2026-12-12)
 Asked for after the first real test (two screenshots of a finished design plus two style samples), which the Phase 1 agent could not handle: it had no way to look at uploaded images and no render tool.
 
 What exists:
@@ -52,7 +52,7 @@ Known limits:
 - Not built for this path yet: video, the gallery-style tour.
 
 ## Working size, view map and cross-view consistency — done (2026-12-12)
-Asked for after reviewing the first café renders: the neighbour's wall looked different in the two views, the aerial view kept the modelling program's stand-in trees, and renders should be made small while iterating, with 4K only on request. None of this was in the plan; sections 4.8 and 4.9 of the plan now describe it.
+Asked for after reviewing the first café renders: the neighbour's wall looked different in the two views, the aerial view kept the modelling program's stand-in trees, and renders should be made small while iterating, with 4K only on request. None of this was in the plan; it is described in section 2 of the plan (and in sections 4.8 and 4.9 of the first plan, `archive/PLAN-v1.md`).
 
 What changed:
 - **Working size.** Every render is 1K (1426 × 704 for these 2:1 views), about 16 s and an estimated $0.03. The agent has no upscale tool any more.
@@ -78,4 +78,17 @@ Known limits (in addition to those above):
 - Consistency is checked by the agent's eyes on crops, not guaranteed by geometry. Two views pass; a 12 to 20 view project has not been tried.
 - Background beyond the model is still invented per view.
 
-## Next: Phase 2 — IFC / 3D import → SceneSpec → 3D preview
+## Roadmap version 2 and groundwork — done (2026-12-12)
+The direction changed: static renders only until they are indistinguishable from photographs; images and SketchUp files as inputs; video, the tour website, floor-plan reading and other formats parked. The plan was rewritten (`PLAN.md`; the first plan is in `archive/PLAN-v1.md`) and split into GitHub issues with acceptance criteria, to be implemented one at a time.
+
+What was added:
+- **Fixtures** under `evals/fixtures`: the café views and style references, and a SketchUp file (`modern-house-furnished.skp`). `node evals/seed.ts <fixture>` creates a local project from one, at no cost.
+- **`CLAUDE.md`** with commands, layout, rules and the way to work on an issue; an issue template and a pull request template.
+- **Milestones and issues** in `ljakupi/renderism`: groundwork, photographic realism, correct and consistent from images, SketchUp files, workflow for stills, and parked work.
+
+Found while planning, not yet built on:
+- A `.skp` file (2021 format and later) is a zip container behind a short header. Its materials (name, colour, transparency, texture scale) and texture images can be read directly; geometry and saved scenes sit in one binary part that needs a reader. Two open-source readers exist and have not been tried here yet.
+- Nothing in the current render request describes a photograph (camera, lens, exposure, wear, atmosphere). That is the first thing the realism milestone changes.
+
+## Next
+Groundwork that is still open (checks on pull requests, the benchmark runner, the reference photographs, the live cost check), then the realism judge and baseline (Q1, Q2) and the SketchUp reader decision (S1). The order is in `PLAN.md`, section 6.

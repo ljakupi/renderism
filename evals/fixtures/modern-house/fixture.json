@@ -1,0 +1,7 @@
+{
+  "title": "Modern house",
+  "startMode": "existing",
+  "inputs": [
+    { "file": "modern-house-furnished.skp", "kind": "model_3d" }
+  ]
+}
