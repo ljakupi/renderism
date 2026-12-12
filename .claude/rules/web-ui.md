@@ -39,7 +39,7 @@ Motion
 - Animate only `transform` and `opacity`. Short (150 to 250 ms) and only where it shows what changed. Nothing animates on a keyboard action or on something the user does dozens of times a session. Respect `prefers-reduced-motion`.
 
 ## Performance: how to know
-- Do not optimise by feel. Measure in the production build (`corepack pnpm --filter @renderify/web build`, then `start`), on a heavy project, before and after: long tasks, layout shift, re-render counts (React Profiler), image bytes transferred.
+- Do not optimise by feel. Measure in the production build (`corepack pnpm --filter @renderism/web build`, then `start`), on a heavy project, before and after: long tasks, layout shift, re-render counts (React Profiler), image bytes transferred.
 - The `ui-performance` skill has the procedure. Issue #55 defines the budget and the heavy project.
 
 ## Accessibility and behaviour

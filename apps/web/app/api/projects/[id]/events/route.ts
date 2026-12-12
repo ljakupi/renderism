@@ -1,4 +1,4 @@
-import { subscribe } from "@renderify/core";
+import { subscribe } from "@renderism/core";
 import { projectOr404, route, type IdParams } from "@/lib/server";
 
 export const dynamic = "force-dynamic";

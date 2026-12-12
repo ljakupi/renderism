@@ -1,5 +1,5 @@
 {
-  "name": "@renderify/blender",
+  "name": "@renderism/blender",
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts" },
@@ -8,7 +8,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@renderify/core": "workspace:*",
+    "@renderism/core": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

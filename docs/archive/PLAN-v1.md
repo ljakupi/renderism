@@ -1,4 +1,4 @@
-# Renderify — plan for an AI archviz agent (model → photoreal renders → video → interactive tour)
+# Renderism — plan for an AI archviz agent (model → photoreal renders → video → interactive tour)
 
 ## 1. Context
 
@@ -21,7 +21,7 @@
 | Scope | Single user, no auth; multiple projects (title, description, status) |
 | API access | Anthropic, Gemini paid tier, Higgsfield: all available |
 
-**Starting point.** `/Users/labinotjakupi/Workspace/renderify` is empty and not a git repo. Node 24, Python 3 and `uv` are installed; Blender is not.
+**Starting point.** `/Users/labinotjakupi/Workspace/renderism` is empty and not a git repo. Node 24, Python 3 and `uv` are installed; Blender is not.
 
 ## 2. The core idea: geometry is the source of truth
 
@@ -161,7 +161,7 @@ Many users are architects who have already modelled the building elsewhere and o
 ## 5. Repository layout (to be created)
 
 ```
-renderify/
+renderism/
   apps/web/                 Next.js UI + API routes (projects, uploads, jobs, SSE, agent chat)
   apps/tour/                Vite + R3F tour viewer (embedded and exportable)
   packages/agent/           harness: session.ts, stages.ts, tools/*.ts, hooks.ts, subagents.ts, prompts/

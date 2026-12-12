@@ -2,7 +2,7 @@
 
 import { ArrowLeftRight, FileBox, FileText, ImageUp, PencilRuler, Sparkles, Trash2, Upload } from "lucide-react";
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
-import type { InputFile, Project } from "@renderify/core";
+import type { InputFile, Project } from "@renderism/core";
 import { api, fileSize, fileUrl, isImageName, KIND_LABELS } from "@/lib/client";
 import { Button, cx, ErrorNote, Spinner } from "./ui";
 

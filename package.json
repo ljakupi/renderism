@@ -1,5 +1,5 @@
 {
-  "name": "renderify",
+  "name": "renderism",
   "private": true,
   "version": "0.0.0",
   "packageManager": "pnpm@12.29.0",
@@ -7,13 +7,13 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "corepack pnpm --filter @renderify/web dev",
-    "test": "corepack pnpm -r --filter './packages/*' --filter @renderify/web run test",
-    "typecheck": "corepack pnpm -r --filter './packages/*' --filter @renderify/web --filter @renderify/evals run typecheck",
+    "dev": "corepack pnpm --filter @renderism/web dev",
+    "test": "corepack pnpm -r --filter './packages/*' --filter @renderism/web run test",
+    "typecheck": "corepack pnpm -r --filter './packages/*' --filter @renderism/web --filter @renderism/evals run typecheck",
     "spike:blender": "bash spikes/00-blender-base.sh",
-    "spike:render": "corepack pnpm --filter @renderify/spikes run render",
-    "spike:pano": "corepack pnpm --filter @renderify/spikes run pano",
-    "spike:video": "corepack pnpm --filter @renderify/spikes run video",
-    "spike:agent": "corepack pnpm --filter @renderify/spikes run agent"
+    "spike:render": "corepack pnpm --filter @renderism/spikes run render",
+    "spike:pano": "corepack pnpm --filter @renderism/spikes run pano",
+    "spike:video": "corepack pnpm --filter @renderism/spikes run video",
+    "spike:agent": "corepack pnpm --filter @renderism/spikes run agent"
   }
 }

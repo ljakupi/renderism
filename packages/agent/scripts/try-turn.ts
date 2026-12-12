@@ -1,7 +1,7 @@
 // Manual check of one real agent turn (spends a few cents of Anthropic credit):
 //   node --env-file-if-exists=../../.env.local scripts/try-turn.ts "<message>" [projectId]
-import { createProject, listMessages, subscribe, costSummary } from "@renderify/core";
-import { blenderWorker } from "@renderify/blender";
+import { createProject, listMessages, subscribe, costSummary } from "@renderism/core";
+import { blenderWorker } from "@renderism/blender";
 import { startAgentTurn } from "../src/index.ts";
 
 const text = process.argv[2] ?? "Build a simple 5 x 4 m room with a 2.7 m ceiling and one window in the south wall, then show me a preview.";

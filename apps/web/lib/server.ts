@@ -1,6 +1,6 @@
-import { registerBlenderJobs } from "@renderify/blender";
-import { getProject, type Project } from "@renderify/core";
-import { registerRenderJobs } from "@renderify/render";
+import { registerBlenderJobs } from "@renderism/blender";
+import { getProject, type Project } from "@renderism/core";
+import { registerRenderJobs } from "@renderism/render";
 import { ZodError } from "zod";
 
 // Job handlers are registered once per server process.

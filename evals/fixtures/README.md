@@ -2,7 +2,7 @@
 
 Fixed inputs that every check, benchmark run and issue refers to. Do not edit or replace these files: results are only comparable while the inputs stay the same. Add a new fixture folder instead.
 
-The repository is private. These files are here for testing Renderify only and must not be published or redistributed.
+The repository is private. These files are here for testing Renderism only and must not be published or redistributed.
 
 | Fixture | Files | What it is | Where it came from |
 |---|---|---|---|
@@ -27,4 +27,4 @@ node evals/seed.ts modern-house
 
 Each prints a project id and its address in the app. Seeding costs nothing: it only copies the files into `data/` and creates the project row. Each fixture folder has a `fixture.json` that names its files and their kinds.
 
-To keep a trial run out of your real project list, point the app's data folder elsewhere for that command: `RENDERIFY_DATA_DIR=/some/empty/folder node evals/seed.ts cafe`.
+To keep a trial run out of your real project list, point the app's data folder elsewhere for that command: `RENDERISM_DATA_DIR=/some/empty/folder node evals/seed.ts cafe`.

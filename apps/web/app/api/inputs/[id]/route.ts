@@ -1,4 +1,4 @@
-import { deleteInput, INPUT_KINDS, setInputKind } from "@renderify/core";
+import { deleteInput, INPUT_KINDS, setInputKind } from "@renderism/core";
 import { z } from "zod";
 import { route, type IdParams } from "@/lib/server";
 

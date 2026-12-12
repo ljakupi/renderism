@@ -1,15 +1,15 @@
-# Renderify — plan (version 2, 2026-12-12)
+# Renderism — plan (version 2, 2026-12-12)
 
 ## 1. Direction
 
-Renderify turns a building design into photographs of it. Until that is mastered, nothing else is built.
+Renderism turns a building design into photographs of it. Until that is mastered, nothing else is built.
 
 | Decision | What it means |
 |---|---|
 | **Static renders first** | Video and the tour website are parked. They return once the stills are signed off. |
 | **Photographic, not "a good render"** | A render that reads as computer-made is a failure, whatever its resolution. This is the first priority. |
 | **Two kinds of input from the start** | Images of a finished design (screenshots or exports from SketchUp, ArchiCAD, Revit and the like), and SketchUp files (`.skp`), whose materials and saved scenes are read directly. |
-| **No SketchUp on the computer that runs Renderify** | The tool opens `.skp` files by itself. |
+| **No SketchUp on the computer that runs Renderism** | The tool opens `.skp` files by itself. |
 | **Small while working, large on request** | Every render is made at working size (about 1400 px wide). The 4K version is made only when the user presses "Download 4K". |
 | **The owner signs off quality** | On a fixed benchmark set. An automatic judge filters first; it does not decide. |
 | **Exterior and interior are independent** | A project may be exteriors only, interiors only (one apartment in a building), or both. Each group has its own brief, look approval and renders; neither waits for the other. |
@@ -45,7 +45,7 @@ Measured on the café fixture (two views): about six renders and six minutes for
 
 The video "I create an Interactive Architecture Walkthrough using AI" (The Architecture Grind) connects an agent to a Revit model and to image and video generators. Consistency comes from the model, not from wording.
 
-| Idea | In Renderify |
+| Idea | In Renderism |
 |---|---|
 | A detailed model with materials, assets and site is the base of consistency | SketchUp milestone: views, materials and masks come from the file |
 | The agent reads the model first and confirms it has what it needs | Model audit before rendering (S3) |

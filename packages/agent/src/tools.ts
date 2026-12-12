@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
-import { sceneExec, sceneInfo, scenePreview } from "@renderify/blender";
-import { addMessage, createApproval, emitEvent, resolveInProject, updateProject, waitForApproval } from "@renderify/core";
-import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, renderView, setFinalRender, type Box } from "@renderify/render";
+import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
+import { addMessage, createApproval, emitEvent, resolveInProject, updateProject, waitForApproval } from "@renderism/core";
+import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, renderView, setFinalRender, type Box } from "@renderism/render";
 import { z } from "zod";
 
-export const SERVER_NAME = "renderify";
+export const SERVER_NAME = "renderism";
 export const TOOL_NAMES = [
   "look_at", "set_brief", "render_view", "set_final_render",
   "scene_info", "blender_exec", "blender_preview", "request_approval", "report_progress",

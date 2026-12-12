@@ -2,7 +2,7 @@
 
 import { Download } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Artifact, InputFile } from "@renderify/core";
+import type { Artifact, InputFile } from "@renderism/core";
 import { api, displayPath, fileUrl, timeAgo } from "@/lib/client";
 import { Badge, Button, cx, ErrorNote, Modal, Spinner } from "./ui";
 

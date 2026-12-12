@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-const dir = mkdtempSync(join(tmpdir(), "renderify-agent-"));
-process.env.RENDERIFY_DATA_DIR = dir;
-const core = await import("@renderify/core");
+const dir = mkdtempSync(join(tmpdir(), "renderism-agent-"));
+process.env.RENDERISM_DATA_DIR = dir;
+const core = await import("@renderism/core");
 const { budgetGuard, toolAudit, projectStateBlock, startAgentTurn } = await import("../src/index.ts");
 after(() => {
   core.closeDb();
@@ -14,7 +14,7 @@ after(() => {
 });
 
 const pre = (tool: string, input: unknown = {}) =>
-  ({ hook_event_name: "PreToolUse", tool_name: `mcp__renderify__${tool}`, tool_input: input, tool_use_id: "t1", session_id: "s", transcript_path: "", cwd: "" }) as any;
+  ({ hook_event_name: "PreToolUse", tool_name: `mcp__renderism__${tool}`, tool_input: input, tool_use_id: "t1", session_id: "s", transcript_path: "", cwd: "" }) as any;
 const opts = { signal: new AbortController().signal };
 const decision = (out: any) => out.hookSpecificOutput?.permissionDecision;
 

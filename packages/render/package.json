@@ -1,5 +1,5 @@
 {
-  "name": "@renderify/render",
+  "name": "@renderism/render",
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts" },
@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
-    "@renderify/core": "workspace:*",
+    "@renderism/core": "workspace:*",
     "sharp": "^0.34.0",
     "zod": "^4.6.7"
   },

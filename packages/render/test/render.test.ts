@@ -6,8 +6,8 @@ import { test } from "node:test";
 import sharp from "sharp";
 
 const dir = mkdtempSync(join(tmpdir(), "rfy-render-"));
-process.env.RENDERIFY_DATA_DIR = dir;
-const core = await import("@renderify/core");
+process.env.RENDERISM_DATA_DIR = dir;
+const core = await import("@renderism/core");
 const { buildRenderText, compareStructure, encodeImage, imagePath, imageSize, setFinalRender, webCopyPath } = await import("../src/index.ts");
 
 /** A flat "building": sky, a wall with two windows, and a ground strip in `ground` colour. */

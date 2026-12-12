@@ -3,7 +3,7 @@ import { createWriteStream, existsSync, statSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { findRoot, runDir } from "@renderify/core";
+import { findRoot, runDir } from "@renderism/core";
 
 export const blenderBin = () => process.env.BLENDER_BIN || "/Applications/Blender.app/Contents/MacOS/Blender";
 
@@ -158,9 +158,9 @@ export class BlenderWorker {
 /** The app's single worker, also across Next.js dev reloads. */
 export function blenderWorker(): BlenderWorker {
   const g = globalThis as any;
-  if (!g.__renderifyBlender) {
-    g.__renderifyBlender = new BlenderWorker();
-    process.once("exit", () => g.__renderifyBlender?.["dispose"]());
+  if (!g.__renderismBlender) {
+    g.__renderismBlender = new BlenderWorker();
+    process.once("exit", () => g.__renderismBlender?.["dispose"]());
   }
-  return g.__renderifyBlender;
+  return g.__renderismBlender;
 }

@@ -7,7 +7,7 @@ import type { Approval } from "./types.ts";
 export type ApprovalDecision = "approved" | "rejected";
 type Waiter = (approval: Approval) => void;
 // Open requests are waited on in this process, also across Next.js dev reloads.
-const waiters: Map<string, Waiter> = ((globalThis as any).__renderifyApprovals ??= new Map());
+const waiters: Map<string, Waiter> = ((globalThis as any).__renderismApprovals ??= new Map());
 
 export const getApproval = (id: string): Approval | undefined =>
   db().select().from(schema.approvals).where(eq(schema.approvals.id, id)).get();

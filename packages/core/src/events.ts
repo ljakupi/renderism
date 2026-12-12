@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import type { ProjectEvent } from "./types.ts";
 
 // One bus per process, also across Next.js dev reloads.
-const bus: EventEmitter = ((globalThis as any).__renderifyBus ??= new EventEmitter().setMaxListeners(0));
+const bus: EventEmitter = ((globalThis as any).__renderismBus ??= new EventEmitter().setMaxListeners(0));
 
 export function emitEvent(projectId: string, event: ProjectEvent) {
   bus.emit(projectId, event);

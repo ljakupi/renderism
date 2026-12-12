@@ -3,17 +3,17 @@ import { dirname, resolve, sep } from "node:path";
 
 /** Repo root: the nearest ancestor of the working directory that holds pnpm-workspace.yaml. */
 export function findRoot(start = process.cwd()): string {
-  if (process.env.RENDERIFY_ROOT) return process.env.RENDERIFY_ROOT;
+  if (process.env.RENDERISM_ROOT) return process.env.RENDERISM_ROOT;
   let dir = resolve(start);
   for (;;) {
     if (existsSync(resolve(dir, "pnpm-workspace.yaml"))) return dir;
     const parent = dirname(dir);
-    if (parent === dir) throw new Error(`renderify root not found above ${start}`);
+    if (parent === dir) throw new Error(`renderism root not found above ${start}`);
     dir = parent;
   }
 }
 
-export const dataDir = () => process.env.RENDERIFY_DATA_DIR ?? resolve(findRoot(), "data");
+export const dataDir = () => process.env.RENDERISM_DATA_DIR ?? resolve(findRoot(), "data");
 export const projectsDir = () => resolve(dataDir(), "projects");
 export const runDir = () => ensureDir(resolve(dataDir(), "run"));
 

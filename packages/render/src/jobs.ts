@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
   addArtifact, addCost, checkBudget, ensureProjectDirs, getArtifactByPath, listArtifacts, newId, registerJobHandler, requireProject,
   resolveInProject, runJob, updateArtifactMeta, type Job,
-} from "@renderify/core";
+} from "@renderism/core";
 import { z } from "zod";
 import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
 import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE, generateImage, upscaleImage, type Part } from "./nano-banana.ts";
@@ -144,7 +144,7 @@ export function deliveryVersion(projectId: string, relPath: string): Promise<Hir
   pending.set(key, made);
   return made;
 }
-const pending: Map<string, Promise<Hires & { created: boolean }>> = ((globalThis as any).__renderifyDelivery ??= new Map());
+const pending: Map<string, Promise<Hires & { created: boolean }>> = ((globalThis as any).__renderismDelivery ??= new Map());
 
 async function makeDeliveryVersion(projectId: string, relPath: string): Promise<Hires & { created: boolean }> {
   const artifact = getArtifactByPath(projectId, relPath);

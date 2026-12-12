@@ -1,5 +1,5 @@
 {
-  "name": "@renderify/evals",
+  "name": "@renderism/evals",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,7 +7,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@renderify/core": "workspace:*"
+    "@renderism/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

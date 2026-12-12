@@ -1,4 +1,4 @@
-import { createProject, listProjects } from "@renderify/core";
+import { createProject, listProjects } from "@renderism/core";
 import { route } from "@/lib/server";
 
 export const dynamic = "force-dynamic";

@@ -1,10 +1,10 @@
 import { query, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { registerBlenderJobs } from "@renderify/blender";
-import { registerRenderJobs } from "@renderify/render";
+import { registerBlenderJobs } from "@renderism/blender";
+import { registerRenderJobs } from "@renderism/render";
 import {
   addCost, addMessage, clearAgentSession, costSummary, emitEvent, ensureProjectDirs, getAgentSessionId,
   newId, requireProject, setAgentSessionId, touchProject, updateMessage,
-} from "@renderify/core";
+} from "@renderism/core";
 import { projectHooks } from "./hooks.ts";
 import { MODEL, SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
 import { SERVER_NAME, TOOL_NAMES, createProjectTools, qualified } from "./tools.ts";
@@ -47,7 +47,7 @@ export function usageCost(usages: Iterable<any>): number {
 
 type Running = { abort: AbortController; done: Promise<void> };
 // Runs live in this process, also across Next.js dev reloads.
-const running: Map<string, Running> = ((globalThis as any).__renderifyAgentRuns ??= new Map());
+const running: Map<string, Running> = ((globalThis as any).__renderismAgentRuns ??= new Map());
 
 export const isAgentRunning = (projectId: string) => running.has(projectId);
 

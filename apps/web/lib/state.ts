@@ -1,8 +1,8 @@
-import { isAgentRunning } from "@renderify/agent";
+import { isAgentRunning } from "@renderism/agent";
 import {
   costSummary, listApprovals, listArtifacts, listInputs, listJobs, listMessages,
   type Approval, type Artifact, type ChatMessage, type CostSummary, type InputFile, type Job, type Project,
-} from "@renderify/core";
+} from "@renderism/core";
 
 export type ProjectState = {
   project: Project;

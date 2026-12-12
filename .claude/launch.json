@@ -2,9 +2,9 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "renderify-web",
+      "name": "renderism-web",
       "runtimeExecutable": "corepack",
-      "runtimeArgs": ["pnpm", "--filter", "@renderify/web", "dev"],
+      "runtimeArgs": ["pnpm", "--filter", "@renderism/web", "dev"],
       "port": 3100
     }
   ]

@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getProject } from "@renderify/core";
+import { getProject } from "@renderism/core";
 import { Workspace } from "@/components/workspace";
 import "@/lib/server";
 import { projectState } from "@/lib/state";

@@ -18,7 +18,7 @@ type State = {
   controllers: Map<string, AbortController>;
 };
 // Handlers and running jobs live in this process, also across Next.js dev reloads.
-const state: State = ((globalThis as any).__renderifyJobs ??= {
+const state: State = ((globalThis as any).__renderismJobs ??= {
   handlers: new Map(), lanes: new Map(), waiters: new Map(), controllers: new Map(),
 });
 

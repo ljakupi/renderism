@@ -396,7 +396,7 @@ def serve(sock_path):
     server.bind(sock_path)
     server.listen(1)
     server.settimeout(1.0)
-    print("renderify worker listening on", sock_path, flush=True)
+    print("renderism worker listening on", sock_path, flush=True)
     try:
         while True:
             if os.getppid() != PARENT:  # the app died; do not linger

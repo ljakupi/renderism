@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-const dir = mkdtempSync(join(tmpdir(), "renderify-core-"));
-process.env.RENDERIFY_DATA_DIR = dir;
+const dir = mkdtempSync(join(tmpdir(), "renderism-core-"));
+process.env.RENDERISM_DATA_DIR = dir;
 const core = await import("../src/index.ts");
 after(() => {
   core.closeDb();

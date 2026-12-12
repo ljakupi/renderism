@@ -1,4 +1,4 @@
-import type { Artifact, InputFile, Project } from "@renderify/core";
+import type { Artifact, InputFile, Project } from "@renderism/core";
 
 export type Step = { key: string; label: string };
 

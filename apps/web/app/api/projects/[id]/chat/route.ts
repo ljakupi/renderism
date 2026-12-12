@@ -1,4 +1,4 @@
-import { resetAgentSession, startAgentTurn, stopAgentTurn } from "@renderify/agent";
+import { resetAgentSession, startAgentTurn, stopAgentTurn } from "@renderism/agent";
 import { z } from "zod";
 import { projectOr404, route, type IdParams } from "@/lib/server";
 

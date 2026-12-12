@@ -59,7 +59,7 @@ const MIGRATIONS: string[] = [
 export type Db = BetterSQLite3Database<typeof schema>;
 type Holder = { db?: Db; raw?: Database.Database; path?: string };
 // One connection per process, also across Next.js dev reloads.
-const holder: Holder = ((globalThis as any).__renderifyDb ??= {});
+const holder: Holder = ((globalThis as any).__renderismDb ??= {});
 
 function migrate(raw: Database.Database) {
   const current = raw.pragma("user_version", { simple: true }) as number;
@@ -86,7 +86,7 @@ function recoverAfterRestart(raw: Database.Database) {
 }
 
 export function db(): Db {
-  const path = resolve(dataDir(), "renderify.sqlite");
+  const path = resolve(dataDir(), "renderism.sqlite");
   if (holder.db && holder.path === path) return holder.db;
   mkdirSync(dataDir(), { recursive: true });
   const raw = new Database(path);

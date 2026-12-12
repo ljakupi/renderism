@@ -1,6 +1,6 @@
 "use client";
 
-import type { Artifact } from "@renderify/core";
+import type { Artifact } from "@renderism/core";
 import { fileUrl, timeAgo } from "@/lib/client";
 import { Modal } from "./ui";
 

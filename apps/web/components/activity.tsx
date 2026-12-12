@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, CircleSlash, X } from "lucide-react";
-import type { Job } from "@renderify/core";
+import type { Job } from "@renderism/core";
 import { api, timeAgo } from "@/lib/client";
 import { Spinner } from "./ui";
 

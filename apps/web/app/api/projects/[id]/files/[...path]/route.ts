@@ -1,7 +1,7 @@
 import { createReadStream, statSync } from "node:fs";
 import { extname } from "node:path";
 import { Readable } from "node:stream";
-import { resolveInProject } from "@renderify/core";
+import { resolveInProject } from "@renderism/core";
 import { HttpError, projectOr404, route } from "@/lib/server";
 
 const TYPES: Record<string, string> = {

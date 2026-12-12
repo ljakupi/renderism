@@ -1,4 +1,4 @@
-# Renderify
+# Renderism
 
 A single-user tool that turns a building design into photographs of it. A project starts from views of a finished design (screenshots or exports from SketchUp, ArchiCAD, Revit and the like); reading SketchUp files directly is being built. Style reference images set the look. Renders are made at a small working size (about 1400 px wide) while the agent iterates; the 4K version of a render is made only when you press "Download 4K" on it. An agent (Claude Agent SDK, `claude-opus-5-5`) does the work; images come from Nano Banana 3. Video and an interactive tour are parked until the stills are indistinguishable from photographs.
 

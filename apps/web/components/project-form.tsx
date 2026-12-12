@@ -3,7 +3,7 @@
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import type { Project } from "@renderify/core";
+import type { Project } from "@renderism/core";
 import { api } from "@/lib/client";
 import { Button, ErrorNote, Field, Input, Modal, Textarea } from "./ui";
 

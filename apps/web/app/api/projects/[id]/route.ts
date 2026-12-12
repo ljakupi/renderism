@@ -1,5 +1,5 @@
-import { isAgentRunning } from "@renderify/agent";
-import { deleteProject, updateProject } from "@renderify/core";
+import { isAgentRunning } from "@renderism/agent";
+import { deleteProject, updateProject } from "@renderism/core";
 import { HttpError, projectOr404, route, type IdParams } from "@/lib/server";
 
 export const GET = route<IdParams>(async (_request, { params }) => Response.json({ project: projectOr404((await params).id) }));

@@ -2,7 +2,7 @@
 //   node --env-file-if-exists=../../.env.local scripts/try-existing.ts <folder with view*.jpg and style*.*> ["<message>"] [projectId]
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { costSummary, createProject, listArtifacts, requireProject, saveInput, subscribe, updateProject } from "@renderify/core";
+import { costSummary, createProject, listArtifacts, requireProject, saveInput, subscribe, updateProject } from "@renderism/core";
 import { startAgentTurn } from "../src/index.ts";
 
 const folder = process.argv[2];

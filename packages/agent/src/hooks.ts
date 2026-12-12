@@ -1,7 +1,7 @@
 import { appendFileSync } from "node:fs";
 import type { HookCallback, HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
-import { checkBudget, ensureProjectDirs, resolveInProject } from "@renderify/core";
-import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderify/render";
+import { checkBudget, ensureProjectDirs, resolveInProject } from "@renderism/core";
+import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/render";
 import { qualified } from "./tools.ts";
 
 /**

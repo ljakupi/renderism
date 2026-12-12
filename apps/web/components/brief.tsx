@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Project } from "@renderify/core";
+import type { Project } from "@renderism/core";
 import { api } from "@/lib/client";
 import { Button, ErrorNote, Field, Textarea } from "./ui";
 

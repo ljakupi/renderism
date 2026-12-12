@@ -1,4 +1,4 @@
-import { addArtifact, ensureProjectDirs, newId, registerJobHandler, resolveInProject, runJob, type Job } from "@renderify/core";
+import { addArtifact, ensureProjectDirs, newId, registerJobHandler, resolveInProject, runJob, type Job } from "@renderism/core";
 import { z } from "zod";
 import { blenderWorker } from "./worker.ts";
 

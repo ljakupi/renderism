@@ -12,9 +12,9 @@ The database is SQLite. Migrations are SQL strings in the `MIGRATIONS` array in 
 3. Mirror the change in the Drizzle schema, `packages/core/src/db/schema.ts`, in the same commit. The schema and the migrations must describe the same tables.
 4. Text columns that hold JSON get a `zod` schema where they are read; size limits for user or agent text go into the patch schema, and over-long input is rejected with a message, never cut off.
 5. Add a test in `packages/core/test`: a fresh database reaches the new `user_version`; and a database created at the previous version, with a row in the affected table, migrates and keeps that row readable. Build the old database by running `MIGRATIONS.slice(0, -1)` by hand in the test.
-6. `corepack pnpm --filter @renderify/core test`, then the full `corepack pnpm typecheck` and `corepack pnpm test`.
+6. `corepack pnpm --filter @renderism/core test`, then the full `corepack pnpm typecheck` and `corepack pnpm test`.
 7. A dev server that is already running keeps its old database handle. Restart it before checking the change in the app. Say in the pull request that the change includes a migration.
 
 Two branches that each append a migration conflict when the second is merged, and the order of entries must be the order in which they reach `main`. `/implement-issue` therefore chains such issues. If you are adding one outside that flow while another pull request with a migration is open, branch from that pull request's branch or wait for it.
 
-Never delete or recreate the owner's `data/renderify.db` to get around a migration problem.
+Never delete or recreate the owner's `data/renderism.sqlite` to get around a migration problem.

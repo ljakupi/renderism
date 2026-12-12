@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-const dir = mkdtempSync(join(tmpdir(), "renderify-blender-"));
-process.env.RENDERIFY_DATA_DIR = dir;
-const core = await import("@renderify/core");
+const dir = mkdtempSync(join(tmpdir(), "renderism-blender-"));
+process.env.RENDERISM_DATA_DIR = dir;
+const core = await import("@renderism/core");
 const { blenderWorker, registerBlenderJobs, sceneExec, sceneInfo, scenePreview } = await import("../src/index.ts");
 registerBlenderJobs();
 const project = core.createProject({ title: "Worker test" });

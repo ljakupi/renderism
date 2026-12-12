@@ -1,4 +1,4 @@
-import { deliveryVersion, setFinalRender } from "@renderify/render";
+import { deliveryVersion, setFinalRender } from "@renderism/render";
 import { z } from "zod";
 import { projectOr404, route, type IdParams } from "@/lib/server";
 

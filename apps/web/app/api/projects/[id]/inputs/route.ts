@@ -1,4 +1,4 @@
-import { INPUT_KINDS, MAX_UPLOAD_BYTES, saveInput, type InputKind } from "@renderify/core";
+import { INPUT_KINDS, MAX_UPLOAD_BYTES, saveInput, type InputKind } from "@renderism/core";
 import { HttpError, projectOr404, route, type IdParams } from "@/lib/server";
 
 export const POST = route<IdParams>(async (request, { params }) => {

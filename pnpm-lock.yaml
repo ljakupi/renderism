@@ -190,16 +190,16 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.341
         version: 0.3.341(@anthropic-ai/sdk@1.20.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
-      '@renderify/agent':
+      '@renderism/agent':
         specifier: workspace:*
         version: link:../../packages/agent
-      '@renderify/blender':
+      '@renderism/blender':
         specifier: workspace:*
         version: link:../../packages/blender
-      '@renderify/core':
+      '@renderism/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@renderify/render':
+      '@renderism/render':
         specifier: workspace:*
         version: link:../../packages/render
       better-sqlite3:
@@ -245,7 +245,7 @@ importers:
 
   evals:
     dependencies:
-      '@renderify/core':
+      '@renderism/core':
         specifier: workspace:*
         version: link:../packages/core
     devDependencies:
@@ -261,13 +261,13 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.341
         version: 0.3.341(@anthropic-ai/sdk@1.20.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
-      '@renderify/blender':
+      '@renderism/blender':
         specifier: workspace:*
         version: link:../blender
-      '@renderify/core':
+      '@renderism/core':
         specifier: workspace:*
         version: link:../core
-      '@renderify/render':
+      '@renderism/render':
         specifier: workspace:*
         version: link:../render
       zod:
@@ -283,7 +283,7 @@ importers:
 
   packages/blender:
     dependencies:
-      '@renderify/core':
+      '@renderism/core':
         specifier: workspace:*
         version: link:../core
       zod:
@@ -324,7 +324,7 @@ importers:
       '@google/genai':
         specifier: ^3.9.0
         version: 3.9.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))
-      '@renderify/core':
+      '@renderism/core':
         specifier: workspace:*
         version: link:../core
       sharp:

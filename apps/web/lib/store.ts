@@ -1,4 +1,4 @@
-import type { ProjectEvent } from "@renderify/core";
+import type { ProjectEvent } from "@renderism/core";
 import type { ProjectState } from "./state";
 
 export type ViewState = ProjectState & {

@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createProject, INPUT_KINDS, saveInput, START_MODES, updateProject, type InputKind, type StartMode } from "@renderify/core";
+import { createProject, INPUT_KINDS, saveInput, START_MODES, updateProject, type InputKind, type StartMode } from "@renderism/core";
 
 type Fixture = { title: string; startMode: StartMode; inputs: { file: string; kind: InputKind }[] };
 

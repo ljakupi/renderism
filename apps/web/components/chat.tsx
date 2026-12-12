@@ -3,7 +3,7 @@
 import { ArrowUp, Check, ChevronRight, Square, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
-import type { Approval, ChatMessage } from "@renderify/core";
+import type { Approval, ChatMessage } from "@renderism/core";
 import { api, displayPath, fileUrl, money } from "@/lib/client";
 import type { ViewState } from "@/lib/store";
 import { Button, cx, ErrorNote, Spinner, Textarea } from "./ui";

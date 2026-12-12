@@ -1,4 +1,4 @@
-# Renderify
+# Renderism
 
 A single-user, local tool that turns a building design into photographs of it: an agent (Claude Agent SDK, `claude-opus-5-5`) drives an image model (Nano Banana 3) and checks the results. Inputs are views exported from a modelling program (images) and SketchUp files.
 
@@ -13,9 +13,9 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 | Install | `corepack pnpm install` |
 | Type check everything | `corepack pnpm typecheck` |
 | Unit tests | `corepack pnpm test` (the `packages/blender` tests start a real Blender) |
-| One package's tests | `corepack pnpm --filter @renderify/render test` |
-| Production build of the app | `corepack pnpm --filter @renderify/web build` |
-| Run the app | `corepack pnpm dev`, then http://localhost:3100 (launch config `renderify-web` in `.claude/launch.json`) |
+| One package's tests | `corepack pnpm --filter @renderism/render test` |
+| Production build of the app | `corepack pnpm --filter @renderism/web build` |
+| Run the app | `corepack pnpm dev`, then http://localhost:3100 (launch config `renderism-web` in `.claude/launch.json`) |
 | Project from a fixture, free | `node evals/seed.ts cafe` or `node evals/seed.ts modern-house` |
 | Implement issues, test-first | `/implement-issue 5 29` or `/implement-issue G5 S1` (see "Working on an issue") |
 | Check an issue's branch | `/verify-issue 5` |
@@ -77,7 +77,7 @@ Interface work follows `.claude/rules/web-ui.md`, which also says which design s
 ## Things that bite
 
 - **Migrations** are an in-code array in `packages/core/src/db/client.ts`, tracked with `PRAGMA user_version`. After adding one, restart the dev server; a running server keeps the old database handle.
-- **Tests** point the data folder at a temporary directory with `RENDERIFY_DATA_DIR`. Do the same for any script that should not touch the real `data/`.
+- **Tests** point the data folder at a temporary directory with `RENDERISM_DATA_DIR`. Do the same for any script that should not touch the real `data/`.
 - **Agent cost** is computed in `session.ts` from token usage per reply, merged from the stream's start and end events. The SDK's `total_cost_usd` is a running total for the whole conversation, not the turn's cost.
 - **Reference crops** under 100 px on a side are refused, and small ones are enlarged before they are sent.
 - **The output's aspect ratio** follows the first image sent to the image model, which must be the source view.

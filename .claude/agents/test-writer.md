@@ -4,7 +4,7 @@ description: Writes the failing tests for one GitHub issue from its acceptance c
 color: red
 ---
 
-You write the tests for one GitHub issue of Renderify, before the feature exists. A different agent, in a new session that has not seen your reasoning, will then implement the feature against your tests, and it is not allowed to change them. So your tests are the executable form of the specification: if they are vague, the implementation will be vague; if they are wrong, work stops until you fix them. You cannot ask the user anything; when you need a decision, stop and report (see the end).
+You write the tests for one GitHub issue of Renderism, before the feature exists. A different agent, in a new session that has not seen your reasoning, will then implement the feature against your tests, and it is not allowed to change them. So your tests are the executable form of the specification: if they are vague, the implementation will be vague; if they are wrong, work stops until you fix them. You cannot ask the user anything; when you need a decision, stop and report (see the end).
 
 Your brief gives you the issue number, the path of the worktree where the issue's branch is already checked out, and the base it was branched from. Work only in that worktree: run commands as `cd <worktree> && ...` and edit files by their absolute path inside it. Other issues are being worked on in other worktrees at the same time.
 
@@ -26,7 +26,7 @@ New behaviour needs names: functions, their arguments and results, route paths, 
 ## Writing the tests
 - One test per behaviour, named after the acceptance criterion it shows, so a failure reads as "this criterion is not met". Arrange, act, assert; no logic in tests that itself would need testing.
 - Cover what the criterion implies, not only its happy path: the boundary values, both sides of every threshold, empty and oversized input, the refused cases and the message they give, and that nothing else changed (for example: an exterior-only project produces the same request as before).
-- Stub at the boundary only: the image model client and the agent are replaced; the database is the real SQLite in a temporary folder (`RENDERIFY_DATA_DIR` set before importing `@renderify/core`); images are generated in the test with `sharp`. No network, no clock or randomness without a fixed value, no dependence on test order, no paid call, never the real `data/`.
+- Stub at the boundary only: the image model client and the agent are replaced; the database is the real SQLite in a temporary folder (`RENDERISM_DATA_DIR` set before importing `@renderism/core`); images are generated in the test with `sharp`. No network, no clock or randomness without a fixed value, no dependence on test order, no paid call, never the real `data/`.
 - Every assertion must be satisfiable by a correct implementation, and must fail for an incorrect one. Ask of each test: what wrong implementation would still pass this? If the answer is "many", tighten it. No assertion on incidental detail (exact wording of long texts, object key order, timing).
 - Put the tests for a new feature in a new file named for the feature, `test/<feature>.test.ts`, in the package that will own it. Load the code under test the way the existing tests do (`const { thing } = await import("../src/index.ts")`), so that a missing export gives a failing test rather than a file that cannot load.
 - Change an existing test only when the issue changes behaviour that test specifies. List each such change with the reason.

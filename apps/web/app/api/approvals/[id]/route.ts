@@ -1,4 +1,4 @@
-import { resolveApproval } from "@renderify/core";
+import { resolveApproval } from "@renderism/core";
 import { z } from "zod";
 import { route, type IdParams } from "@/lib/server";
 
