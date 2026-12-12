@@ -107,7 +107,8 @@ test("scripted agent: a turn writes the brief and renders each uploaded view thr
   assert.deepEqual(fetchCalls, [], "the scripted agent made a network call");
 });
 
-for (const key of ["ANTHROPIC_API_KEY", "GEMINI_API_KEY"] as const) {
+// GOOGLE_API_KEY is the other name the Google client accepts for its key, so it is a real key too.
+for (const key of ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"] as const) {
   test(`stubs cannot be switched on when real keys are present: the scripted agent is refused while ${key} is set`, async () => {
     process.env.RENDERISM_STUB_AGENT = "1";
     process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
@@ -131,6 +132,44 @@ test("stubs cannot be switched on when real keys are present: the scripted agent
   await expectRefusal(project.id, /RENDERISM_STUB_AGENT/, "the refusal names the stub variable");
 
   assert.deepEqual(core.listMessages(project.id), []);
+});
+
+test("regression guard: Stop during a scripted turn ends it at once, renders nothing more and leaves no call running", async () => {
+  process.env.RENDERISM_STUB_AGENT = "1";
+  process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
+  const { project } = await projectWithViews("Stopped");
+
+  const { done } = startAgentTurn(project.id, "Make photoreal renders of my 2 uploaded views.");
+  stopAgentTurn(project.id);
+  await done;
+
+  assert.equal(isAgentRunning(project.id), false);
+  assert.equal(core.listArtifacts(project.id).filter((a) => a.kind === "render").length, 0, "a Stop before any render started must prevent every render");
+  const messages = core.listMessages(project.id);
+  const tools = messages.filter((m) => m.role === "tool");
+  assert.ok(tools.every((m) => m.data.status !== "running" && m.data.status !== "done"), `calls cut off by Stop are marked stopped: ${JSON.stringify(tools.map((t) => [t.data.name, t.data.status]))}`);
+  assert.ok(messages.some((m) => m.kind === "result" && /stopped/i.test(String(m.data.note ?? ""))), "the transcript says the turn was stopped, as for a real turn");
+  assert.deepEqual(messages.filter((m) => m.kind === "error"), [], "a Stop is not an error");
+  assert.deepEqual(fetchCalls, []);
+});
+
+test("regression guard: a scripted turn on a project with no views renders nothing and says so in the chat", async () => {
+  process.env.RENDERISM_STUB_AGENT = "1";
+  process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
+  const project = core.createProject({ title: "No views" });
+  core.updateProject(project.id, { startMode: "existing" });
+  core.saveInput(project.id, { filename: "style.jpg", mime: "image/jpeg", bytes: fixture("style.jpg"), kind: "reference" });
+
+  const { done } = startAgentTurn(project.id, "Make photoreal renders.");
+  await done;
+
+  assert.equal(isAgentRunning(project.id), false);
+  assert.equal(core.listArtifacts(project.id).filter((a) => a.kind === "render").length, 0, "a style reference is not a view to render");
+  const messages = core.listMessages(project.id);
+  assert.equal(messages.filter((m) => m.role === "tool" && m.data.name === "render_view").length, 0);
+  assert.ok(messages.some((m) => m.role === "assistant" && String(m.data.text ?? "").trim().length > 0), "the turn answers in the chat instead of ending silently");
+  assert.deepEqual(messages.filter((m) => m.kind === "error"), []);
+  assert.deepEqual(fetchCalls, []);
 });
 
 test("regression guard: with the stubs off and no key, a turn is still refused because the key is missing", async () => {

@@ -163,7 +163,8 @@ test("image model stub: an empty key, as in .env.example, does not count as a re
   assert.deepEqual(fetchCalls, []);
 });
 
-for (const key of ["GEMINI_API_KEY", "ANTHROPIC_API_KEY"] as const) {
+// GOOGLE_API_KEY is the other name the Google client accepts for its key, so it is a real key too.
+for (const key of ["GEMINI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY"] as const) {
   test(`stubs cannot be switched on when real keys are present: the image model stub is refused while ${key} is set`, async () => {
     process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
     process.env[key] = "a-real-looking-key-1234567890";
