@@ -13,7 +13,7 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 | Install | `corepack pnpm install` |
 | Type check everything | `corepack pnpm typecheck` |
 | Unit tests | `corepack pnpm test` (the `packages/blender` tests start a real Blender) |
-| Browser test of the whole flow | `corepack pnpm --filter @renderism/web test:e2e`: before every pull request that touches `apps/web`. Free and offline (image model and agent stubbed, temporary data folder); it starts its own server on port 3245, so stop any `next dev` running in the same folder first |
+| Browser test of the whole flow | `corepack pnpm --filter @renderism/web test:e2e`: before every pull request that touches `apps/web`. Free: image model and agent stubbed, no keys, temporary data folder; the app's own connections to outside hosts are refused and checked. It starts its own server on port 3245, so stop any `next dev` running in the same folder first. Once per machine, install its browser: `corepack pnpm --filter @renderism/web exec playwright install chromium` |
 | One package's tests | `corepack pnpm --filter @renderism/render test` |
 | Production build of the app | `corepack pnpm --filter @renderism/web build` |
 | Run the app | `corepack pnpm dev`, then http://localhost:3100 (launch config `renderism-web` in `.claude/launch.json`) |
