@@ -159,7 +159,7 @@ test("scripted agent: a view with a file name longer than 120 characters is rend
   process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
   const project = core.createProject({ title: "Long file name" });
   core.updateProject(project.id, { startMode: "existing" });
-  const filename = `${"Cafe-eye-level-from-the-car-park-towards-the-glazed-facade-".repeat(3)}final.jpg`;
+  const filename = `${"Eye-level-view-from-the-street-towards-the-glazed-front-wall-".repeat(3)}final.jpg`;
   assert.ok(filename.length > 120);
   const view = core.saveInput(project.id, { filename, mime: "image/jpeg", bytes: fixture("front.jpg"), kind: "snapshot" });
 

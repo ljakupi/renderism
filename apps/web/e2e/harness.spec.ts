@@ -3,7 +3,7 @@
 import { expect, seedProject, test, waitForRenders } from "./support/harness.ts";
 
 test("harness: waiting for renders fails at once, with the failed call, when a view cannot be rendered", async ({ request }) => {
-  const project = await seedProject(request, { views: ["car-park.jpg"] });
+  const project = await seedProject(request, { views: ["street-side.jpg"] });
   // A text file with an image name: the upload accepts it as a view, but it cannot be rendered.
   const upload = await request.post(`/api/projects/${project.id}/inputs`, {
     multipart: { file: { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("this is not an image") }, kind: "snapshot" },

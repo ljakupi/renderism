@@ -9,7 +9,7 @@
 //   import { expect, seedProject, test } from "./support/harness.ts";
 //
 //   test("viewer: the chosen version is marked", async ({ page, request }) => {
-//     const project = await seedProject(request, { views: ["car-park.jpg"], renders: true });
+//     const project = await seedProject(request, { views: ["street-side.jpg"], renders: true });
 //     await page.goto(project.url);
 //     ...
 //   });
@@ -26,10 +26,10 @@ import { test as base, expect, type APIRequestContext } from "@playwright/test";
 export { expect };
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-/** The café fixture's two views (evals/fixtures/cafe/views). */
-export const CAFE_VIEWS = ["car-park.jpg", "aerial.jpg"] as const;
-export type CafeView = (typeof CAFE_VIEWS)[number];
-export const cafeViewPath = (name: CafeView) => join(repoRoot, "evals", "fixtures", "cafe", "views", name);
+/** The two views of the sample-building fixture (evals/fixtures/sample-building/views), 1480 x 740 each. */
+export const SAMPLE_VIEWS = ["street-side.jpg", "from-above.jpg"] as const;
+export type SampleView = (typeof SAMPLE_VIEWS)[number];
+export const sampleViewPath = (name: SampleView) => join(repoRoot, "evals", "fixtures", "sample-building", "views", name);
 
 const runDir = () => {
   const dir = process.env.RENDERISM_E2E_DIR;
@@ -52,8 +52,8 @@ export function outsideConnections(): { guardLoaded: boolean; hosts: string[] } 
 
 export type SeedOptions = {
   title?: string;
-  /** Café views to upload as views of the design. Default: none. */
-  views?: CafeView[];
+  /** Sample-building views to upload as views of the design. Default: none. */
+  views?: SampleView[];
   /** Run "Create renders" (the scripted agent) and wait until every view has its render. */
   renders?: boolean;
 };
@@ -61,10 +61,10 @@ export type SeededProject = { id: string; url: string; title: string };
 
 /**
  * Make a project through the app's own API, as the interface would: an existing design, with the
- * given café views uploaded, and optionally rendered by the scripted agent.
+ * given sample-building views uploaded, and optionally rendered by the scripted agent.
  */
 export async function seedProject(request: APIRequestContext, options: SeedOptions = {}): Promise<SeededProject> {
-  const title = options.title ?? `Café ${Date.now().toString(36)}`;
+  const title = options.title ?? `Project ${Date.now().toString(36)}`;
   const created = await request.post("/api/projects", { data: { title } });
   expect(created.status(), await created.text()).toBe(201);
   const { project } = (await created.json()) as { project: { id: string } };
@@ -74,7 +74,7 @@ export async function seedProject(request: APIRequestContext, options: SeedOptio
 
   for (const name of options.views ?? []) {
     const upload = await request.post(`/api/projects/${project.id}/inputs`, {
-      multipart: { file: { name, mimeType: "image/jpeg", buffer: readFileSync(cafeViewPath(name)) }, kind: "snapshot" },
+      multipart: { file: { name, mimeType: "image/jpeg", buffer: readFileSync(sampleViewPath(name)) }, kind: "snapshot" },
     });
     expect(upload.status(), await upload.text()).toBe(201);
   }

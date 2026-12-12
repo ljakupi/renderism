@@ -1,8 +1,8 @@
 // Issue #45: the whole flow, as an architect goes through it, with the image model and the agent stubbed.
 import { readFileSync } from "node:fs";
-import { CAFE_VIEWS, cafeViewPath, expect, pngSize, test } from "./support/harness.ts";
+import { SAMPLE_VIEWS, sampleViewPath, expect, pngSize, test } from "./support/harness.ts";
 
-test("whole flow: create a project, upload the café views, get the brief and renders, compare, download 4K", async ({ page }) => {
+test("whole flow: create a project, upload the sample views, get the brief and renders, compare, download 4K", async ({ page }) => {
   // Create a project.
   await page.goto("/");
   const form = page.getByRole("dialog");
@@ -11,20 +11,20 @@ test("whole flow: create a project, upload the café views, get the brief and re
     await page.getByRole("button", { name: "New project" }).first().click();
     await expect(form).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
-  await form.getByLabel("Title").fill("Café, whole flow");
+  await form.getByLabel("Title").fill("Whole flow");
   await form.getByRole("button", { name: "Create project" }).click();
   // The first visit compiles the project page on the dev server, which can take a while.
   await expect(page).toHaveURL(/\/projects\/[a-z0-9-]{8,64}$/, { timeout: 90_000 });
-  await expect(page.getByRole("heading", { level: 1, name: "Café, whole flow" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Whole flow" })).toBeVisible();
 
   // Choose the start mode.
   await page.getByRole("button", { name: /I already have a design/ }).click();
 
-  // Upload the café fixture's views.
+  // Upload the sample-building fixture's views.
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: /Views of your design/ }).click();
-  await (await chooser).setFiles(CAFE_VIEWS.map(cafeViewPath));
-  for (const name of CAFE_VIEWS) await expect(page.getByRole("img", { name, exact: true })).toBeVisible();
+  await (await chooser).setFiles(SAMPLE_VIEWS.map(sampleViewPath));
+  for (const name of SAMPLE_VIEWS) await expect(page.getByRole("img", { name, exact: true })).toBeVisible();
 
   // Start the run.
   await page.getByRole("button", { name: "Create renders" }).click();
@@ -37,7 +37,7 @@ test("whole flow: create a project, upload the café views, get the brief and re
   // Renders arrive in the gallery: one per uploaded view, and each image actually loads.
   const gallery = page.getByRole("region", { name: /^Renders/ });
   const renders = gallery.getByRole("img", { name: /^Render: / });
-  await expect(renders).toHaveCount(CAFE_VIEWS.length, { timeout: 90_000 });
+  await expect(renders).toHaveCount(SAMPLE_VIEWS.length, { timeout: 90_000 });
   for (const image of await renders.all()) {
     await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { message: "the render image loads" }).toBe(true);
   }
