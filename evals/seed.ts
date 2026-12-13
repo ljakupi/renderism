@@ -3,21 +3,36 @@
 // Fixtures are folders under evals/fixtures (in git) or evals/local (the owner's own files, never in git).
 // Prints the project id and its address in the app.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createProject, INPUT_KINDS, saveInput, START_MODES, updateProject, type InputKind, type StartMode } from "@renderism/core";
 
 type Fixture = { title: string; startMode: StartMode; inputs: { file: string; kind: InputKind }[] };
 
 const here = dirname(fileURLToPath(import.meta.url));
-const fixtureDirs = [resolve(here, "fixtures"), resolve(here, "local")];
-const available = () => fixtureDirs.filter((d) => existsSync(d)).flatMap((d) => readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
+/** The owner's own folder, never in git. RENDERISM_EVALS_LOCAL replaces it (tests point it at a temporary folder). */
+export const localDir = () => process.env.RENDERISM_EVALS_LOCAL ?? resolve(here, "local");
+const fixtureDirs = () => [resolve(here, "fixtures"), localDir()];
+const available = () => fixtureDirs().filter((d) => existsSync(d)).flatMap((d) => readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(resolve(d, e.name, "fixture.json"))).map((e) => e.name));
+
+/**
+ * The folder of a fixture: under evals/fixtures or under the owner's local folder. A name found in both is
+ * refused: which images are meant, a committed sample or a real design, must never be a guess.
+ */
+export function fixtureDir(name: string): string {
+  const found = /^[a-z0-9-]+$/.test(name) ? fixtureDirs().map((d) => resolve(d, name)).filter((d) => existsSync(resolve(d, "fixture.json"))) : [];
+  if (found.length > 1) throw new Error(`the fixture name "${name}" exists both in evals/fixtures and in the owner's local folder (${localDir()}); rename the local one`);
+  const [dir] = found;
+  if (!dir) throw new Error(`unknown fixture "${name}"; available: ${available().join(", ")}`);
+  return dir;
+}
+
+/** Whether a fixture's files are in the owner's local folder (a real design, never in git). */
+export const isLocalFixture = (name: string) => fixtureDir(name).startsWith(resolve(localDir()) + sep);
 
 export function readFixture(name: string): { dir: string; fixture: Fixture } {
-  const safe = /^[a-z0-9-]+$/.test(name);
-  const dir = (safe && fixtureDirs.map((d) => resolve(d, name)).find((d) => existsSync(resolve(d, "fixture.json")))) || resolve(fixtureDirs[0]!, name);
+  const dir = fixtureDir(name);
   const manifest = resolve(dir, "fixture.json");
-  if (!safe || !existsSync(manifest)) throw new Error(`unknown fixture "${name}"; available: ${available().join(", ")}`);
   const fixture = JSON.parse(readFileSync(manifest, "utf8")) as Fixture;
   if (!fixture.title || !START_MODES.includes(fixture.startMode)) throw new Error(`${manifest}: needs a title and a valid startMode`);
   for (const input of fixture.inputs) {

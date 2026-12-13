@@ -56,3 +56,24 @@ export function buildRenderText(r: RenderRequest) {
 
   return { main, style, samples, fix };
 }
+
+/** The images of a request, named for the record: project paths, and where each reference crop is cut. */
+export type RequestImages = {
+  source: string;
+  styleReferences: string[];
+  crops: { from: string; box: readonly number[] }[];
+  fixOf?: string;
+};
+
+/**
+ * The request as the image model receives it, for the record (run logs, the benchmark): the text blocks
+ * of `buildRenderText` in order, with a line in brackets where each image goes.
+ */
+export function recordRequest(text: ReturnType<typeof buildRenderText>, images: RequestImages): string {
+  return [
+    text.main, `[IMAGE 1: the source view ${images.source}]`,
+    text.style, ...(text.style ? images.styleReferences.map((ref) => `[style reference ${ref}]`) : []),
+    text.samples, ...(text.samples ? images.crops.map((c, i) => `[reference crop ${i + 1}: box ${c.box.join(", ")} of ${c.from}]`) : []),
+    text.fix, text.fix && images.fixOf ? `[the previous attempt ${images.fixOf}]` : undefined,
+  ].filter(Boolean).join("\n\n");
+}

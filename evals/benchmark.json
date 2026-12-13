@@ -1,0 +1,7 @@
+{
+  "about": "The committed benchmark views. Each group (one fixture, exterior or interior) has one hero view, rendered first; the group's other views take their reference crops from that run's hero render. A brief file holds the group's frozen scene, look and view map, and per view its notes and reference crops. The owner's views are listed the same way in evals/local/benchmark.json, with their briefs in evals/local/briefs/; neither is in git.",
+  "views": [
+    { "id": "sample-street-side", "fixture": "sample-building", "source": "views/street-side.jpg", "kind": "exterior", "hero": true, "brief": "sample-building-exterior.json" },
+    { "id": "sample-from-above", "fixture": "sample-building", "source": "views/from-above.jpg", "kind": "exterior", "hero": false, "brief": "sample-building-exterior.json" }
+  ]
+}
