@@ -6,7 +6,7 @@ import {
 import { z } from "zod";
 import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
 import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE, generateImage, upscaleImage, type Part } from "./nano-banana.ts";
-import { buildRenderText } from "./prompt.ts";
+import { buildRenderText, recordRequest } from "./prompt.ts";
 
 const box = z.tuple([z.number(), z.number(), z.number(), z.number()]);
 export const renderViewPayload = z.object({
@@ -46,6 +46,8 @@ export function imagePath(projectId: string, relPath: string): string {
 
 /** The browser-sized JPEG that is written next to every full-size render. */
 export const webCopyPath = (relPath: string) => relPath.replace(/\.png$/, ".web.jpg");
+/** The text of the request a render was made from, written next to it. */
+export const requestFilePath = (relPath: string) => relPath.replace(/\.png$/, ".request.txt");
 
 /** The image model call a render job makes: `generateImage`, or a stand-in where no paid call may be made. */
 export type GenerateImage = typeof generateImage;
@@ -99,6 +101,11 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     writeFileSync(full, generated.png);
     const webPath = webCopyPath(relPath);
     await writeWebCopy(full, resolveInProject(projectId, webPath));
+    // The request as sent, kept beside the render (the brief may change afterwards); a file, so the artifact list stays light.
+    const requestFile = requestFilePath(relPath);
+    writeFileSync(resolveInProject(projectId, requestFile), recordRequest(text, {
+      source: payload.source, styleReferences: payload.styleReferences, crops: payload.samples, fixOf: payload.fix?.render,
+    }));
     const [size, sourceSize, structure] = await Promise.all([imageSize(full), imageSize(sourcePath), compareStructure(sourcePath, full)]);
     const aspectChanged = Math.abs(size.width / size.height - sourceSize.width / sourceSize.height) / (sourceSize.width / sourceSize.height) > 0.03;
     const attempt = listArtifacts(projectId, 1000).filter((a) => a.kind === "render" && a.meta.source === payload.source).length + 1;
@@ -109,6 +116,7 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
         source: payload.source, attempt, size: WORKING_SIZE, width: size.width, height: size.height, web: webPath,
         structure: structure.score, regions: structure.regions, aspectChanged, viewNotes: payload.viewNotes,
         fixOf: payload.fix?.render, seconds: generated.seconds, final: false,
+        requestFile,
       },
     });
     return { relPath, webPath, artifactId: artifact.id, ...size, seconds: generated.seconds, attempt, structure, aspectChanged };
