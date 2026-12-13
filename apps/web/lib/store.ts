@@ -9,8 +9,22 @@ export type ViewState = ProjectState & {
 
 export type Action = ProjectEvent | { type: "reset"; state: ProjectState } | { type: "connection"; connected: boolean };
 
-const upsert = <T extends { id: string }>(list: T[], item: T, where: "start" | "end"): T[] =>
-  list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : where === "start" ? [item, ...list] : [...list, item];
+/** Whether two records hold the same values, compared field by field (nested objects by identity). */
+const sameFields = <T extends object>(a: T, b: T) =>
+  Object.keys(a).length === Object.keys(b).length && (Object.keys(a) as (keyof T)[]).every((key) => Object.is(a[key], b[key]));
+
+/**
+ * Put `item` in the list, replacing the one with its id. A record that arrives again unchanged (a
+ * file the page already added from the upload's answer, then announced by the event) keeps the
+ * list and the record as they were, so nothing that shows it re-renders.
+ */
+function upsert<T extends { id: string }>(list: T[], item: T, where: "start" | "end"): T[] {
+  const index = list.findIndex((x) => x.id === item.id);
+  if (index < 0) return where === "start" ? [item, ...list] : [...list, item];
+  const current = list[index];
+  if (current && sameFields(current, item)) return list;
+  return list.map((x, i) => (i === index ? item : x));
+}
 
 export function reduce(state: ViewState, action: Action): ViewState {
   switch (action.type) {

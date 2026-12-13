@@ -1,4 +1,5 @@
 import { isAgentRunning } from "@renderism/agent";
+import { measureViewSizes } from "@renderism/render";
 import {
   costSummary, listApprovals, listArtifacts, listInputs, listJobs, listMessages,
   type Approval, type Artifact, type ChatMessage, type CostSummary, type InputFile, type Job, type Project,
@@ -27,4 +28,13 @@ export function projectState(project: Project): ProjectState {
     cost: costSummary(project.id),
     agent: { running: isAgentRunning(project.id) },
   };
+}
+
+/**
+ * The project's state as the page first reads it. Views saved before their size was stored are
+ * measured first, so every view the page receives can reserve its box.
+ */
+export async function openProjectState(project: Project): Promise<ProjectState> {
+  await measureViewSizes(project.id);
+  return projectState(project);
 }

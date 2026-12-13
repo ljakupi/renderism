@@ -15,7 +15,7 @@ const encodePath = (relPath: string) => relPath.split("/").map(encodeURIComponen
 export const fileUrl = (projectId: string, relPath: string) => `/api/projects/${projectId}/files/${encodePath(relPath)}`;
 
 /** A small JPEG of a view or a render, in one of the sizes of THUMBNAIL_SIZES (packages/render). */
-export const thumbUrl = (projectId: string, size: "panel", relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
+export const thumbUrl = (projectId: string, size: "panel" | "tile" | "tile-large", relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
 
 /** Upload files to a project one after another, calling `onEach` after each. Throws the first failure. */
 export async function uploadInputs(projectId: string, files: File[], kindOf: (file: File) => string | undefined, onEach: () => void) {
@@ -51,7 +51,4 @@ export function timeAgo(ms: number, nowMs = Date.now()) {
 
 export const STAGE_LABELS: Record<string, string> = {
   upload: "Upload", model: "Model", materials: "Materials", views: "Views", renders: "Renders", videos: "Videos", tour: "Tour",
-};
-export const KIND_LABELS: Record<string, string> = {
-  floor_plan: "Floor plan", model_3d: "3D model", cad: "CAD drawing", snapshot: "View of the design", reference: "Style reference", other: "Other",
 };

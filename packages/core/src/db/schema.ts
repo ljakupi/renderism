@@ -31,6 +31,9 @@ export const inputs = sqliteTable("inputs", {
   relPath: text("rel_path").notNull(),
   mime: text("mime").notNull().default(""),
   sizeBytes: integer("size_bytes").notNull().default(0),
+  /** Pixels as the image is displayed (after a photo's rotation); null for a file that is not a readable image, or not yet measured. */
+  width: integer("width"),
+  height: integer("height"),
   createdAt: createdAt(),
 });
 

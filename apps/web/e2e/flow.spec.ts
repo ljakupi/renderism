@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { SAMPLE_VIEWS, sampleViewPath, expect, pngSize, test } from "./support/harness.ts";
 
-test("whole flow: create a project, upload the sample views in Model, start the renders in Look, see them in Render, compare, download 4K", async ({ page }) => {
+test("whole flow: create a project, add the sample views in Model, start the renders in Look, see them in Render, compare, download 4K", async ({ page }) => {
   // Create a project.
   await page.goto("/");
   const form = page.getByRole("dialog");
@@ -17,15 +17,18 @@ test("whole flow: create a project, upload the sample views in Model, start the 
   await expect(page).toHaveURL(/\/projects\/[a-z0-9-]{8,64}$/, { timeout: 90_000 });
   await expect(page.getByRole("heading", { level: 1, name: "Whole flow" })).toBeVisible();
 
-  // Choose the start mode.
-  await page.getByRole("button", { name: /I already have a design/ }).click();
-
-  // A new project opens in Model (issue #56). Upload the sample-building fixture's views there.
+  // A new project opens in Model (issue #56), on "Start with your design" (issue #57). Add the
+  // sample-building fixture's views there with "Images of your design".
   await expect(page.getByRole("navigation", { name: "Phases" }).getByRole("link", { name: "Model", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("main").getByRole("heading", { name: "Start with your design" })).toBeVisible();
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /Views of your design/ }).click();
+  await page.getByRole("main").getByRole("button", { name: /images of your design|add views/i }).click();
   await (await chooser).setFiles(SAMPLE_VIEWS.map(sampleViewPath));
-  for (const name of SAMPLE_VIEWS) await expect(page.getByRole("main").getByRole("img", { name, exact: true })).toBeVisible();
+  const sheet = page.getByRole("main").getByRole("list", { name: /^Views\b/i });
+  for (const name of SAMPLE_VIEWS) {
+    const image = sheet.getByRole("listitem").filter({ hasText: name }).locator("img").first();
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { message: `${name} is shown on the contact sheet` }).toBe(true);
+  }
 
   // Start the run from Look.
   await page.getByRole("navigation", { name: "Phases" }).getByRole("link", { name: "Look", exact: true }).click();

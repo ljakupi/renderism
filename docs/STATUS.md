@@ -110,7 +110,7 @@ Not done: the layout itself (phases as navigation, tool rail, floating panels) i
 
 ## Redesign of the working area (2026-12-13)
 
-The owner rejected the structure of the project screen and agreed a new one: phases across the top, the tool rail and the list of views on the left, the canvas, and the assistant alone on the right; the render brief and the activity list leave the page. Pictures: `docs/design/redesign/index.html`. Issues #56 to #61. The frame (#56) is built, see below; the content of each phase (#57 to #61) is not.
+The owner rejected the structure of the project screen and agreed a new one: phases across the top, the tool rail and the list of views on the left, the canvas, and the assistant alone on the right; the render brief and the activity list leave the page. Pictures: `docs/design/redesign/index.html`. Issues #56 to #61. The frame (#56) and the Model phase (#57) are built, see below; the content of the other phases (#58 to #61) is not.
 
 ## App shell (#56, 2026-12-13)
 
@@ -129,8 +129,28 @@ Measured: the panel thumbnail of the sample building's street-side view is 104 Ã
 Known limits:
 - When only failures are left, the indicator stays as "1 render failed" (or "n renders failed") until it is cleared from its list, so a failure is not lost when nothing else runs.
 - A new failure message in the render or job code that is not written for people shows the general sentence until `failureReason` learns it.
-- The Model phase still shows full-size images in its upload grid (#57 replaces it); the thumbnails are used in the views panel and Deliver only.
 - The views panel shows file names; naming, grouping and leaving out views are #39.
+
+## Model phase: contact sheet and model file card (#57, 2026-12-13)
+
+What exists:
+- **Contact sheet** (`apps/web/components/model-canvas.tsx`, `contact-sheet.tsx`): one tile per view, three across at 1440 px (columns of at least 220 px, so one or two on narrower canvases), each with its image at its own proportions (kept between 1:2 and 4:1; a view without a stored size gets a 3:2 box), its file name (shortened, full name in the tooltip) and its size in pixels. A tile opens the image large, in a dialog titled with the view's name whose box is reserved from the stored size; its quiet controls remove the view (no question asked, as before; the focus then moves to the next tile or the drop tile, or to "Add views" when the last view went) or turn it into a reference photo. The last tile, "Drop images here, or choose files", opens the file chooser.
+- **Adding files**: dropping files anywhere on the page in Model adds them, and while files are dragged over the page the whole canvas is outlined with "Drop to add to your design" (`drop-target.tsx`). What each file becomes is decided before anything is sent (`planFiles` in `lib/model-files.ts`): JPEG, PNG and WebP images are views, SketchUp and other model or CAD files are model files, anything else (HEIC, text, ...) and files over 500 MB are refused with one sentence on what to do. Every file gets a tile at once; files are sent one after another with a progress bar each (`lib/uploads.ts`, an XMLHttpRequest per file, kept outside React state; only the tiles of files on their way follow it, `components/pending-tiles.tsx`); a refused or failed file keeps its tile, among the views or with the model file as its type says, in `bad` with its reason and a dismiss button. The rail has Select (V), Add views (U) and Add a model file (M).
+- **Model file card**: name, type ("SketchUp file") and size, and a remove button. No materials, scenes or scene button until #30, #31 and #33. Blender scene previews still show below it when a project has them.
+- **New project**: the drafting grid, "Start with your design", and two ways in, "Images of your design" (the one primary button, Add views) and "A SketchUp file" (Add a model file), each saying what it gives. The start choice ("I already have a design" or "Start from scratch") is no longer asked; adding files sets the project to an existing design as before. The heading's summary gives the number of views and model files in `figures`.
+- **Reference photos** moved out of Model; until #58 the previous reference list and upload is in the Look canvas (`components/references.tsx`). The assistant's opening text no longer mentions them.
+- **A view's size is stored** (migration 4: nullable `width` and `height` on `inputs`). The upload route measures each file from its header (`measureImage` in `packages/render/src/images.ts`, following `imageSize`'s rule for rotated photos) before `saveInput`, so the `input.created` event already carries the size; `node evals/seed.ts` does the same. Views saved earlier are measured by `measureViewSizes` (`packages/render/src/view-sizes.ts`) when the project page or its state route is read; an unreadable file is remembered for the life of the server process and not tried again. Model files and unreadable images have no size.
+- **Tile thumbnails**: two sizes in `THUMBNAIL_SIZES` at the image's own proportions, `tile` (400 px wide) and `tile-large` (600 px). A tile offers the browser only the ones no wider than twice its image (measured from the sheet), so a sharp screen gets `tile-large` for tiles 300 px wide and more and never more than twice the tile. A tile asks for its file only once the sheet is measured in the browser (before the first paint), so each view fetches one file. The first six tiles load eagerly.
+- Records that arrive again unchanged (a file the page added from the upload's answer, then announced by its event) keep their identity in `lib/store.ts`, so nothing that shows them re-renders.
+- `MAX_UPLOAD_BYTES`, the file kinds and the guess from the extension moved to `packages/core/src/files.ts`, importable by the browser as `@renderism/core/files`.
+
+Measured: the tile thumbnail of the sample building's street-side view is 400 Ã— 200 px and 8 KB. Adding ten files to a project of 21 views renders each new tile and none of the 21 others (20 tile renders in development, where React renders twice; 597 before the review's fix). On a 2x screen the 224 px tiles at 1440 px and the 270 px tiles at 1280 px load `tile` (400 px), and the 312 px tiles at 1024 px `tile-large` (600 px); with 13 views, each view fetched one file at 1024, 1280 and 1440 px, at scale 1 and 2, with no layout shift. Browser tests (`e2e/model.spec.ts`): with 20 views the sheet loads with layout shift under 0.02 and no tile image file wider than twice its box; at 1280 and 1024 px nothing overlaps or is cut off with a 120-character name, a portrait and a panorama. Tried in the running app: ten files chosen at once with a HEIC and a text file among them (eight views added in about 2 s, two tiles with their reasons), and a 400 MB SketchUp file (added in under 2 s on this machine, shown as a 419.4 MB card).
+
+Known limits:
+- A view that could not be measured is tried again once after the app restarts (the memory of it is not stored).
+- Files are sent one at a time; ten large files wait for each other. Each upload is held in memory by the server while it is saved, as before.
+- Refused tiles sit after the views; a view that finishes uploading after a refused file appears before it.
+- A floor plan or other non-image file of an older "start from scratch" project shows as a model file card.
 
 ## Testing starts again from nothing (2026-12-13)
 

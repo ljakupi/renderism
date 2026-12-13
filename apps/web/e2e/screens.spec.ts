@@ -12,13 +12,16 @@ test("projects list: a project is listed and opens", async ({ page, request }) =
 
 // Issue #56: each part of the project screen now lives in its phase (?phase=model|look|render|deliver).
 
-test("upload step (Model): uploaded views are shown", async ({ page, request }) => {
+// Issue #57: the views are a contact sheet, a list named "Views" with one item per view.
+test("Model: the added views are shown on the contact sheet", async ({ page, request }) => {
   const project = await seedProject(request, { views: ["street-side.jpg", "from-above.jpg"] });
   await page.goto(`${project.url}?phase=model`);
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { name: "Model", exact: true })).toBeVisible();
-  await expect(main.getByRole("img", { name: "street-side.jpg", exact: true })).toBeVisible();
-  await expect(main.getByRole("img", { name: "from-above.jpg", exact: true })).toBeVisible();
+  const sheet = main.getByRole("list", { name: /^Views\b/i });
+  for (const name of ["street-side.jpg", "from-above.jpg"]) {
+    await expect(sheet.getByRole("listitem").filter({ hasText: name }).locator("img").first()).toBeVisible();
+  }
 });
 
 test("first renders (Look): the run can be started once there are views", async ({ page, request }) => {

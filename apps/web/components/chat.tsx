@@ -11,10 +11,10 @@ import { Button, cx, ErrorNote, Spinner, Textarea } from "./ui";
 type Intro = { text: string; starters: string[] };
 const INTROS: Record<string, Intro> = {
   existing: {
-    text: "Upload views of your design and, if you like, a few style references. The agent studies them, writes a render brief and makes a photoreal render of each view, keeping your geometry and camera.",
+    text: "Add the views of your design in Model. The assistant studies them, writes a render brief and makes a photoreal render of each view, keeping your geometry and camera.",
     starters: [
-      "Make photoreal renders of my uploaded views, in the style of my reference images.",
-      "Look at my uploads and tell me which materials and what kind of light you would use.",
+      "Make photoreal renders of my views.",
+      "Look at my views and tell me which materials and what kind of light you would use.",
       "What can you do in this version, and what is not built yet?",
     ],
   },
@@ -27,7 +27,7 @@ const INTROS: Record<string, Intro> = {
     ],
   },
   none: {
-    text: "Choose in Model how this project starts, or simply tell the agent what you have and what you need.",
+    text: "Add the views of your design in Model, or simply tell the assistant what you have and what you need.",
     starters: ["What can you do in this version, and what is not built yet?"],
   },
 };
