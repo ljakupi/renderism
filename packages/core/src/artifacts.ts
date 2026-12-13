@@ -20,6 +20,14 @@ export const listArtifacts = (projectId: string, limit = 200): Artifact[] =>
   db().select().from(schema.artifacts).where(eq(schema.artifacts.projectId, projectId))
     .orderBy(desc(schema.artifacts.createdAt)).limit(limit).all().map(fromRow);
 
+/**
+ * Every artifact of one kind, newest first, however many. A view's versions are numbered by their
+ * place among all of its renders, so every place that numbers them reads them from here.
+ */
+export const listArtifactsOfKind = (projectId: string, kind: string): Artifact[] =>
+  db().select().from(schema.artifacts).where(and(eq(schema.artifacts.projectId, projectId), eq(schema.artifacts.kind, kind)))
+    .orderBy(desc(schema.artifacts.createdAt)).all().map(fromRow);
+
 export function getArtifactByPath(projectId: string, relPath: string): Artifact | undefined {
   const row = db().select().from(schema.artifacts)
     .where(and(eq(schema.artifacts.projectId, projectId), eq(schema.artifacts.relPath, relPath))).get();

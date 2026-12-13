@@ -65,7 +65,7 @@ export const VersionsStrip = memo(function VersionsStrip({ projectId, versions, 
                 {/* The spaces keep the words apart for screen readers; the flex row does not show them. */}
                 Version {index + 1}{" "}
                 {isChosen && <><span className="text-ink-faint">Chosen</span>{" "}</>}
-                {fourK && <span className="rounded-full bg-good-soft px-1.5 font-medium text-good">4K</span>}
+                {fourK && <span className="rounded-full border border-line bg-surface px-1.5 text-ink-soft">4K</span>}
               </span>
             </button>
           </li>

@@ -7,7 +7,7 @@ import { navigate, useAddress, type Destination } from "@/lib/address";
 import { api, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
 import { phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
-import { shownRender, viewRenders, viewRenderState } from "@/lib/render-states";
+import { shownRender, viewRenders, viewRenderState, type RenderState } from "@/lib/render-states";
 import type { ProjectState } from "@/lib/state";
 import { reduce, type Action, type ViewState } from "@/lib/store";
 import { createUploads } from "@/lib/uploads";
@@ -29,7 +29,15 @@ import type { ZoomControls } from "./view-frame";
 import { stateLine, viewRows, ViewsPanel } from "./views-panel";
 
 // Most visits never open one view on its own, so its code loads when it is first shown.
-const OneView = dynamic(() => import("./one-view").then((module) => module.OneView));
+const OneView = dynamic(() => import("./one-view").then((module) => module.OneView), {
+  // Quiet boxes where the title and the picture will be, so the canvas is not blank while it loads.
+  loading: () => (
+    <div className="flex min-h-0 flex-1 flex-col gap-3" aria-hidden>
+      <div className="h-[38px] w-64 max-w-full rounded-md bg-sunken" />
+      <div className="min-h-0 flex-1 bg-sunken" />
+    </div>
+  ),
+});
 
 const NO_RENDER_YET = "Available once a view has a render.";
 const NO_SELECTED_RENDER = "Select a view that has a render first.";
@@ -141,11 +149,16 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   // One view: the selected view, or else the first, on its own.
   const oneViewView = phase === "render" && oneView ? (selectedView ?? views[0]) : undefined;
   const oneViewIndex = oneViewView ? views.indexOf(oneViewView) : -1;
-  const oneViewState = states[oneViewIndex];
+  // A render's progress gives every view a new state object; One view, its strip and the chat
+  // change only when the state itself does, or the view's renders.
+  const stateKey = JSON.stringify(states[oneViewIndex] ?? null);
+  // Taken anew only when what it says changes; an object with the same content may stay in its place.
+  const oneViewState = useMemo((): RenderState | null => states[oneViewIndex] ?? null, [stateKey]);
+  const oneViewRenders = useMemo(() => (oneViewView ? viewRenders(oneViewView, artifacts) : null), [oneViewView, artifacts]);
   const oneViewEntry = useMemo((): OneViewEntry | null => {
-    if (!oneViewView || !oneViewState) return null;
-    return { view: oneViewView, state: oneViewState, ...viewRenders(oneViewView, artifacts) };
-  }, [oneViewView, oneViewState, artifacts]);
+    if (!oneViewView || !oneViewState || !oneViewRenders) return null;
+    return { view: oneViewView, state: oneViewState, ...oneViewRenders };
+  }, [oneViewView, oneViewState, oneViewRenders]);
   const shown = oneViewEntry ? shownRender(oneViewEntry, version) : null;
 
   // Read when a view is opened, so the handlers given to every tile stay the same while renders arrive.
@@ -174,21 +187,21 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const moveView = useCallback(
     (step: -1 | 1) => {
       const next = views[oneViewIndex + step];
-      if (next) navigate(oneViewOf(next, artifacts), { replace: true });
+      if (next) navigate(oneViewOf(next, latestArtifacts.current), { replace: true });
     },
-    [views, oneViewIndex, artifacts],
+    [views, oneViewIndex],
   );
-  // In Render a view chosen in the panel opens on its own; elsewhere it is selected.
+  // In Render a view chosen in the panel opens on its own, at its chosen version; elsewhere it is selected.
   const viewHref = useCallback(
-    (id: string) => {
-      const view = phase === "render" ? views.find((candidate) => candidate.id === id) : undefined;
-      return hrefFor(view ? oneViewOf(view, artifacts) : { view: id });
-    },
-    [phase, views, artifacts, hrefFor],
+    (id: string) => hrefFor(phase === "render" ? { phase, view: id, one: true, version: null } : { view: id }),
+    [phase, hrefFor],
   );
+  const aboutView = oneViewEntry?.view.filename;
+  const aboutVersion = oneViewEntry && shown ? oneViewEntry.renders.indexOf(shown) + 1 : 0;
+  const aboutRender = shown?.relPath;
   const about = useMemo(
-    (): ChatAbout | null => (oneViewEntry && shown ? { view: oneViewEntry.view.filename, version: oneViewEntry.renders.indexOf(shown) + 1, render: shown.relPath } : null),
-    [oneViewEntry, shown],
+    (): ChatAbout | null => (aboutView && aboutRender ? { view: aboutView, version: aboutVersion, render: aboutRender } : null),
+    [aboutView, aboutVersion, aboutRender],
   );
   const toggleViews = useCallback(() => {
     setViewsOpen((open) => {
@@ -334,7 +347,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
         <FileChoosers onChosen={uploads.add} ref={choosers} />
 
         {/* Hidden rather than removed, so a message being typed survives closing the column. */}
-        <aside aria-label="Assistant" hidden={!assistantOpen} className="flex w-[360px] shrink-0 flex-col border-l border-line bg-surface">
+        <aside aria-label="Assistant" data-own-arrow-keys hidden={!assistantOpen} className="flex w-[360px] shrink-0 flex-col border-l border-line bg-surface">
           <RunningJobMessage value={jobMessage}>
             <Chat state={chatState} about={about} onOpenImage={openImage} />
           </RunningJobMessage>

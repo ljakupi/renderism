@@ -157,5 +157,12 @@ export type OnScreen = { view: string; version: number; render: string };
  */
 export function viewContextBlock(about: OnScreen | null | undefined): string {
   if (!about) return "";
-  return `<on_screen>\nview: ${about.view}\nversion ${about.version}\nrender: ${about.render}\n</on_screen>`;
+  return `<on_screen>\nview: ${asText(about.view)}\nversion ${about.version}\nrender: ${asText(about.render)}\n</on_screen>`;
 }
+
+/**
+ * A value from outside (a view's file name is the name the user's file had) as one line of plain
+ * text: angle brackets become look-alikes and control characters spaces, so a name cannot close
+ * the block, open another or start a new line in it.
+ */
+const asText = (value: string) => value.replace(/</g, "‹").replace(/>/g, "›").replace(/[\u0000-\u001f\u007f]/g, " ");

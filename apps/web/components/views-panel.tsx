@@ -50,7 +50,7 @@ type Props = {
 export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, open, onToggle, hrefFor, viewHref }: Props) {
   if (!open) {
     return (
-      <aside aria-label="Views" className="shrink-0 py-3 pl-3">
+      <aside aria-label="Views" data-own-arrow-keys className="shrink-0 py-3 pl-3">
         <button
           onClick={onToggle}
           aria-label="List of views"
@@ -66,7 +66,7 @@ export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, 
   }
 
   return (
-    <aside aria-label="Views" className="flex min-h-0 w-[228px] shrink-0 flex-col py-3 pl-3">
+    <aside aria-label="Views" data-own-arrow-keys className="flex min-h-0 w-[228px] shrink-0 flex-col py-3 pl-3">
       <div className="flex min-h-0 flex-col rounded-2xl border border-trace-line bg-trace-soft p-3 shadow-float">
         <div className="flex items-center justify-between gap-2 pb-1 pl-1">
           <h2 className="text-[15px] font-semibold">

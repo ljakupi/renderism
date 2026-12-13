@@ -43,7 +43,7 @@ export function ViewFrame({ width, height, fileWidth, picture, original, compare
   const slider = useRef<HTMLDivElement>(null);
   const zoom = useRef({ scale: 1, x: 0, y: 0 }); // x and y: the picture's offset, as a share of the frame
   const [split, setSplit] = useState(50);
-  const gesture = useRef<{ kind: "divider" | "pan"; startX: number; startY: number; x: number; y: number; at: number } | null>(null);
+  const gesture = useRef<Gesture | null>(null);
   const frameRequest = useRef(0);
   const [unreadable, setUnreadable] = useState<string | null>(null);
   const image = useRef<HTMLImageElement>(null);
@@ -94,39 +94,46 @@ export function ViewFrame({ width, height, fileWidth, picture, original, compare
     if (!onDivider && zoom.current.scale <= 1) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    gesture.current = { kind: onDivider ? "divider" : "pan", startX: event.clientX, startY: event.clientY, x: zoom.current.x, y: zoom.current.y, at: split };
+    gesture.current = { kind: onDivider ? "divider" : "pan", startX: event.clientX, startY: event.clientY, x: zoom.current.x, y: zoom.current.y, at: split, pending: null };
     if (onDivider) slider.current?.focus({ preventScroll: true });
+  };
+  /** Move the divider or the picture to where the pointer is. */
+  const follow = (now: Gesture, clientX: number, clientY: number) => {
+    const element = frame.current;
+    if (!element) return;
+    const box = element.getBoundingClientRect();
+    if (now.kind === "divider") {
+      now.at = Math.min(100, Math.max(0, ((clientX - box.left) / box.width) * 100));
+      showSplit(now.at);
+      return;
+    }
+    const { scale } = zoom.current;
+    zoom.current = {
+      scale,
+      x: clampOffset(now.x + (clientX - now.startX) / box.width, scale),
+      y: clampOffset(now.y + (clientY - now.startY) / box.height, scale),
+    };
+    apply();
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const now = gesture.current;
-    const element = frame.current;
-    if (!now || !element) return;
-    const { clientX, clientY } = event;
+    if (!now) return;
+    now.pending = { x: event.clientX, y: event.clientY };
     cancelAnimationFrame(frameRequest.current);
     frameRequest.current = requestAnimationFrame(() => {
-      const box = element.getBoundingClientRect();
-      if (now.kind === "divider") {
-        now.at = Math.min(100, Math.max(0, ((clientX - box.left) / box.width) * 100));
-        showSplit(now.at);
-      } else {
-        const { scale } = zoom.current;
-        zoom.current = {
-          scale,
-          x: clampOffset(now.x + (clientX - now.startX) / box.width, scale),
-          y: clampOffset(now.y + (clientY - now.startY) / box.height, scale),
-        };
-        apply();
-      }
+      if (!now.pending) return;
+      follow(now, now.pending.x, now.pending.y);
+      now.pending = null;
     });
   };
   const onPointerUp = () => {
     const ended = gesture.current;
     gesture.current = null;
-    if (ended?.kind !== "divider") return;
-    // The last move may still wait for its frame: finish it now, then tell React once.
+    if (!ended) return;
+    // The last move may still wait for its frame: apply it now, then tell React once.
     cancelAnimationFrame(frameRequest.current);
-    const at = Number(frame.current?.style.getPropertyValue("--split").replace("%", "")) || ended.at;
-    setSplit(at);
+    if (ended.pending) follow(ended, ended.pending.x, ended.pending.y);
+    if (ended.kind === "divider") setSplit(ended.at);
   };
   const onSliderKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const moves: Record<string, (value: number) => number> = {
@@ -147,7 +154,7 @@ export function ViewFrame({ width, height, fileWidth, picture, original, compare
   const comparing = compare && original !== null;
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center">
+    <div className="flex h-full w-full flex-col items-center">
       <div style={box}>
         <div
           ref={frame}
@@ -194,8 +201,8 @@ export function ViewFrame({ width, height, fileWidth, picture, original, compare
                 style={{ outline: "none" }}
                 className="group absolute inset-y-0 left-[var(--split)] flex w-6 -translate-x-1/2 cursor-ew-resize justify-center"
               >
-                <span className="h-full w-0.5 bg-surface ring-1 ring-ink/25" />
-                <span className="absolute top-1/2 h-8 w-2 -translate-y-1/2 rounded-full bg-surface ring-1 ring-ink/25 group-focus-visible:ring-2 group-focus-visible:ring-accent" />
+                <span className="h-full w-0.5 bg-surface ring-1 ring-line-strong" />
+                <span className="absolute top-1/2 h-8 w-2 -translate-y-1/2 rounded-full bg-surface ring-1 ring-line-strong group-focus-visible:ring-2 group-focus-visible:ring-accent" />
               </div>
             </>
           )}
@@ -205,6 +212,12 @@ export function ViewFrame({ width, height, fileWidth, picture, original, compare
     </div>
   );
 }
+
+/**
+ * A drag under way: of the divider or of the zoomed picture, from where it started, with the
+ * pointer's last place not yet drawn.
+ */
+type Gesture = { kind: "divider" | "pan"; startX: number; startY: number; x: number; y: number; at: number; pending: { x: number; y: number } | null };
 
 /** Keep a picture `scale` times the frame's size covering the frame: its offset between 1 - scale and 0. */
 const clampOffset = (offset: number, scale: number) => Math.min(0, Math.max(1 - scale, offset));

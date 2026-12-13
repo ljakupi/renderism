@@ -97,10 +97,14 @@ export function OneView({ projectId, entry, version, compare, controls, onMoveVi
     if (render && hires) setSharpFor(render.relPath);
   }, [render, hires]);
 
+  const fourK = useMake4k(projectId);
+
   const showVersion = useCallback((n: number) => navigate({ phase: "render", one: true, version: n }, { replace: true }), []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isTypingOrInDialog(event.target)) return;
+      // The arrow keys keep their own meaning in the assistant's column and the views panel.
+      if (event.target instanceof Element && event.target.closest("[data-own-arrow-keys]")) return;
       const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[event.key];
       if (step === undefined) return;
       event.preventDefault();
@@ -124,8 +128,9 @@ export function OneView({ projectId, entry, version, compare, controls, onMoveVi
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ViewSwitch one onAllViews={() => navigate({ phase: "render", one: false })} />
-          {render && <Downloads key={render.id} projectId={projectId} render={render} hires={hires} />}
+          {render && <Downloads projectId={projectId} render={render} hires={hires} making={fourK.making} onMake4k={() => void fourK.make(render, number)} />}
         </div>
+        {fourK.error && <div className="basis-full"><ErrorNote>{fourK.error}</ErrorNote></div>}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 @4xl:flex-row">
@@ -194,25 +199,39 @@ function ChooseVersion({ projectId, render }: { projectId: string; render: Artif
 
 const linkButton = "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium";
 
-/** Download the version shown at working size, or in 4K: its price is said before the click. */
-function Downloads({ projectId, render, hires }: { projectId: string; render: Artifact; hires: Hires | null }) {
+/** A 4K file being made: of which render, and its version number. */
+type Making = { relPath: string; version: number };
+
+/**
+ * Making a 4K file, which runs on when another version or view is shown: the 4K file is made here
+ * and nowhere else, when the user asks for it, and is kept, so a second download is free.
+ */
+function useMake4k(projectId: string) {
+  const [making, setMaking] = useState<Making | null>(null);
   const [error, setError] = useState("");
-  const [making, setMaking] = useState(false);
+  const make = useCallback(
+    async (render: Artifact, version: number) => {
+      setError("");
+      setMaking({ relPath: render.relPath, version });
+      try {
+        const { hires: made } = await api<{ hires: Hires }>(`/api/projects/${projectId}/renders`, { method: "POST", json: { render: render.relPath } });
+        saveFile(fileUrl(projectId, made.relPath));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setMaking(null);
+      }
+    },
+    [projectId],
+  );
+  return { making, error, make };
+}
 
-  /** The 4K file is made here and nowhere else, when the user asks for it. It is kept, so a second download is free. */
-  async function download4k() {
-    setError("");
-    setMaking(true);
-    try {
-      const { hires: made } = await api<{ hires: Hires }>(`/api/projects/${projectId}/renders`, { method: "POST", json: { render: render.relPath } });
-      saveFile(fileUrl(projectId, made.relPath));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setMaking(false);
-    }
-  }
+type DownloadsProps = { projectId: string; render: Artifact; hires: Hires | null; making: Making | null; onMake4k: () => void };
 
+/** Download the version shown at working size, or in 4K: its price is said before the click. */
+function Downloads({ projectId, render, hires, making, onMake4k }: DownloadsProps) {
+  const busy = making === null ? null : making.relPath === render.relPath ? "Making 4K, about half a minute" : `Making 4K of version ${making.version}`;
   return (
     <>
       <a href={fileUrl(projectId, render.relPath)} download title={`Working size, ${String(render.meta.width)} × ${String(render.meta.height)} px`} className={cx(linkButton, "border-line-strong bg-surface hover:bg-sunken")}>
@@ -227,16 +246,15 @@ function Downloads({ projectId, render, hires }: { projectId: string; render: Ar
       ) : (
         <button
           type="button"
-          onClick={download4k}
-          disabled={making}
+          onClick={onMake4k}
+          disabled={busy !== null}
           title={`Makes the 4K version of this render (about half a minute, about ${PRICE_4K}, charged once) and downloads it`}
           className={cx(linkButton, "border-accent bg-surface text-accent hover:bg-accent-soft disabled:opacity-60")}
         >
-          {making ? <Spinner className="size-4" /> : <Download className="size-4" aria-hidden />}
-          {making ? "Making 4K, about half a minute" : <>Download 4K · <span className="figures">{PRICE_4K}</span></>}
+          {busy ? <Spinner className="size-4" /> : <Download className="size-4" aria-hidden />}
+          {busy ?? <>Download 4K · <span className="figures">{PRICE_4K}</span></>}
         </button>
       )}
-      {error && <div className="basis-full"><ErrorNote>{error}</ErrorNote></div>}
     </>
   );
 }

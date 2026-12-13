@@ -1,6 +1,7 @@
 import { resetAgentSession, startAgentTurn, stopAgentTurn, viewContextBlock, type OnScreen } from "@renderism/agent";
-import { getArtifactByPath, listArtifacts, listInputs } from "@renderism/core";
+import { getArtifactByPath, listArtifactsOfKind, listInputs } from "@renderism/core";
 import { z } from "zod";
+import { viewRenders } from "@/lib/render-states";
 import { HttpError, projectOr404, route, type IdParams } from "@/lib/server";
 
 const message = z.object({
@@ -16,12 +17,11 @@ const message = z.object({
 function onScreen(projectId: string, relPath: string): OnScreen {
   const render = getArtifactByPath(projectId, relPath);
   if (!render || render.kind !== "render") throw new HttpError(404, "That render is not in this project any more. Open the view again and send the message once more.");
-  const source = render.meta.source;
-  const versions = listArtifacts(projectId, 1000)
-    .filter((artifact) => artifact.kind === "render" && artifact.meta.source === source)
-    .sort((a, b) => a.createdAt - b.createdAt);
-  const view = listInputs(projectId).find((input) => input.relPath === source);
-  return { view: view?.filename ?? render.label, version: versions.findIndex((version) => version.id === render.id) + 1, render: render.relPath };
+  const view = listInputs(projectId).find((input) => input.relPath === render.meta.source);
+  if (!view) throw new HttpError(404, "The view of that render is not in this project any more. Choose another view and send the message once more.");
+  // Numbered as the page numbers them: among all of the view's renders, oldest first.
+  const { renders } = viewRenders(view, listArtifactsOfKind(projectId, "render"));
+  return { view: view.filename, version: renders.findIndex((version) => version.id === render.id) + 1, render: render.relPath };
 }
 
 /** Start a chat turn. The reply arrives over the project's event stream. */
