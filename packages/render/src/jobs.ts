@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
-  addArtifact, addCost, checkBudget, ensureProjectDirs, getArtifactByPath, listArtifacts, newId, registerJobHandler, requireProject, viewOfSource,
+  addArtifact, addCost, checkBudget, ensureProjectDirs, getArtifactByPath, listArtifacts, newId, registerJobHandler, requireProject,
   resolveInProject, runJob, updateArtifactMeta, type Job,
 } from "@renderism/core";
 import { z } from "zod";
 import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
 import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE, generateImage, upscaleImage, type Part } from "./nano-banana.ts";
 import { buildRenderText, recordRequest } from "./prompt.ts";
+import { checkRenderSource } from "./render-source.ts";
 
 const box = z.tuple([z.number(), z.number(), z.number(), z.number()]);
 export const renderViewPayload = z.object({
@@ -62,11 +63,8 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     const payload = renderViewPayload.parse(job.payload);
     const projectId = job.projectId;
     const project = requireProject(projectId);
-    // Refused here, where every render is made, so no caller can render a view the user left out.
-    const view = viewOfSource(projectId, payload.source);
-    if (view && !view.included) {
-      throw new Error(`"${view.name}" was left out of the renders by the user, so it is not rendered. Carry on with the other views; the user can include it again in the list of views.`);
-    }
+    // Checked here, where every render is made, so no caller can render a view the user left out.
+    checkRenderSource(projectId, payload.source);
     ensureProjectDirs(projectId);
     const sourcePath = imagePath(projectId, payload.source);
 

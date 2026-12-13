@@ -39,10 +39,18 @@ const fromRow = (row: ViewRow): View => ({ ...row, group: toGroup(row.group) });
  */
 export function defaultViewName(filename: string): string {
   const words = filename.replace(/\.[^.]+$/, "").replace(/[\s_-]+/g, " ").trim() || "View";
-  const characters = Array.from(words).slice(0, MAX_VIEW_NAME);
-  const [first = "", ...rest] = characters;
-  return (first.toUpperCase() + rest.join("")).trim();
+  const [first = "", ...rest] = Array.from(words);
+  // Kept whole characters at a time, within the length the name's schema counts (UTF-16 units).
+  let name = first.toUpperCase();
+  for (const character of rest) {
+    if (name.length + character.length > MAX_VIEW_NAME) break;
+    name += character;
+  }
+  return name.slice(0, MAX_VIEW_NAME).trim();
 }
+
+/** A change to the shot list that was refused, with the reason in a sentence. */
+export class ShotListError extends Error {}
 
 const storedViews = (projectId: string): View[] =>
   db().select().from(schema.views).where(eq(schema.views.projectId, projectId)).orderBy(asc(schema.views.position), asc(schema.views.createdAt)).all().map(fromRow);
@@ -53,32 +61,34 @@ const storedViews = (projectId: string): View[] =>
  * upload is gone or is no longer a view of the design leaves the list. Returns whether anything changed.
  */
 function syncViews(projectId: string): boolean {
-  const snapshots = db()
-    .select({ id: schema.inputs.id, filename: schema.inputs.filename, relPath: schema.inputs.relPath })
-    .from(schema.inputs)
-    .where(and(eq(schema.inputs.projectId, projectId), eq(schema.inputs.kind, "snapshot")))
-    // rowid breaks ties between uploads stored in the same millisecond.
-    .orderBy(asc(schema.inputs.createdAt), sql`rowid`)
-    .all();
-  const current = storedViews(projectId);
-  const snapshotIds = new Set(snapshots.map((input) => input.id));
-  const listed = new Set(current.map((view) => view.inputId));
-  const gone = current.filter((view) => view.inputId !== null && !snapshotIds.has(view.inputId));
-  const added = snapshots.filter((input) => !listed.has(input.id));
-  if (!gone.length && !added.length) return false;
+  // Read and written in one transaction, and an upload has at most one view (a unique index), so
+  // two processes reading the list at once cannot each add a view for the same upload.
+  return db().transaction((tx) => {
+    const snapshots = tx
+      .select({ id: schema.inputs.id, filename: schema.inputs.filename, relPath: schema.inputs.relPath })
+      .from(schema.inputs)
+      .where(and(eq(schema.inputs.projectId, projectId), eq(schema.inputs.kind, "snapshot")))
+      // rowid breaks ties between uploads stored in the same millisecond.
+      .orderBy(asc(schema.inputs.createdAt), sql`rowid`)
+      .all();
+    const current = tx.select().from(schema.views).where(eq(schema.views.projectId, projectId)).all();
+    const snapshotIds = new Set(snapshots.map((input) => input.id));
+    const listed = new Set(current.map((view) => view.inputId));
+    const gone = current.filter((view) => view.inputId !== null && !snapshotIds.has(view.inputId));
+    const added = snapshots.filter((input) => !listed.has(input.id));
+    if (!gone.length && !added.length) return false;
 
-  let position = Math.max(-1, ...current.map((view) => view.position));
-  db().transaction((tx) => {
+    let position = Math.max(-1, ...current.map((view) => view.position));
     for (const view of gone) tx.delete(schema.views).where(eq(schema.views.id, view.id)).run();
     for (const input of added) {
       position += 1;
       tx.insert(schema.views).values({
         id: newId(), projectId, inputId: input.id, relPath: input.relPath, name: defaultViewName(input.filename),
         group: null, position, included: true, createdAt: now(),
-      }).run();
+      }).onConflictDoNothing().run();
     }
-  });
-  return true;
+    return true;
+  }, { behavior: "immediate" });
 }
 
 /**
@@ -108,7 +118,7 @@ export type ViewEdit = ViewPatch & { id: string };
 /** The first problem of a refused change, as a sentence. */
 function parsed<T>(result: z.ZodSafeParseResult<T>): T {
   if (result.success) return result.data;
-  throw new Error(result.error.issues[0]?.message ?? "That change to the view is not valid.");
+  throw new ShotListError(result.error.issues[0]?.message ?? "That change to the view is not valid.");
 }
 
 /**
@@ -119,11 +129,11 @@ export function editViews(projectId: string, edits: readonly ViewEdit[], order?:
   const current = listViews(projectId);
   const known = new Set(current.map((view) => view.id));
   const changes = edits.map(({ id, ...patch }) => {
-    if (!known.has(id)) throw new Error(`View ${id} not found in this project.`);
+    if (!known.has(id)) throw new ShotListError(`View ${id} not found in this project.`);
     return { id, patch: parsed(viewPatch.safeParse(patch)) };
   });
   if (order && (order.length !== current.length || new Set(order).size !== order.length || !order.every((id) => known.has(id)))) {
-    throw new Error(`The new order must name every view of the project exactly once (${current.length} views).`);
+    throw new ShotListError(`The new order must name every view of the project exactly once (${current.length} views).`);
   }
 
   db().transaction((tx) => {
@@ -146,9 +156,9 @@ export function getView(viewId: string): View | undefined {
 /** Rename a view, sort it as exterior or interior, or leave it out or include it again. */
 export function updateView(viewId: string, patch: ViewPatch): View {
   const row = getView(viewId);
-  if (!row) throw new Error(`View ${viewId} not found.`);
+  if (!row) throw new ShotListError(`View ${viewId} not found.`);
   const view = editViews(row.projectId, [{ ...patch, id: viewId }]).find((candidate) => candidate.id === viewId);
-  if (!view) throw new Error(`View ${viewId} not found.`);
+  if (!view) throw new ShotListError(`View ${viewId} not found.`);
   return view;
 }
 

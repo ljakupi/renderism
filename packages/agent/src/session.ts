@@ -199,6 +199,8 @@ async function consume(projectId: string, text: string, abort: AbortController, 
     if (message.type === "assistant") {
       if (message.message.id) recordUsage(message.message.id, message.message.usage);
       checkCap();
+      // The shot list is read once per reply, and only when the reply calls a tool.
+      let nameOf: ViewNamer | undefined;
       for (const block of message.message.content) {
         if (block.type === "text" && block.text.trim()) {
           addMessage({ id: streaming.shift() ?? newId(), projectId, role: "assistant", kind: "text", data: { text: block.text } });
@@ -207,7 +209,8 @@ async function consume(projectId: string, text: string, abort: AbortController, 
           const input = (block.input ?? {}) as Record<string, any>;
           // Progress is the status line and an approval is its own card: neither needs a tool row.
           if (name === "report_progress" || name === "request_approval") continue;
-          const summary = toolSummary(name, input, viewNamer(projectId));
+          nameOf ??= viewNamer(projectId);
+          const summary = toolSummary(name, input, nameOf);
           const row = addMessage({
             projectId, role: "tool", kind: "tool",
             data: { name, status: "running", summary, code: name === "blender_exec" ? input.code : undefined },

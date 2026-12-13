@@ -116,7 +116,8 @@ export function projectStateBlock(projectId: string): string {
     const source = String(render.meta.source ?? "");
     bySource.set(source, [...(bySource.get(source) ?? []), render]);
   }
-  const viewNames = new Map(listViews(projectId).map((view) => [view.relPath, view.name]));
+  const views = listViews(projectId);
+  const viewNames = new Map(views.map((view) => [view.relPath, view.name]));
   const fileLine = (i: (typeof inputs)[number]) => `  - ${i.relPath} (${size(i.sizeBytes)})`;
   const group = (title: string, kinds: string[]) => {
     const files = inputs.filter((i) => kinds.includes(i.kind));
@@ -130,7 +131,7 @@ export function projectStateBlock(projectId: string): string {
     project.styleNotes && `style notes from the user: ${project.styleNotes}`,
     `budget: $${cost.spentUsd.toFixed(2)} spent of $${cost.budgetUsd.toFixed(2)}`,
     inputs.length ? undefined : "uploaded files: none",
-    shotListLines(listViews(projectId), inputs),
+    shotListLines(views, inputs),
     group("style references (other buildings, look only)", ["reference"]),
     group("floor plans", ["floor_plan"]),
     group("model and CAD files (cannot be opened yet)", ["model_3d", "cad"]),

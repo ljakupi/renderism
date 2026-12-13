@@ -65,6 +65,7 @@ const MIGRATIONS: string[] = [
     name TEXT NOT NULL, view_group TEXT, position INTEGER NOT NULL, included INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL);
   CREATE INDEX idx_views_project ON views(project_id, position);
+  CREATE UNIQUE INDEX idx_views_input ON views(input_id) WHERE input_id IS NOT NULL;
   `,
 ];
 
