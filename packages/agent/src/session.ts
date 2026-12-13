@@ -65,9 +65,11 @@ export function resetAgentSession(projectId: string) {
 
 /**
  * Start one chat turn. Returns as soon as the run has started; everything it produces
- * reaches the UI through project events and the stored transcript.
+ * reaches the UI through project events and the stored transcript. `context` is text the app
+ * adds for the agent (such as `viewContextBlock`); it goes to the model with the message, and the
+ * transcript keeps the user's text alone.
  */
-export function startAgentTurn(projectId: string, userText: string): { done: Promise<void> } {
+export function startAgentTurn(projectId: string, userText: string, context = ""): { done: Promise<void> } {
   const text = userText.trim();
   if (!text) throw new Error("empty message");
   requireProject(projectId);
@@ -83,7 +85,7 @@ export function startAgentTurn(projectId: string, userText: string): { done: Pro
   touchProject(projectId);
 
   const abort = new AbortController();
-  const done = (scripted ? runScriptedTurn(projectId, abort.signal) : runTurn(projectId, text, abort))
+  const done = (scripted ? runScriptedTurn(projectId, abort.signal) : runTurn(projectId, context.trim() ? `${context.trim()}\n\n${text}` : text, abort))
     .catch((error) => {
       if (!abort.signal.aborted) {
         addMessage({ projectId, role: "system", kind: "error", data: { text: error instanceof Error ? error.message : String(error) } });
