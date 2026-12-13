@@ -1,11 +1,11 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { Artifact } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
 import { api, fileUrl, saveFile } from "@/lib/client";
-import { fourKName, fourKOf, type DeliveryRow, type FourK } from "@/lib/deliver";
+import { fourKName, fourKOf, viewName, type DeliveryRow, type FourK } from "@/lib/deliver";
 import { failureReason, UNREADABLE_IMAGE } from "@/lib/phases";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { PRICE_4K, webOf } from "./renders";
@@ -19,20 +19,19 @@ type Props = {
   /** The views that have no render yet, as the views panel lists them. */
   notRendered: ViewRow[];
   selected: string | null;
+  /** The renders whose 4K file the server is making now, by path: from the project's jobs. */
+  inProgress: ReadonlySet<string>;
   hrefFor: (to: Destination) => string;
 };
 
 /** Thumbnails that load at once; the rest wait until they are scrolled into the canvas. */
 const EAGER = 12;
-const MAKING = "Making 4K, about half a minute";
 /** A 4K file is made from the render, not from the view, so an unreadable file means the render's. */
 const UNREADABLE_RENDER = "The render's file could not be read. Make a new version of the view in Render, then try again.";
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 /** Deliver: each view's chosen render with its downloads, then the views that have no render yet. */
-export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notRendered, selected, hrefFor }: Props) {
-  const fourK = useMake4k(projectId);
+export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notRendered, selected, inProgress, hrefFor }: Props) {
+  const fourK = useMake4k(projectId, inProgress);
   if (rows.length === 0) {
     return (
       <>
@@ -76,9 +75,11 @@ export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notR
           </tbody>
         </table>
       </div>
-      <p className="figures mt-3 px-1 text-[13px] text-ink-soft">
-        {count(rows.length, "render", "renders")} · {withFourK} with a 4K file
+      <p className="mt-3 px-1 text-[13px] text-ink-soft">
+        <span className="figures">{rows.length}</span> {rows.length === 1 ? "render" : "renders"} · <span className="figures">{withFourK}</span> with a 4K file
       </p>
+      {/* Starting and finishing a 4K file is said aloud; a failure is said by its row. */}
+      <p aria-live="polite" className="sr-only">{fourK.announcement}</p>
 
       {notRendered.length > 0 && (
         <section aria-labelledby="not-rendered" className="mt-8">
@@ -90,8 +91,9 @@ export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notR
               <li key={view.id} className="flex items-center gap-3 px-1 py-2 text-[13px]">
                 <Thumbnail key={view.thumbnail} projectId={projectId} relPath={view.thumbnail} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-ink" title={view.name}>{view.name}</span>
-                  <span className="block truncate text-xs text-ink-faint">{view.state}</span>
+                  <span className="block truncate font-medium text-ink" title={view.name}>{viewName(view.name)}</span>
+                  {/* "Not rendered" would repeat the heading; a render running or failed is worth saying. */}
+                  {view.state !== "Not rendered" && <span className="block truncate text-xs text-ink-faint">{view.state}</span>}
                 </span>
                 <a
                   href={hrefFor({ phase: "render", view: view.id, one: true, version: null })}
@@ -114,10 +116,10 @@ type Make4k = ReturnType<typeof useMake4k>;
 type RowProps = { projectId: string; row: DeliveryRow; current: boolean; eager: boolean; hrefFor: (to: Destination) => string; fourK: Make4k };
 
 function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK }: RowProps) {
-  const { group, view, version, name } = row;
+  const { group, view, title, version, name } = row;
   const { chosen } = group;
   const file = fourK.fileOf(chosen);
-  const making = fourK.making[chosen.relPath] === true;
+  const making = fourK.isMaking(chosen);
   const failure = fourK.failed[chosen.relPath];
   const size = chosen.meta.width && chosen.meta.height ? `${String(chosen.meta.width)} × ${String(chosen.meta.height)} px` : "";
   const link = "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg border bg-surface px-2.5 font-medium whitespace-nowrap";
@@ -133,20 +135,19 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK }: Row
                 href={hrefFor({ view: view.id })}
                 onClick={followInPlace}
                 aria-current={current ? "true" : undefined}
-                title={group.title}
+                title={view.filename}
                 className={cx("block max-w-full truncate font-medium hover:text-accent", current ? "text-accent" : "text-ink")}
               >
-                {group.title}
+                {title}
               </a>
             ) : (
-              <span className="block truncate font-medium text-ink" title={group.title}>{group.title}</span>
+              <span className="block truncate font-medium text-ink" title={title}>{title}</span>
             )}
-            {/* On a narrow canvas the version and the size go under the name instead of in their columns. */}
-            <span className="figures block text-xs text-ink-faint @3xl:hidden">
-              <span className="whitespace-nowrap">Version {version}</span>
-              {size && <> · <span className="whitespace-nowrap">{size}</span></>}
+            {/* On a narrow canvas the version and the size go under the name, one to a line, instead of in their columns. */}
+            <span className="block text-xs text-ink-faint @3xl:hidden">
+              <span className="block">Version <span className="figures">{version}</span></span>
+              {size && <span className="figures block whitespace-nowrap">{size}</span>}
             </span>
-            {failure && <span role="alert" className="mt-1 block text-xs text-bad">{failure}</span>}
           </span>
         </span>
       </th>
@@ -156,9 +157,15 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK }: Row
         {file ? (
           <Badge tone="good">4K ready</Badge>
         ) : making ? (
-          <span className="inline-flex items-center gap-1.5 text-ink-soft"><Spinner className="size-4" />{MAKING}</span>
+          <span className="flex items-start gap-1.5 text-ink-soft">
+            <Spinner className="mt-px size-4" />
+            <span>
+              <span className="block whitespace-nowrap">Making 4K</span>
+              <span className="block text-xs whitespace-nowrap text-ink-faint">about half a minute</span>
+            </span>
+          </span>
         ) : (
-          <span className="figures whitespace-nowrap text-ink-soft">Not made yet · about {PRICE_4K}</span>
+          <span className="whitespace-nowrap text-ink-soft">Not made yet · about <span className="figures">{PRICE_4K}</span></span>
         )}
       </td>
       <td className="py-2.5 pr-4 pl-3">
@@ -189,17 +196,18 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK }: Row
           ) : (
             <button
               type="button"
-              onClick={() => fourK.make(chosen, name)}
+              onClick={() => fourK.make(chosen, title, name)}
               disabled={making}
               aria-label={making ? "Making 4K" : `Download 4K, about ${PRICE_4K}`}
               title={`Makes the 4K version of this render (about half a minute, about ${PRICE_4K}, charged once) and downloads it`}
-              className={cx(link, "border-accent text-accent hover:bg-accent-soft disabled:opacity-60")}
+              className={cx(link, "border-accent text-accent hover:bg-accent-soft disabled:cursor-default disabled:border-line-strong disabled:bg-surface disabled:text-ink-soft")}
             >
               {making ? <Spinner className="size-4" /> : <Download className="size-4" aria-hidden />}
               {making ? "Making 4K" : <span><span className="hidden @md:inline">Download </span>4K · <span className="figures">{PRICE_4K}</span></span>}
             </button>
           )}
         </span>
+        {failure && <p role="alert" className="mt-1.5 text-xs text-bad">{failure}</p>}
       </td>
     </tr>
   );
@@ -207,21 +215,36 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK }: Row
 
 /**
  * Making 4K files, several at a time: each is made when the user asks for it and nowhere else, and
- * saved under its row's name. A file made here counts as made until the project's state says so.
+ * saved under its row's name while Deliver is open. Whether one is being made comes from the
+ * project's jobs too, so it survives leaving Deliver and a reload; a file that is finished after
+ * the user left is not saved, and its row shows it ready to download. A file made here counts as
+ * made until the project's state says so.
  */
-function useMake4k(projectId: string) {
-  const [making, setMaking] = useState<Partial<Record<string, true>>>({});
+function useMake4k(projectId: string, inProgress: ReadonlySet<string>) {
+  /** Renders asked for here whose reply has not come yet. */
+  const [requested, setRequested] = useState<Partial<Record<string, true>>>({});
   const [failed, setFailed] = useState<Partial<Record<string, string>>>({});
   const [made, setMade] = useState<Partial<Record<string, FourK>>>({});
+  const [announcement, setAnnouncement] = useState("");
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   const make = useCallback(
-    (render: Artifact, name: string) => {
+    (render: Artifact, title: string, name: string) => {
       const key = render.relPath;
       setFailed(({ [key]: _gone, ...rest }) => rest);
-      setMaking((now) => ({ ...now, [key]: true }));
+      setRequested((now) => ({ ...now, [key]: true }));
+      setAnnouncement(`Making the 4K file of ${title}, about half a minute.`);
       api<{ hires: FourK }>(`/api/projects/${projectId}/renders`, { method: "POST", json: { render: key } })
         .then(({ hires }) => {
+          if (!open.current) return;
           setMade((now) => ({ ...now, [key]: hires }));
+          setAnnouncement(`The 4K file of ${title} is ready and is being saved.`);
           saveFile(fileUrl(projectId, hires.relPath), fourKName(name, hires.relPath));
         })
         .catch((error: unknown) => {
@@ -229,10 +252,11 @@ function useMake4k(projectId: string) {
           const reason = said === UNREADABLE_IMAGE ? UNREADABLE_RENDER : said;
           setFailed((now) => ({ ...now, [key]: `The 4K file could not be made. ${reason}` }));
         })
-        .finally(() => setMaking(({ [key]: _done, ...rest }) => rest));
+        .finally(() => setRequested(({ [key]: _done, ...rest }) => rest));
     },
     [projectId],
   );
   const fileOf = useCallback((render: Artifact) => fourKOf(render) ?? made[render.relPath] ?? null, [made]);
-  return { making, failed, make, fileOf };
+  const isMaking = useCallback((render: Artifact) => requested[render.relPath] === true || inProgress.has(render.relPath), [requested, inProgress]);
+  return { failed, announcement, make, fileOf, isMaking };
 }
