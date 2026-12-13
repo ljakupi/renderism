@@ -1,5 +1,6 @@
 // The benchmark set: the views in evals/benchmark.json with their frozen briefs in evals/briefs/, and the
 // owner's views listed the same way in evals/local/benchmark.json and evals/local/briefs/ (never in git).
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -121,3 +122,18 @@ export function loadBenchmark(options: { committedDir?: string } = {}): Benchmar
 
 /** Absolute path of a file of a fixture. */
 export const fixtureFile = (view: Pick<BenchmarkView, "fixture">, relPath: string) => inside(fixtureDir(view.fixture), relPath);
+
+/**
+ * Refuses the owner's folder (evals/local, or RENDERISM_EVALS_LOCAL) when it sits in a git working tree that
+ * does not ignore it: its images are real designs and must never be committed. Outside any working tree, or
+ * without git, nothing can be committed from it.
+ */
+export function assertOwnerFolderIgnored(): void {
+  const dir = resolve(localDir());
+  if (!existsSync(dir)) return;
+  const git = (...args: string[]) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const inside = git("rev-parse", "--is-inside-work-tree");
+  if (inside.error || inside.status !== 0 || inside.stdout.trim() !== "true") return;
+  if (git("check-ignore", "-q", dir).status === 0) return;
+  throw new Error(`The owner's views folder ${dir} is inside a git working tree that does not ignore it, so its images could be committed. Add it to that repository's .gitignore (evals/local/ is ignored by default) and run again.`);
+}

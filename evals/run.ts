@@ -10,10 +10,10 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE, type GenerateImage } from "@renderism/render";
 import { agentMode, runAgentTurn, type RunAgent } from "./agent-mode.ts";
-import { evalsDir, fixtureFile, loadBenchmark, type BenchmarkView } from "./benchmark.ts";
+import { assertOwnerFolderIgnored, evalsDir, fixtureFile, loadBenchmark, type BenchmarkView } from "./benchmark.ts";
 import { frozenRequest, renderMode } from "./render-mode.ts";
 import { localDir } from "./seed.ts";
-import { AGENT_RUN_USD, estimateCost, parseRunArgs, plannedFixtures, plannedViews, usd, type RunOptions } from "./run-options.ts";
+import { AGENT_USD_PER_VIEW, agentViewCount, estimateCost, parseRunArgs, plannedFixtures, plannedViews, usd, type RunOptions } from "./run-options.ts";
 import { createRunFolder, gitCommit, writeBrowserCopy, writeRunFiles, type RunRecord, type ViewRecord } from "./run-output.ts";
 
 export { loadBenchmark } from "./benchmark.ts";
@@ -36,10 +36,14 @@ export type RunDeps = {
 };
 export type RunResult = { dir?: string; run?: RunRecord };
 
+/** Asks on the terminal. Input that ends without an answer (closed, or not a terminal with nothing to read) is a no. */
 async function askOnStdin(question: string): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const closed = new Promise<string>((resolve) => rl.once("close", () => resolve("")));
   try {
-    return /^y(es)?$/i.test((await rl.question(question)).trim());
+    return /^y(es)?$/i.test((await Promise.race([rl.question(question), closed])).trim());
+  } catch {
+    return false;
   } finally {
     rl.close();
   }
@@ -49,7 +53,7 @@ async function askOnStdin(question: string): Promise<boolean> {
 function costDetail(options: RunOptions, views: BenchmarkView[], estimate: number) {
   const times = options.repeat > 1 ? ` × ${options.repeat} repeats` : "";
   return options.agent
-    ? `${usd(estimate)} (${plannedFixtures(options).length} agent run${times} at about ${usd(AGENT_RUN_USD)})`
+    ? `${usd(estimate)} (${plannedFixtures(options).length} agent run${times} on ${agentViewCount(options)} views at about ${usd(2 * AGENT_USD_PER_VIEW)} per two views)`
     : `${usd(estimate)} (${views.length} render${views.length === 1 ? "" : "s"}${times} at ${usd(ESTIMATED_PRICE_USD[WORKING_SIZE])})`;
 }
 
@@ -67,6 +71,7 @@ export async function runBenchmark(options: RunOptions, deps: RunDeps = {}): Pro
   for (const view of views) {
     if (!options.views.includes(view.id)) log(`${view.id} is rendered as well: the other views of its group take their reference crops from it.`);
   }
+  if (views.some((v) => v.local)) assertOwnerFolderIgnored();
   const estimate = estimateCost(options, benchmark);
 
   if (options.dry) {

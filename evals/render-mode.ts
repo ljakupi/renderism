@@ -2,45 +2,24 @@
 import { basename } from "node:path";
 import { listInputs, resolveInProject, updateProject } from "@renderism/core";
 import {
-  ESTIMATED_PRICE_USD, WORKING_SIZE, buildRenderText, generateImage, registerRenderJobs, renderView, type GenerateImage,
+  ESTIMATED_PRICE_USD, WORKING_SIZE, buildRenderText, generateImage, recordRequest, registerRenderJobs, renderView, type GenerateImage,
 } from "@renderism/render";
 import { groupOf, type BenchmarkView } from "./benchmark.ts";
 import { usd } from "./run-options.ts";
 import { writeBrowserCopy, type ViewRecord } from "./run-output.ts";
 import { seedFixture } from "./seed.ts";
 
-export type RequestInput = {
-  scene: string; look: string; viewNotes: string;
-  /** The source view, the first image of every request. */
-  source: string;
-  styleReferences: string[];
-  crops: { from: string; box: readonly number[]; what: string }[];
-  fix?: string;
-};
-
-/**
- * The full request as the image model receives it: the text blocks of `buildRenderText`,
- * with a line in brackets where each image goes.
- */
-export function requestText(r: RequestInput): string {
-  const text = buildRenderText({
-    scene: r.scene, look: r.look, viewNotes: r.viewNotes, styleReferences: r.styleReferences.length, samples: r.crops.map((c) => c.what), fixProblems: r.fix,
-  });
-  return [
-    text.main, `[IMAGE 1: the source view ${r.source}]`,
-    text.style, ...r.styleReferences.map((ref) => `[style reference ${ref}]`),
-    text.samples, ...r.crops.map((c, i) => `[reference crop ${i + 1}: box ${c.box.join(", ")} of ${c.from}]`),
-    text.fix, text.fix && "[the previous attempt]",
-  ].filter(Boolean).join("\n\n");
-}
-
 const heroOf = (view: BenchmarkView, views: BenchmarkView[]) => views.find((v) => v.hero && groupOf(v) === groupOf(view));
 
 /** The request of a view of the frozen brief; its reference crops are named after the hero view they are cut from. */
 export function frozenRequest(view: BenchmarkView, views: BenchmarkView[]): string {
   const hero = heroOf(view, views)?.id ?? "the hero view";
-  return requestText({
-    ...view.brief, source: view.source, crops: view.brief.crops.map((c) => ({ ...c, from: `this run's render of ${hero}` })),
+  const { brief } = view;
+  const text = buildRenderText({
+    scene: brief.scene, look: brief.look, viewNotes: brief.viewNotes, styleReferences: brief.styleReferences.length, samples: brief.crops.map((c) => c.what),
+  });
+  return recordRequest(text, {
+    source: view.source, styleReferences: brief.styleReferences, crops: brief.crops.map((c) => ({ box: c.box, from: `this run's render of ${hero}` })),
   });
 }
 

@@ -1,12 +1,10 @@
 // Agent mode: the whole agent flow on a seeded fixture, and the renders the agent chose.
+import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import {
-  db, deleteInput, getJob, listArtifacts, listInputs, listMessages, requireProject, resolveInProject, schema, type Artifact,
-} from "@renderism/core";
-import { ESTIMATED_PRICE_USD, WORKING_SIZE, renderViewPayload } from "@renderism/render";
+import { db, listArtifacts, listInputs, listMessages, resolveApproval, resolveInProject, schema, subscribe } from "@renderism/core";
+import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/render";
 import { z } from "zod";
 import type { BenchmarkView } from "./benchmark.ts";
-import { requestText } from "./render-mode.ts";
 import { usd } from "./run-options.ts";
 import { writeBrowserCopy, type AgentRunRecord, type RenderRecord, type ViewRecord } from "./run-output.ts";
 import { seedFixture } from "./seed.ts";
@@ -26,6 +24,7 @@ const renderMeta = z.object({
   structure: z.number(),
   seconds: z.number().default(0),
   caveats: z.string().optional(),
+  requestFile: z.string().optional(),
 });
 
 /** What the project's ledger holds, split into the agent's own cost and the image model's. */
@@ -35,16 +34,33 @@ function ledgerCosts(projectId: string) {
   return { agentCostUsd: sum("anthropic"), imageCostUsd: sum("gemini") };
 }
 
-/** The request of a render the agent made, rebuilt from its job and the project's brief as it stood at the end of the run. */
-function agentRequest(projectId: string, artifact: Artifact): string | undefined {
-  const job = artifact.jobId ? getJob(artifact.jobId) : undefined;
-  const payload = renderViewPayload.safeParse(job?.payload);
-  if (!payload.success) return undefined;
-  const project = requireProject(projectId);
-  return requestText({
-    scene: project.briefScene, look: project.briefLook, viewNotes: payload.data.viewNotes, source: payload.data.source,
-    styleReferences: payload.data.styleReferences, crops: payload.data.samples, fix: payload.data.fix?.problems,
+/** The request a render was made from, as the render job stored it beside the render. */
+function storedRequest(projectId: string, requestFile: string | undefined): string | undefined {
+  if (!requestFile) return undefined;
+  const path = resolveInProject(projectId, requestFile);
+  return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+}
+
+/**
+ * Answers every approval the agent asks for during the run with a yes: the owner confirmed the run (and its
+ * cost) before it started, and nobody is watching to answer. Returns what was answered and a function to stop.
+ */
+function approveRequests(projectId: string) {
+  const answered: { title: string; detail: string }[] = [];
+  const stop = subscribe(projectId, (event) => {
+    if (event.type !== "approval.updated" || event.approval.status !== "pending") return;
+    const { id, title, detail } = event.approval;
+    // After the current call returns, so the request is fully made before it is answered.
+    queueMicrotask(() => {
+      try {
+        resolveApproval(id, "approved", "Approved by the benchmark runner: the run and its cost were confirmed before it started.");
+        answered.push({ title, detail });
+      } catch {
+        // Answered or closed in the meantime: nothing to do.
+      }
+    });
   });
+  return { answered, stop };
 }
 
 /** The render the agent chose for a source view, copied into the run folder; throws if it is not at working size. */
@@ -54,7 +70,7 @@ async function chosenRender(projectId: string, source: string, file: string, rep
   const meta = renderMeta.parse(artifact.meta);
   if (meta.size !== WORKING_SIZE) throw new Error(`the agent's render ${artifact.relPath} is ${meta.size}, not ${WORKING_SIZE}`);
   const copy = await writeBrowserCopy(resolveInProject(projectId, artifact.relPath), dir, file);
-  const request = agentRequest(projectId, artifact);
+  const request = storedRequest(projectId, meta.requestFile);
   return {
     ...copy, repeat, structure: meta.structure, seconds: meta.seconds, estimatedCostUsd: ESTIMATED_PRICE_USD[WORKING_SIZE],
     ...(request ? { request } : {}), ...(meta.caveats ? { notes: meta.caveats } : {}),
@@ -62,8 +78,8 @@ async function chosenRender(projectId: string, source: string, file: string, rep
 }
 
 /**
- * One agent run per fixture and repeat, each on a fresh project seeded from the fixture with
- * only the chosen views. Records the render the agent chose per view and the run's costs.
+ * One agent run per fixture and repeat, each on a fresh project seeded with the whole fixture, as a user's
+ * project would be. Records the render the agent chose for each chosen view, and the run's costs.
  */
 export async function agentMode(
   views: BenchmarkView[], records: Map<string, ViewRecord>,
@@ -79,17 +95,25 @@ export async function agentMode(
       for (const input of listInputs(projectId).filter((i) => i.kind === "snapshot")) {
         const view = chosen.find((v) => basename(v.source) === input.filename);
         if (view) sources.set(view.id, input.relPath);
-        else deleteInput(input.id);
       }
 
-      ctx.log(`agent run ${repeat} of ${ctx.repeat} on ${fixture} (${chosen.map((v) => v.id).join(", ")})`);
-      await ctx.runAgent(projectId, AGENT_MESSAGE);
+      ctx.log(`agent run ${repeat} of ${ctx.repeat} on ${fixture} (reporting ${chosen.map((v) => v.id).join(", ")})`);
+      const approvals = approveRequests(projectId);
+      try {
+        await ctx.runAgent(projectId, AGENT_MESSAGE);
+      } finally {
+        approvals.stop();
+      }
+      for (const { title } of approvals.answered) ctx.log(`  approved for the agent: ${title}`);
 
       const messages = listMessages(projectId);
       const texts = (role: string, kind: string) =>
         messages.filter((m) => m.role === role && m.kind === kind).map((m) => m.data.text).filter((t): t is string => typeof t === "string");
       const costs = ledgerCosts(projectId);
-      runs.push({ repeat, fixture, message: AGENT_MESSAGE, reply: texts("assistant", "text").at(-1) ?? "", errors: texts("system", "error"), ...costs });
+      runs.push({
+        repeat, fixture, message: AGENT_MESSAGE, reply: texts("assistant", "text").at(-1) ?? "", errors: texts("system", "error"),
+        approvals: approvals.answered, ...costs,
+      });
       ctx.log(`  agent ${usd(costs.agentCostUsd)}, images ${usd(costs.imageCostUsd)}`);
 
       for (const view of chosen) {

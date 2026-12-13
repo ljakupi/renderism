@@ -1,6 +1,7 @@
 // Command-line options of the benchmark runner, the views a run renders, and what it is estimated to cost.
 import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/render";
 import { groupOf, loadBenchmark, type BenchmarkView } from "./benchmark.ts";
+import { readFixture } from "./seed.ts";
 
 export type RunOptions = {
   /** Ids of the chosen benchmark views. */
@@ -16,8 +17,11 @@ export type RunOptions = {
   agent: boolean;
 };
 
-/** About what a full agent run on two views costs (brief, renders and checks, renders included); an estimate until #21 has measured it. */
-export const AGENT_RUN_USD = 1.2;
+/**
+ * About what a full agent run costs per view of the fixture (brief, renders and checks, renders included):
+ * $1.20 for two views. An estimate until #21 has measured it.
+ */
+export const AGENT_USD_PER_VIEW = 0.6;
 /** More repeats than this is a mistake on the command line, not a benchmark. */
 export const MAX_REPEAT = 20;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/;
@@ -26,7 +30,7 @@ export const USAGE = `usage: node evals/run.ts [--views a,b] [--label name] [--r
   --views   benchmark views to run, separated by commas (default: all)
   --label   name of the run, used in its folder name: letters, digits, . _ - (default: render or agent)
   --repeat  renders (or agent runs) per view, a whole number from 1 to ${MAX_REPEAT} (default: 1)
-  --agent   run the whole agent flow on the fixture instead of the frozen brief
+  --agent   run the whole agent flow on each chosen view's fixture (all its views) instead of the frozen brief
   --dry     write the requests and call nothing
   --yes     do not ask about the cost`;
 
@@ -94,9 +98,13 @@ export function plannedViews(options: Pick<RunOptions, "views">, benchmark: Benc
 export const plannedFixtures = (options: Pick<RunOptions, "views">, benchmark: BenchmarkView[] = loadBenchmark()) =>
   [...new Set(benchmark.filter((v) => options.views.includes(v.id)).map((v) => v.fixture))];
 
-/** Estimated cost in USD: renders at the working-size price, or about $1.20 per agent run. */
+/** Views the agent works on in one agent-mode run: every view of each fixture, chosen or not. */
+export const agentViewCount = (options: Pick<RunOptions, "views">, benchmark: BenchmarkView[] = loadBenchmark()) =>
+  plannedFixtures(options, benchmark).reduce((count, fixture) => count + readFixture(fixture).fixture.inputs.filter((i) => i.kind === "snapshot").length, 0);
+
+/** Estimated cost in USD: renders at the working-size price, or about $1.20 per two views the agent works on. */
 export function estimateCost(options: RunOptions, benchmark: BenchmarkView[] = loadBenchmark()): number {
-  if (options.agent) return plannedFixtures(options, benchmark).length * options.repeat * AGENT_RUN_USD;
+  if (options.agent) return agentViewCount(options, benchmark) * options.repeat * AGENT_USD_PER_VIEW;
   return plannedViews(options, benchmark).length * options.repeat * ESTIMATED_PRICE_USD[WORKING_SIZE];
 }
 

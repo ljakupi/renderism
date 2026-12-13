@@ -20,7 +20,7 @@ export type RenderRecord = {
   structure: number;
   seconds: number;
   estimatedCostUsd: number;
-  /** Agent mode: the request text of the chosen render, and what the agent wrote about it. */
+  /** Agent mode: the request the chosen render was made from (stored when it was made), and what the agent wrote about it. */
   request?: string;
   notes?: string;
 };
@@ -34,7 +34,12 @@ export type ViewRecord = {
   /** Why a view has fewer renders than expected. */
   missing?: string;
 };
-export type AgentRunRecord = { repeat: number; fixture: string; message: string; reply: string; errors: string[]; agentCostUsd: number; imageCostUsd: number };
+export type AgentRunRecord = {
+  repeat: number; fixture: string; message: string; reply: string; errors: string[];
+  /** What the agent asked to have approved; the runner said yes to each. */
+  approvals: { title: string; detail: string }[];
+  agentCostUsd: number; imageCostUsd: number;
+};
 export type RunRecord = {
   label: string;
   mode: "render" | "agent";
