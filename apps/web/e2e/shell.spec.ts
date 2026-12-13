@@ -15,10 +15,10 @@
 //   the panel collapses with a button named with "views" that carries aria-expanded;
 // - the assistant column holds the chat's "Message to the agent" box;
 // - thumbnails are served from /api/projects/<id>/thumbs/<size>/<path in the project>.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, utimesSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { expect, sampleViewPath, seedProject, test } from "./support/harness.ts";
+import { expect, sampleViewPath, seedProject, test, waitForRenders } from "./support/harness.ts";
 
 /** The shell's decisions, loaded in each test so that a missing module fails the tests, not the file. */
 const shell = () => import("../lib/phases.ts");
@@ -655,5 +655,47 @@ test("layout: at 1024 px nothing overlaps or is cut off, in any phase", async ({
         expect(overlap, `${phase.label}: ${nameA} and ${nameB} overlap`).toBe(false);
       }
     }
+  }
+});
+
+test("layout: at 1024 px, views with long unbroken file names push nothing out of the canvas or the views panel, in any phase", async ({ page, request }) => {
+  const { PHASES } = await shell();
+  const project = await seedProject(request, { title: "Long names" });
+  // Names as modelling programs export them: long, and without a space to break at.
+  const names = [
+    "Strassenansicht_Nordwest_Hauptfassade_mit_Vordach_und_Eingangsbereich_Variante_B_final_2026-12-13.jpg",
+    "Vogelperspektive_Gesamtanlage_mit_Gartenhof_Tiefgarageneinfahrt_und_Nachbarbebauung_Variante_B.jpg",
+    "Gartenansicht_Suedost_Terrassengeschoss_mit_Pergola_Wasserbecken_und_Baumbestand_Variante_B_v12.jpg",
+  ];
+  for (const [index, name] of names.entries()) {
+    const upload = await request.post(`/api/projects/${project.id}/inputs`, {
+      multipart: { file: { name, mimeType: "image/jpeg", buffer: readFileSync(sampleViewPath(index % 2 ? "from-above.jpg" : "street-side.jpg")) }, kind: "snapshot" },
+    });
+    expect(upload.status(), await upload.text()).toBe(201);
+  }
+  const chat = await request.post(`/api/projects/${project.id}/chat`, { data: { text: "Make photoreal renders of my uploaded views." } });
+  expect(chat.status(), await chat.text()).toBe(202);
+  await waitForRenders(request, project.id, names.length);
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto(project.url);
+  for (const phase of PHASES) {
+    await phaseLink(page, phase.label).click();
+    await expect(canvas(page).getByRole("heading", { name: phase.label, exact: true })).toBeVisible();
+    await imagesSettled(page);
+
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${phase.label}: the page scrolls sideways`).toBeLessThanOrEqual(1024);
+    const main = await canvas(page).evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
+    expect(main.scrollWidth, `${phase.label}: the canvas is wider than its column (${main.scrollWidth} against ${main.clientWidth})`).toBeLessThanOrEqual(main.clientWidth + 1);
+    const outside = await canvas(page).evaluate((element) => {
+      const column = element.getBoundingClientRect();
+      return [...element.querySelectorAll("img")]
+        .map((img) => ({ alt: img.alt, box: img.getBoundingClientRect() }))
+        .filter(({ box }) => box.width > 0 && (box.left < column.left - 0.5 || box.right > column.right + 0.5))
+        .map(({ alt, box }) => `${alt || "an image"}: ${Math.round(box.left)} to ${Math.round(box.right)}, canvas ${Math.round(column.left)} to ${Math.round(column.right)}`);
+    });
+    expect(outside, `${phase.label}: images reach outside the canvas, under the panels beside it`).toEqual([]);
+    const panel = await viewsPanel(page).evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
+    expect(panel.scrollWidth, `${phase.label}: the views panel is wider than its box (${panel.scrollWidth} against ${panel.clientWidth})`).toBeLessThanOrEqual(panel.clientWidth + 1);
   }
 });

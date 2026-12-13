@@ -216,3 +216,49 @@ test("running indicator: only failures since the screen was opened are listed", 
   const indicator = runningIndicator([since, before, job("running")], OPENED);
   assert.deepEqual(indicator.failed.map((f) => f.job.id), [since.id]);
 });
+
+// Criterion: "a failed render is listed in it with a sentence a person can act on" (scope: "each
+// failure with its reason in plain words"; CLAUDE.md rule 8). Jobs store the program's own error
+// text; these are ones the render and job code can store today.
+const TECHNICAL_ERRORS = [
+  "Input file contains unsupported image format",
+  "inputs/1a2b3c4d-street-side.jpg is not an image in inputs/, renders/, previews/ or panoramas/",
+  "inputs/1a2b3c4d-street-side.jpg does not exist in this project",
+  "renders/1a2b3c4d-street-side-1.png is not a render of this project",
+  'no handler registered for job type "render.view"',
+];
+/** Words and shapes that belong to the program, not to an architect. */
+const INTERNAL = /inputs\/|renders\/|previews\/|panoramas\/|\b[0-9a-f]{8}-|handler|job type|render\.view|input file|unsupported image format/i;
+const SENTENCE = /^[A-Z][\s\S]*[.!?]$/;
+
+test("running indicator: a failure's reason is a sentence in plain words, never the program's own message", async () => {
+  const { runningIndicator } = await phases;
+  for (const error of TECHNICAL_ERRORS) {
+    const [listed] = runningIndicator([job("failed", { error })], OPENED).failed;
+    assert.ok(listed, `the failure "${error}" is listed`);
+    assert.notEqual(listed.reason, error, `"${error}" is shown as the program wrote it`);
+    assert.doesNotMatch(listed.reason, INTERNAL, `the reason for "${error}" uses the program's words: "${listed.reason}"`);
+    assert.match(listed.reason, SENTENCE, `the reason for "${error}" is not a sentence: "${listed.reason}"`);
+  }
+});
+
+test("running indicator: a render stopped by a restart of the app says what to do, not only what happened", async () => {
+  const { runningIndicator } = await phases;
+  const error = "Interrupted: the app was restarted.";
+  const [listed] = runningIndicator([job("failed", { error })], OPENED).failed;
+  assert.ok(listed, "the failure is listed");
+  assert.notEqual(listed.reason, error, "the stored note is shown as it is, with nothing to act on");
+  assert.match(listed.reason, SENTENCE);
+});
+
+test("regression guard: running indicator: a reason already written for people is kept, not replaced by a general one", async () => {
+  const { runningIndicator } = await phases;
+  const written = [
+    "This step is estimated at $0.04 but only $0.01 of the $25.00 project budget is left.",
+    'The reference crop "brick of the garden wall" is only 60x40 px, too small to carry a material or an object. Choose a larger box (at least 100 px on each side; the render is 1426 px wide).',
+  ];
+  for (const error of written) {
+    const [listed] = runningIndicator([job("failed", { error })], OPENED).failed;
+    assert.ok(listed?.reason.includes(error), `the reason "${error}" became "${listed?.reason}"`);
+  }
+});
