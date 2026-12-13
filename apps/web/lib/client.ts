@@ -18,6 +18,16 @@ export const fileUrl = (projectId: string, relPath: string) => `/api/projects/${
 export type ThumbnailSize = "panel" | "tile" | "tile-large" | "reference" | "reference-large";
 export const thumbUrl = (projectId: string, size: ThumbnailSize, relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
 
+/** Have the browser save a file of the app, as a click on a download link would, under `name` when given. */
+export function saveFile(href: string, name = "") {
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 /** Full-size renders are large PNGs; each has a browser-sized JPEG next to it. */
 export const displayPath = (relPath: string) => (/^renders\/[\w.\-]+\.png$/.test(relPath) ? relPath.replace(/\.png$/, ".web.jpg") : relPath);
 export const isImageName = (name: string) => /\.(png|jpe?g|webp|avif|gif)$/i.test(name);
@@ -44,3 +54,9 @@ export function timeAgo(ms: number, nowMs = Date.now()) {
 export const STAGE_LABELS: Record<string, string> = {
   upload: "Upload", model: "Model", materials: "Materials", views: "Views", renders: "Renders", videos: "Videos", tour: "Tour",
 };
+
+/** Keys typed into a field, or pressed while a dialog is open, are not shortcuts. */
+export function isTypingOrInDialog(target: EventTarget | null) {
+  if (document.querySelector("dialog[open]")) return true;
+  return target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable]") !== null);
+}

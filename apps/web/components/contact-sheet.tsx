@@ -5,26 +5,13 @@ import { memo, useRef, useState } from "react";
 import type { InputFile } from "@renderism/core";
 import { thumbUrl } from "@/lib/client";
 import { placeOf } from "@/lib/focus";
-import { thumbnailSources, useItemImageWidth, type ThumbnailFile } from "@/lib/image-width";
 import type { Uploads } from "@/lib/uploads";
-import { PendingTiles, TILE, UNKNOWN_RATIO } from "./pending-tiles";
+import { PendingTiles, TILE } from "./pending-tiles";
+import { tileBox, tileSources, useTileImageWidth } from "./tile-images";
 import { IconButton } from "./ui";
 
 /** Tiles whose images load at once: the first row at the widest canvas; the rest wait until scrolled to. */
 const EAGER = 6;
-/** The proportions of a tile's image box: the view's own, kept between these so a strip or a tower stays a usable tile. */
-const NARROWEST = 1 / 2;
-const WIDEST = 4;
-/** The tile's border and padding on each side, around its image. */
-const TILE_INSET = 7;
-
-/** The image box of a view, from its stored size, and whether the image is shown whole inside a box of other proportions. */
-export function tileBox(view: Pick<InputFile, "width" | "height">): { ratio: number; contain: boolean } {
-  if (!view.width || !view.height) return { ratio: UNKNOWN_RATIO, contain: false };
-  const own = view.width / view.height;
-  const ratio = Math.min(WIDEST, Math.max(NARROWEST, own));
-  return { ratio, contain: ratio !== own };
-}
 
 export type SheetActions = {
   open: (relPath: string) => void;
@@ -39,7 +26,7 @@ type Props = { projectId: string; views: InputFile[]; uploads: Uploads; actions:
 /** The views as a contact sheet: one tile per view, a tile per file being added, and the drop tile last. */
 export const ContactSheet = memo(function ContactSheet({ projectId, views, uploads, actions }: Props) {
   const list = useRef<HTMLUListElement>(null);
-  const imageWidth = useItemImageWidth(list, TILE_INSET);
+  const imageWidth = useTileImageWidth(list);
   return (
     <div>
       <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -65,12 +52,6 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, uploa
     </div>
   );
 });
-
-/** The tile thumbnails, each at most twice the width of the narrowest tile image it may be used for (THUMBNAIL_SIZES). */
-const TILE_FILES: readonly ThumbnailFile[] = [
-  { size: "tile", width: 400 },
-  { size: "tile-large", width: 600 },
-];
 
 type TileProps = { projectId: string; view: InputFile; eager: boolean; imageWidth: number | null; actions: SheetActions };
 
@@ -100,7 +81,7 @@ const ViewTile = memo(function ViewTile({ projectId, view, eager, imageWidth, ac
             loading={eager ? "eager" : "lazy"}
             decoding="async"
             sizes={imageWidth === null ? undefined : `${imageWidth}px`}
-            srcSet={imageWidth === null ? undefined : thumbnailSources(projectId, view.relPath, TILE_FILES, imageWidth)}
+            srcSet={imageWidth === null ? undefined : tileSources(projectId, view.relPath, imageWidth)}
             src={imageWidth === null ? undefined : thumbUrl(projectId, "tile", view.relPath)}
             alt=""
             width={view.width ?? undefined}

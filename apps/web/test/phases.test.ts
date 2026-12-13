@@ -124,12 +124,12 @@ test("tools: no two tools of a phase share a key, the assistant's button (at the
   }
 });
 
-test("tools: no phase lists a tool that has no working action yet (marking a region, zooming, approving)", async () => {
+test("tools: no phase lists a tool that has no working action yet (marking a region, approving)", async () => {
   const { phaseTools } = await phases;
-  // Marking a region arrives with #42 and approving with #41; nothing in the app zooms today.
+  // Marking a region arrives with #42 and approving with #41. Zooming came with One view (#60).
   for (const phase of PHASE_KEYS) {
     const names = phaseTools(phase).map((tool) => tool.name);
-    assert.deepEqual(names.filter((name) => /\bmark\b|zoom|approv/i.test(name)), [], `${phase} lists tools that do nothing yet`);
+    assert.deepEqual(names.filter((name) => /\bmark\b|approv/i.test(name)), [], `${phase} lists tools that do nothing yet`);
   }
 });
 

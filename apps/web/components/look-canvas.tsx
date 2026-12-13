@@ -151,7 +151,7 @@ function RendersToJudge({ projectId, rendered, hrefFor }: JudgeProps) {
   return (
     <section>
       <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <h3 id="look-renders-heading" className="text-[15px] font-semibold">Renders</h3>
+        <h3 id="look-renders-heading" className="text-[15px] font-semibold">Sample renders</h3>
         <p className="text-[13px] text-ink-soft">Judge the look on these</p>
       </div>
       <ul ref={list} aria-labelledby="look-renders-heading" className="space-y-3">

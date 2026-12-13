@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "./db/client.ts";
 import { emitEvent } from "./events.ts";
 import { newId, now } from "./ids.ts";
@@ -38,6 +38,11 @@ export const getJob = (id: string): Job | undefined => {
 export const listJobs = (projectId: string, limit = 50): Job[] =>
   db().select().from(schema.jobs).where(eq(schema.jobs.projectId, projectId))
     .orderBy(desc(schema.jobs.createdAt)).limit(limit).all().map(fromRow);
+
+/** Every job of one type in a project, newest first (the page picks the latest render of each view from them). */
+export const listJobsOfType = (projectId: string, type: string): Job[] =>
+  db().select().from(schema.jobs).where(and(eq(schema.jobs.projectId, projectId), eq(schema.jobs.type, type)))
+    .orderBy(desc(schema.jobs.createdAt)).all().map(fromRow);
 
 function patch(id: string, values: Partial<typeof schema.jobs.$inferInsert>): Job {
   db().update(schema.jobs).set(values).where(eq(schema.jobs.id, id)).run();

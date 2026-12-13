@@ -76,5 +76,8 @@ Used where they carry information, not as decoration:
 - **Marked region** (dashed graphite outline, canary fill at about a third opacity, a canary-paper note): what the user or the assistant has pointed at on a render.
 - Illustrations (empty states, this brand page) are line drawings in the style of `app/brand/drawing.tsx`: graphite line, blueprint fills. No stock photographs, no generated decorative images, no 3D blobs. The renders are the only photographs in the app.
 
+## Keeping to it
+No test checks the look (`testing.md`: tests cover what the app does, not how it looks). The brand is kept by building to this file and by review: whoever changes the interface compares the result with `/brand` in the running app, and the interface reviewer treats a departure from this file as blocking.
+
 ## Changing the brand
 A new colour, typeface, icon set, corner size or shadow, or a change to the logo or the layout above, needs the owner's agreement. Propose it, and change `globals.css`, this file and `/brand` together. A design skill's advice to pick a fresh direction for a screen does not apply here: the direction is this file.

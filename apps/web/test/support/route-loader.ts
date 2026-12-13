@@ -1,0 +1,49 @@
+// Lets a unit test import the app's API routes under plain Node, with the agent replaced.
+//
+// Import this module before anything else in a test file that loads a route:
+//
+//   import "./support/route-loader.ts";
+//   const { POST } = await import("../app/api/projects/[id]/chat/route.ts");
+//
+// It teaches Node's module resolution, for this process only, two things the Next.js build
+// normally does: the "@/..." alias of apps/web/tsconfig.json, and imports of the app's own files
+// written without their ".ts" extension. And it replaces the Claude Agent SDK with the stand-in in
+// ./agent-sdk-stub.ts, so no test can reach the real agent: a turn started by a route records what
+// it would have sent to the model (agentCalls()) and ends at once, at no cost.
+import { existsSync, statSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const webDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const stubUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "agent-sdk-stub.ts")).href;
+
+const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
+/** The file a path without an extension stands for, as the bundler would find it. */
+function withExtension(path: string): string | null {
+  for (const candidate of [path, `${path}.ts`, `${path}.tsx`, join(path, "index.ts")]) {
+    if (isFile(candidate)) return candidate;
+  }
+  return null;
+}
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "@anthropic-ai/claude-agent-sdk") return { url: stubUrl, shortCircuit: true };
+    if (specifier.startsWith("@/")) {
+      const file = withExtension(join(webDir, specifier.slice(2)));
+      if (file) return { url: pathToFileURL(file).href, shortCircuit: true };
+    }
+    const parent = context.parentURL?.startsWith("file:") ? fileURLToPath(context.parentURL) : null;
+    if (parent && (specifier.startsWith("./") || specifier.startsWith("../")) && parent.startsWith(webDir) && !parent.includes("node_modules")) {
+      const file = withExtension(resolve(dirname(parent), specifier));
+      if (file) return { url: pathToFileURL(file).href, shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+export type AgentCall = { prompt: string; options: Record<string, unknown> };
+
+/** What the stand-in of the agent was asked, oldest first, since the process started. */
+export const agentCalls = (): AgentCall[] => ((globalThis as { __agentSdkStub?: { calls: AgentCall[] } }).__agentSdkStub ??= { calls: [] }).calls;

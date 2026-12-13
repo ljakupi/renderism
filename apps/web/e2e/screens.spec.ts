@@ -60,15 +60,16 @@ test("deliver: one row per view with its chosen render", async ({ page, request 
   await expect(main.getByText(/from.above/i).first()).toBeVisible();
 });
 
-test("viewer: a render opens with the original to compare and the 4K download", async ({ page, request }) => {
+// Issue #60: a render is looked at on the canvas (Render, One view), not in a dialog.
+test("one view (Render): a render opens on the canvas, with the original to compare and the 4K download", async ({ page, request }) => {
   const project = await seedProject(request, { views: ["from-above.jpg"], renders: true });
   await page.goto(`${project.url}?phase=render`);
   await page.getByRole("main").getByRole("img", { name: /^Render: / }).first().click();
-  const viewer = page.getByRole("dialog");
-  await expect(viewer.getByRole("img", { name: "Photoreal render" })).toBeVisible();
-  await viewer.getByRole("button", { name: "Original" }).click();
-  await expect(viewer.getByRole("img", { name: "Your original view" })).toBeVisible();
-  await expect(viewer.getByRole("button", { name: /Download 4K/ })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(viewer).toHaveCount(0);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: /from.above/i })).toBeVisible();
+  await expect(main.getByRole("img", { name: /^Render\b/ }).first()).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("toolbar").getByRole("button", { name: /^Compare\b/ }).click();
+  await expect(main.getByRole("img", { name: /^Original\b/ }).first()).toBeVisible();
+  await expect(main.getByRole("button", { name: /Download 4K/ })).toBeVisible();
 });

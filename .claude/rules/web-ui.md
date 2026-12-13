@@ -47,6 +47,11 @@ Motion
 - Every state is designed: loading, empty, error, partial, too much. Worst-case content is tried before a pull request (`break-ui`): very long file names, 20 views, 12 versions, a failed image, a panorama, a portrait image.
 - No dead ends: a control that cannot work yet is absent or says why.
 
+## Tests
+- Logic that decides something (state, grouping, sorting, formatting, validation) lives in plain modules under `lib/` and is tested there, without a browser.
+- A flow a user goes through gets one browser test that asserts on what happened. Nothing tests how a screen looks or how its HTML and CSS are built: no assertions on styles, sizes, positions, classes, attributes or the wording of labels (`testing.md`, "Tests cover what the app does, not how it looks").
+- That makes the look a matter of building it right and reviewing it: follow `brand.md` exactly, look at the result in the running app, and expect the interface reviewer to block a departure from it.
+
 ## Wording
 - For architects, in plain sentence-case English: "view", "render", "version", "look", "original". No internal names (job, artifact, structure score, token), no model or vendor names except where the user must act on them.
 - A button says what happens ("Download 4K · about $0.11"). Anything that costs money says so before the click. Errors say what happened and what to do next.

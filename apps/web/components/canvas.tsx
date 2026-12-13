@@ -1,20 +1,20 @@
 "use client";
 
 import { ArrowRight } from "lucide-react";
-import { memo, type ReactNode } from "react";
-import { followInPlace, type Destination } from "@/lib/address";
-import { count } from "@/lib/client";
-import { Renders, type RenderGroup } from "./renders";
+import type { ReactNode } from "react";
+import { followInPlace } from "@/lib/address";
 
-/** The page title of a phase, with one line on what the phase is for. */
-export function PhaseHeader({ title, lead, aside }: { title: string; lead: string; aside?: ReactNode }) {
+/** The page title of a phase, with one line on what the phase is for; `aside` is a figure beside it, `actions` its controls. */
+export function PhaseHeader({ title, lead, aside, actions }: { title: string; lead: ReactNode; aside?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex items-end justify-between gap-4">
+    // Wraps on a narrow canvas: the controls go under the title rather than squeezing its line.
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div className="min-w-0">
         <h2 className="display text-[30px]">{title}</h2>
         <p className="mt-2 text-[13px] text-ink-soft">{lead}</p>
       </div>
       {aside && <div className="figures shrink-0 text-[13px] text-ink-soft">{aside}</div>}
+      {actions && <div className="shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -41,23 +41,3 @@ export function EmptyPhase({ holds, next, action }: { holds: string; next: strin
     </p>
   );
 }
-
-type RenderProps = { projectId: string; groups: RenderGroup[]; onOpen: (relPath: string) => void; hrefFor: (to: Destination) => string };
-
-/** Render: every view's chosen render. */
-export const RenderCanvas = memo(function RenderCanvas({ projectId, groups, onOpen, hrefFor }: RenderProps) {
-  return (
-    <>
-      <PhaseHeader title="Render" lead="Every view's render, with its earlier attempts kept as versions." aside={groups.length > 0 ? count(groups.length, "view", "views") : undefined} />
-      {groups.length === 0 ? (
-        <EmptyPhase
-          holds="No renders yet. Each view gets one render here, with its earlier attempts kept as versions."
-          next="Start the first renders in Look."
-          action={<PhaseLink href={hrefFor({ phase: "look" })}>Go to Look</PhaseLink>}
-        />
-      ) : (
-        <Renders projectId={projectId} groups={groups} onOpen={onOpen} />
-      )}
-    </>
-  );
-});

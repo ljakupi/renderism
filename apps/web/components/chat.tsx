@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowUp, Check, ChevronRight, Square, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ArrowUp, Check, ChevronRight, Images, Square, X } from "lucide-react";
+import { createContext, memo, use, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import type { Approval, ChatMessage } from "@renderism/core";
 import { api, displayPath, fileUrl, money } from "@/lib/client";
@@ -32,9 +32,26 @@ const INTROS: Record<string, Intro> = {
   },
 };
 
-export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (relPath: string) => void }) {
+/** What the assistant's column shows. Jobs are not part of it: a render's progress must not re-render the chat. */
+export type ChatState = Pick<ViewState, "project" | "messages" | "approvals" | "streaming" | "agent" | "cost">;
+
+/**
+ * What the running job says, while the agent works ("" otherwise). Given through context, so a new
+ * status line re-renders the one line that shows it, not the transcript.
+ */
+export const RunningJobMessage = createContext("");
+
+/** The view and version on screen in One view, which a message is about unless the chip is removed. */
+export type ChatAbout = { view: string; version: number; render: string };
+
+type ChatProps = { state: ChatState; about: ChatAbout | null; onOpenImage: (relPath: string) => void };
+
+export const Chat = memo(function Chat({ state, about, onOpenImage }: ChatProps) {
   const projectId = state.project.id;
   const [draft, setDraft] = useState("");
+  /** The render whose chip was removed for the next message; another version brings the chip back. */
+  const [removedFor, setRemovedFor] = useState<string | null>(null);
+  const chip = about && removedFor !== about.render ? about : null;
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -46,8 +63,6 @@ export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (r
   // While a tool runs, its own row shows the spinner; the line below it then says what the
   // running job is doing (or nothing), not the tool's name a second time.
   const toolRunning = state.messages.some((m) => m.kind === "tool" && m.data.status === "running");
-  const activeJob = state.jobs.find((j) => j.status === "running");
-  const status = toolRunning ? activeJob?.message || "" : state.agent.activity ?? "Working";
 
   // Follow new content unless the user has scrolled up to read. Watching the content's
   // size also covers images that finish loading after their row was added.
@@ -70,8 +85,9 @@ export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (r
     setError("");
     setSending(true);
     try {
-      await api(`/api/projects/${projectId}/chat`, { method: "POST", json: { text: value } });
+      await api(`/api/projects/${projectId}/chat`, { method: "POST", json: { text: value, ...(chip ? { about: { render: chip.render } } : {}) } });
       setDraft("");
+      setRemovedFor(null);
       pinned.current = true;
     } catch (e) {
       setError((e as Error).message);
@@ -134,18 +150,14 @@ export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (r
           <div key={id} className="prose-chat text-sm"><Markdown>{text}</Markdown></div>
         ))}
 
-        {running && status && (
-          <div className="flex items-center gap-2 text-[13px] text-ink-soft">
-            <Spinner className="size-3.5" />
-            <span className="truncate">{status}</span>
-          </div>
-        )}
+        {running && <AgentStatus fromJob={toolRunning} activity={state.agent.activity} />}
        </div>
       </div>
 
       <form onSubmit={onSubmit} className="shrink-0 border-t border-line p-3">
         <ErrorNote>{error}</ErrorNote>
         {outOfBudget && !error && <ErrorNote>The project budget is used up. Raise it in the project settings to continue.</ErrorNote>}
+        {chip && <AboutChip about={chip} onRemove={() => setRemovedFor(chip.render)} />}
         <div className="mt-2 flex items-end gap-2">
           <Textarea
             value={draft}
@@ -168,6 +180,42 @@ export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (r
         </div>
       </form>
     </>
+  );
+});
+
+/** What the next message is about: the view and version on screen. */
+function AboutChip({ about, onRemove }: { about: ChatAbout; onRemove: () => void }) {
+  const name = `${about.view} · version ${about.version}`;
+  return (
+    <div className="mt-2 flex">
+      <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-trace-line bg-trace-soft py-0.5 pl-2 pr-0.5 text-xs text-ink">
+        <Images className="size-4 shrink-0" aria-hidden />
+        <span className="truncate" title={name}>{about.view}</span>
+        <span className="figures shrink-0">· version {about.version}</span>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Remove ${name} from the next message`}
+          title="Send the next message without it"
+          className="flex size-6 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-surface hover:text-ink"
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** The line under the transcript while the agent works: what its running job says, or what it is doing. */
+function AgentStatus({ fromJob, activity }: { fromJob: boolean; activity: string | undefined }) {
+  const jobMessage = use(RunningJobMessage);
+  const status = fromJob ? jobMessage : activity ?? "Working";
+  if (!status) return null;
+  return (
+    <div className="flex items-center gap-2 text-[13px] text-ink-soft">
+      <Spinner className="size-3.5" />
+      <span className="truncate">{status}</span>
+    </div>
   );
 }
 
@@ -221,11 +269,11 @@ function ToolRow({ data, projectId, onOpenImage }: { data: Record<string, any>; 
           {data.output && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-line p-2.5 font-mono text-[11.5px] leading-relaxed text-ink-soft">{data.output}</pre>}
         </div>
       )}
+      {/* The button gets its width up front: sized by its content, it would be 0 px wide until the image arrived and then jump. */}
       {images.map((relPath) => (
-        // The button is given its width, so the image's box stands before the image has loaded.
-        <button key={relPath} onClick={() => onOpenImage(relPath)} className="ml-8 mt-1.5 block w-[calc(100%-2rem)] max-w-[360px] overflow-hidden rounded-xl border border-line">
+        <button key={relPath} onClick={() => onOpenImage(relPath)} className="ml-8 mt-1.5 block w-[min(360px,calc(100%-2rem))] overflow-hidden rounded-xl border border-line">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={fileUrl(projectId, displayPath(relPath))} alt={data.summary} className="block aspect-[16/9] w-full max-w-[360px] bg-sunken object-cover" />
+          <img src={fileUrl(projectId, displayPath(relPath))} alt={data.summary} className="block aspect-[16/9] w-full bg-sunken object-cover" />
         </button>
       ))}
     </div>
