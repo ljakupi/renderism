@@ -193,3 +193,38 @@ test("references: adding a reference photo to a project with views leaves Model'
   await expect(canvas(page).getByText("board-cool.jpg"), "the reference photo is not shown in Model").toHaveCount(0);
   expect((await inputsOf(request, project.id)).filter((input) => input.kind === "snapshot").map((input) => input.filename)).toEqual(["street-side.jpg"]);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Renders whose view is gone: the right column never shows an empty list of renders
+// ---------------------------------------------------------------------------------------------
+
+/** The lists on the canvas, other than the reference photos (which may wait empty beside "Add a photo"), that hold no item, by their names. */
+const emptyLists = (page: Page) =>
+  canvas(page).evaluate((root) =>
+    [...root.querySelectorAll("ul, ol, [role=list]")]
+      .map((list) => ({ list, name: list.getAttribute("aria-label") ?? document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent ?? "" }))
+      .filter(({ list, name }) => !/^references?\b/i.test(name.trim()) && list.checkVisibility() && list.querySelectorAll("li, [role=listitem]").length === 0)
+      .map(({ list, name }) => name || list.outerHTML.slice(0, 80)),
+  );
+
+for (const how of ["removed", "turned into a reference photo"] as const) {
+  test(`renders: when the only rendered view was ${how} and another view was added, Look shows no empty list of renders, but the start action or a way on`, async ({ page, request }) => {
+    const project = await seedProject(request, { title: `Rendered view ${how}`, views: ["street-side.jpg"], renders: true });
+    const street = (await inputsOf(request, project.id)).find((input) => input.filename === "street-side.jpg")!;
+    const changed = how === "removed"
+      ? await request.delete(`/api/inputs/${street.id}`)
+      : await request.patch(`/api/inputs/${street.id}`, { data: { kind: "reference" } });
+    expect(changed.ok(), await changed.text()).toBe(true);
+    const added = await request.post(`/api/projects/${project.id}/inputs`, {
+      multipart: { file: { name: "from-above.jpg", mimeType: "image/jpeg", buffer: readFileSync(join(repoRoot, "evals", "fixtures", "sample-building", "views", "from-above.jpg")) }, kind: "snapshot" },
+    });
+    expect(added.status(), await added.text()).toBe(201);
+
+    await openPhase(page, project.url, "look", "Look");
+    await expect(canvas(page).getByRole("link", { name: /street.side/i }).or(canvas(page).getByRole("button", { name: /street.side/i })).filter({ has: page.locator("img[src*='renders'], img[srcset*='renders']") }), "the render of a view that is gone is not shown").toHaveCount(0);
+    expect(await emptyLists(page), "an empty list on the Look canvas").toEqual([]);
+    await expect(canvas(page).getByRole("heading", { name: /^renders?\b/i }), "no heading over renders that are not there").toHaveCount(0);
+    const wayOn = startAction(page).or(canvas(page).getByRole("link", { name: /render|model/i }));
+    await expect(wayOn.first(), "the start action, or a link that leads on").toBeVisible();
+  });
+}
