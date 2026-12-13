@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { SAMPLE_VIEWS, sampleViewPath, expect, pngSize, test } from "./support/harness.ts";
 
-test("whole flow: create a project, add the sample views in Model, start the renders in Look, see them in Render, compare, download 4K", async ({ page }) => {
+test("whole flow: create a project, add the sample views in Model, start the renders in Look, see them in Render, open one view, compare, download 4K", async ({ page }) => {
   // Create a project.
   await page.goto("/");
   const form = page.getByRole("dialog");
@@ -47,24 +47,26 @@ test("whole flow: create a project, add the sample views in Model, start the ren
 
   await expect(page.getByRole("heading", { name: /render brief/i })).toHaveCount(0);
 
-  // Open the viewer.
+  // Open the view on its own: One view, on the canvas, not in a dialog (issue #60).
   await renders.first().click();
-  const viewer = page.getByRole("dialog");
-  await expect(viewer.getByRole("img", { name: "Photoreal render" })).toBeVisible();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("img", { name: /^Render\b/ }).first()).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(main.getByRole("list", { name: /\bviews\b/i }), "the grid of all views gives way to the one view").toHaveCount(0);
 
-  // Use the compare slider.
-  await viewer.getByRole("button", { name: "Compare" }).click();
-  await expect(viewer.getByRole("img", { name: "Your original view" })).toBeVisible();
-  const slider = viewer.getByRole("slider", { name: /original/i });
+  // Compare with the original, from the rail, and move the divider with the keyboard.
+  await page.getByRole("toolbar").getByRole("button", { name: /^Compare\b/ }).click();
+  await expect(main.getByRole("img", { name: /^Original\b/ }).first()).toBeVisible();
+  const slider = main.getByRole("slider", { name: /original/i });
   await slider.focus();
-  await page.keyboard.press("Home");
-  await expect(slider).toHaveValue("0");
-  await page.keyboard.press("End");
-  await expect(slider).toHaveValue("100");
+  const value = () => slider.evaluate((element) => Number(element.getAttribute("aria-valuenow") ?? (element as HTMLInputElement).value));
+  const before = await value();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(value, { message: "the divider moves with the arrow keys" }).toBeLessThan(before);
 
   // Press "Download 4K" and receive a file.
   const download = page.waitForEvent("download", { timeout: 60_000 });
-  await viewer.getByRole("button", { name: /Download 4K/ }).click();
+  await main.getByRole("button", { name: /Download 4K/ }).click();
   const file = await (await download).path();
   const size = pngSize(readFileSync(file));
   expect(Math.max(size.width, size.height), `the 4K file is ${size.width} x ${size.height}`).toBeGreaterThanOrEqual(5000);

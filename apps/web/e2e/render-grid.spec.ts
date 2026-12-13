@@ -14,8 +14,8 @@
 //   <progress>) carrying the progress; a failed tile shows "Failed" and the reason in plain words;
 //   a tile without a render shows "Not rendered";
 // - each tile has a link or a button whose accessible name holds the view's name; choosing it opens
-//   the view (until #60, in the existing viewer, a dialog) and selects it (?view=<id>), and the
-//   views panel marks it;
+//   the view (since #60 on the canvas, in One view, never in a dialog) and selects it (?view=<id>),
+//   and the views panel marks it;
 // - the filters are buttons or links in the canvas named "<state> <count>" ("All 4", "Rendered 2",
 //   "Not rendered 1"); the chosen one is marked with aria-pressed, aria-current or aria-selected,
 //   and the choice is kept in the address;
@@ -74,6 +74,16 @@ async function isMarked(item: Locator): Promise<boolean> {
     const current = element.getAttribute("aria-current");
     return (current !== null && current !== "false") || element.getAttribute("aria-selected") === "true" || element.getAttribute("aria-pressed") === "true";
   });
+}
+
+/**
+ * The view named `name` is open on its own (issue #60, One view): on the canvas, with the view's
+ * name as a heading and no grid of tiles, and not in a dialog.
+ */
+async function openedOnItsOwn(page: Page, name: RegExp) {
+  await expect(canvas(page).getByRole("heading", { name }).first(), "the opened view's name is the canvas's heading").toBeVisible();
+  await expect(grid(page), "the grid gives way to the one view").toHaveCount(0);
+  await expect(page.getByRole("dialog"), "no dialog opens").toHaveCount(0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -597,11 +607,9 @@ test("open: choosing a tile opens that view, and the views panel marks the same 
   await openRender(page, project.url);
 
   await openControl(tile(page, ABOVE), ABOVE).click();
-  // Until #60 the view opens in the existing viewer.
-  const viewer = page.getByRole("dialog");
-  await expect(viewer).toBeVisible();
-  await expect(viewer).toContainText(ABOVE);
-  await expect(viewer).not.toContainText(STREET);
+  // Since #60 the view opens on the canvas, in One view.
+  await openedOnItsOwn(page, ABOVE);
+  await expect(canvas(page).getByRole("heading", { name: STREET })).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`[?&]view=${above.id}(&|$)`));
   await expect.poll(() => isMarked(viewItem(page, ABOVE)), { message: "the views panel marks the view that was opened" }).toBe(true);
   expect(await isMarked(viewItem(page, STREET)), "the other view is not marked").toBe(false);
@@ -611,9 +619,7 @@ test("open: in Render, choosing a view in the views panel opens that view", asyn
   const project = await seedProject(request, { title: "Open from the panel", views: ["street-side.jpg", "from-above.jpg"], renders: true });
   await openRender(page, project.url);
   await viewItem(page, ABOVE).click();
-  const viewer = page.getByRole("dialog");
-  await expect(viewer).toBeVisible();
-  await expect(viewer).toContainText(ABOVE);
+  await openedOnItsOwn(page, ABOVE);
   await expect.poll(() => isMarked(viewItem(page, ABOVE))).toBe(true);
 });
 
@@ -832,7 +838,7 @@ for (const width of [1280, 1024]) {
   });
 }
 
-test("keyboard: the filters and the tiles are reached with Tab, show a focus ring, and work with Enter; the opened view closes with Escape and gives the focus back", async ({ page, request }) => {
+test("keyboard: the filters and the tiles are reached with Tab, show a focus ring, and work with Enter", async ({ page, request }) => {
   const project = await seedProject(request, { title: "Keyboard", views: ["street-side.jpg", "from-above.jpg"], renders: true });
   await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
   await openRender(page, project.url);
@@ -865,12 +871,8 @@ test("keyboard: the filters and the tiles are reached with Tab, show a focus rin
   const open = openControl(tile(page, ABOVE), ABOVE);
   await tabTo(open, "the tile of the view from above");
   await page.keyboard.press("Enter");
-  const viewer = page.getByRole("dialog");
-  await expect(viewer).toBeVisible();
-  await expect(viewer).toContainText(ABOVE);
-  await page.keyboard.press("Escape");
-  await expect(viewer).toHaveCount(0);
-  await expect.poll(() => tile(page, ABOVE).evaluate((item) => item.contains(document.activeElement)), { message: "the focus is back on the tile" }).toBe(true);
+  // Since #60 the view opens on the canvas, in One view; there is no dialog to close with Escape.
+  await openedOnItsOwn(page, ABOVE);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -924,21 +926,17 @@ test('switch: Render has "All views" and "One view" in its heading, All views ch
   expect(option.y, "the switch is in the heading's row, above the tiles").toBeLessThan((await tiles(page).first().boundingBox())!.y);
   expect(option.y + option.height, "the switch is level with the page title").toBeGreaterThan(heading.y);
 
-  // Until #60, One view opens the view in the existing viewer.
+  // Since #60, One view opens the view on the canvas, and the switch then shows One view as chosen.
   await switchOption(page, "One view").click();
-  const viewer = page.getByRole("dialog");
-  await expect(viewer).toBeVisible();
-  await expect(viewer).toContainText(ABOVE);
-  await expect(viewer).not.toContainText(STREET);
+  await openedOnItsOwn(page, ABOVE);
+  await expect.poll(() => isChosen(switchOption(page, "One view"))).toBe(true);
 });
 
 test('switch: with no view selected, "One view" still opens a view', async ({ page, request }) => {
   const project = await seedProject(request, { title: "Switch, nothing selected", views: ["street-side.jpg", "from-above.jpg"], renders: true });
   await openRender(page, project.url);
   await switchOption(page, "One view").click();
-  const viewer = page.getByRole("dialog");
-  await expect(viewer).toBeVisible();
-  await expect(viewer).toContainText(/street.side|from.above/i);
+  await openedOnItsOwn(page, /street.side|from.above/i);
 });
 
 // Scope: "Choosing a tile ... opens that view", also for a view that has no render yet.
@@ -948,8 +946,9 @@ test("open: choosing the tile of a view with no render opens it with its origina
   await openRender(page, project.url);
 
   await openControl(tile(page, ABOVE), ABOVE).click();
-  const viewer = page.getByRole("dialog");
-  await expect(viewer).toBeVisible();
+  // Since #60 the view opens on the canvas, in One view.
+  await openedOnItsOwn(page, ABOVE);
+  const viewer = canvas(page);
   const original = viewer.locator("img").filter({ visible: true });
   await expect.poll(() => original.evaluateAll((images) => images.map((img) => decodeURIComponent((img as HTMLImageElement).currentSrc || (img as HTMLImageElement).src))), { message: "the view's original is shown" })
     .toEqual(expect.arrayContaining([expect.stringContaining(`${stem(above.relPath)}.`)]));
@@ -1116,30 +1115,31 @@ test.describe("a project with a view that cannot be read", () => {
     await openRender(page, project.url);
     await openControl(tile(page, BROKEN), BROKEN).click();
     await page.waitForTimeout(1_000);
-    const viewer = page.getByRole("dialog");
-    if ((await viewer.count()) === 0) return;
-    await expect.poll(() => viewer.evaluate((dialog) => [...dialog.querySelectorAll("img")].every((img) => img.complete)), { message: "the viewer's images have settled" }).toBe(true);
-    const broken = await viewer.evaluate((dialog) => [...dialog.querySelectorAll("img")].filter((img) => img.getBoundingClientRect().width > 0 && img.naturalWidth === 0).map((img) => img.currentSrc || img.src));
-    expect(broken, "broken images in the viewer").toEqual([]);
-    await expect(viewer, "the viewer says the view cannot be shown").toContainText(/can.?t be shown|cannot be shown|could not be (read|shown)|can.?t be read|cannot be read/i);
+    // Since #60 a view opens on the canvas (One view), never in a dialog.
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    if ((await grid(page).count()) > 0) return; // nothing opened
+    const viewer = canvas(page);
+    await expect.poll(() => viewer.evaluate((main) => [...main.querySelectorAll("img")].every((img) => img.complete)), { message: "the canvas's images have settled" }).toBe(true);
+    const broken = await viewer.evaluate((main) => [...main.querySelectorAll("img")].filter((img) => img.getBoundingClientRect().width > 0 && img.naturalWidth === 0).map((img) => img.currentSrc || img.src));
+    expect(broken, "broken images on the canvas").toEqual([]);
+    await expect(viewer, "the canvas says the view cannot be shown").toContainText(/can.?t be shown|cannot be shown|could not be (read|shown)|can.?t be read|cannot be read/i);
   });
 });
 
 // Scope (with #56): the address keeps the selected view; choosing one adds one step to the history.
 for (const where of ["the views panel", "a tile"] as const) {
-  test(`history: after choosing a view in ${where} and closing the viewer, one Back returns to the previous address`, async ({ page, request }) => {
+  test(`history: after choosing a view in ${where}, one Back returns to the previous address and to all views`, async ({ page, request }) => {
     const project = await seedProject(request, { title: `Back after ${where}`, views: ["street-side.jpg", "from-above.jpg"], renders: true });
     await openRender(page, project.url);
     const previous = page.url();
     if (where === "the views panel") await viewItem(page, ABOVE).click();
     else await openControl(tile(page, ABOVE), ABOVE).click();
-    const viewer = page.getByRole("dialog");
-    await expect(viewer).toBeVisible();
+    // Since #60 the view opens on the canvas, in One view; Back leaves it.
+    await openedOnItsOwn(page, ABOVE);
     await expect(page).toHaveURL(/[?&]view=/);
-    await page.keyboard.press("Escape");
-    await expect(viewer).toHaveCount(0);
     await page.goBack();
     await expect(page).toHaveURL(previous);
+    await expect(grid(page), "back on all views").toBeVisible();
   });
 }
 
