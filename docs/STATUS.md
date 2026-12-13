@@ -140,5 +140,21 @@ Known limits:
 - It cannot run while another `next dev` runs in the same folder (Next.js allows one dev server per folder).
 - The guard sees the app's Node-level connections only. Next's dev server also tries registry.npmjs.org once per run (refused, harmless); native code is not covered, which is why the fonts are now local and a unit test (`apps/web/test/no-google-fonts.test.ts`) keeps them so.
 
+## Reader for SketchUp files (S1, #29) — decided (2026-12-12)
+
+Decision and evidence: `docs/skp-reader.md`. Chosen: OpenSKP 1.8.0, its TypeScript package, run in a separate Node process. Fallback: skppy 0.10.0 in its own Python environment. Trimble's SDK not needed.
+
+Measured on the Modern House fixture (free, `spikes/skp/run.sh`):
+- OpenSKP (TypeScript and Python packages) and skppy agree on 365 definitions, 630 instance records (1439 placements, nesting depth 8), 32,683 faces, 27 materials (16 textured), 4 tags, and one scene, "Scene 1", with the same camera.
+- The `.glb` opens in Blender 5.3.1 with its textures (20 textured materials, 15 images) at true size (13.4 x 20.4 x 7.0 m). Rendered from Scene 1's camera it lines up with the thumbnail stored in the file; the best match is exactly the file's 35° angle with no shift.
+- OpenSKP also keeps back-side paint, SketchUp's own "hide", and instancing (8.4 MB instanced `.glb`, 1440 nodes). Parse and export take a few seconds; peak memory 620 to 720 MB.
+
+Known limits:
+- OpenSKP does not read the sun and shadow settings (date, time) or whether the angle is vertical; the light stays a decision of the brief, the angle is taken as vertical. skppy reads both, if ever needed.
+- Its `.glb` carries no tags; the tags come from its scene tree and have to be applied by the import (#32). Faces with their own tag inside a shared mesh (3 definitions here) cannot be hidden per tag.
+- Colorized textures (3 materials here) need an image codec or separate tinting.
+- Files saved before SketchUp 2021 are untested.
+- The spike's code lives in `spikes/skp/`; its environments (`.venv`, `node/node_modules`), the vendored third-party sources (`vendor/`) and its output (`work/`) are not in git.
+
 ## Next
-Groundwork that is still open (the benchmark runner, the reference photographs, the live cost check), then the realism judge and baseline (Q1, Q2) and the SketchUp reader decision (S1). The order is in `PLAN.md`, section 6.
+Groundwork that is still open (the benchmark runner, the reference photographs, the live cost check), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.

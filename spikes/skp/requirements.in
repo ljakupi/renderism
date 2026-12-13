@@ -1,0 +1,4 @@
+# Readers under evaluation for issue #29. Pinned; wheels compared with the tagged sources in vendor/ before install.
+openskp==1.8.0
+skppy==0.10.0
+pillow

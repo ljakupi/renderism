@@ -1,0 +1,12 @@
+{
+  "name": "skp-spike-node",
+  "private": true,
+  "description": "Issue #29 spike only: OpenSKP's TypeScript package, pinned. Install with npm ci --ignore-scripts.",
+  "type": "module",
+  "dependencies": {
+    "earcut": "3.2.4",
+    "fflate": "0.8.4",
+    "flatbuffers": "25.9.23",
+    "openskp": "1.8.0"
+  }
+}
