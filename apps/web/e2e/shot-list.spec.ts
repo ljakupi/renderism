@@ -144,3 +144,22 @@ test("shot list: after a rename, the view's tile in Render and in Model carries 
     }
   }
 });
+
+// Added after GREEN: two quick moves are two moves. The second click, made before the first has come
+// back from the server, must move the view one more place, not repeat the first move.
+test("shot list: two quick clicks on a view's move down move it two places, and that order is stored", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Two quick moves", views: ["street-side.jpg", "from-above.jpg"] });
+  const upload = await request.post(`/api/projects/${project.id}/inputs`, {
+    multipart: { file: { name: "garden-side.jpg", mimeType: "image/jpeg", buffer: readFileSync(sampleViewPath("street-side.jpg")) }, kind: "snapshot" },
+  });
+  expect(upload.status(), await upload.text()).toBe(201);
+  await page.goto(project.url);
+  const names = ["Street side", "From above", "Garden side"];
+  await expect.poll(() => panelOrder(page, names)).toEqual(names);
+
+  const move = await control(row(page, "Street side"), /move.*\b(down|later)\b/i);
+  await move.click();
+  await move.click();
+  await expect.poll(() => viewNames(request, project.id), { message: "the stored order" }).toEqual(["From above", "Garden side", "Street side"]);
+  await expect.poll(() => panelOrder(page, names), { message: "the panel's order" }).toEqual(["From above", "Garden side", "Street side"]);
+});

@@ -145,3 +145,23 @@ test("excluded view: one of its own earlier renders given as the source is refus
   await assertRefusedFree(projectId, earlier.relPath, "an earlier render of the view");
   await assertRefusedFree(projectId, earlier.webPath, "the browser copy of an earlier render of the view");
 });
+
+// Added after the code review: a refusal leaves nothing behind that the page would show as a
+// failed render of the view (the Render tile and the views panel say "Failed" for a failed job),
+// and a render made from one of the view's renders is also the view's.
+
+test("excluded view: a refused render leaves no render job of the view behind, so nothing on the page says it failed", async () => {
+  const { projectId, above, viewOf } = await projectWithTwoViews();
+  shot.updateView(viewOf(above.id).id, { included: false });
+  await assert.rejects(renderView(projectId, { source: above.relPath }));
+  const jobs = core.listJobsOfType(projectId, "render.view");
+  assert.deepEqual(jobs.map((job) => [job.status, (job.payload as { source?: string }).source]), [], "no render job, failed or otherwise, was recorded");
+});
+
+test("excluded view: a render made from one of its renders, given as the source, is refused, free, while the view is left out", async () => {
+  const { projectId, above, viewOf } = await projectWithTwoViews();
+  const first = await renderView(projectId, { source: above.relPath });
+  const second = await renderView(projectId, { source: first.relPath });
+  shot.updateView(viewOf(above.id).id, { included: false });
+  await assertRefusedFree(projectId, second.relPath, "a render of a render of the view");
+});
