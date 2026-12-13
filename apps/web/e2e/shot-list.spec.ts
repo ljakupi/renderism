@@ -1,0 +1,85 @@
+// Issue #39 (W1 · Shot list): the flows only a browser can show. What is stored, refused and
+// grouped is tested without a browser (test/shot-list.test.ts, packages/*/test/shot-list*.test.ts);
+// how the list looks (headings, the mark of a view left out, the controls' look) is reviewed in the app.
+//
+// How these tests find things, as a user does:
+// - the views panel is a region (or complementary) whose name starts with "Views" (as in shell.spec.ts);
+// - each view is a list item of the panel that shows the view's name;
+// - in a view's list item (shown on hover or focus, if not always): a button whose name contains
+//   "Rename", which gives a text box for the name, saved with Enter; a button whose name contains
+//   "Move" and "down" (or "later") that moves the view one place down the list; and a button whose
+//   name contains "Leave out" (or "Exclude") that leaves the view out of the renders.
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import { expect, seedProject, test, waitForRenders } from "./support/harness.ts";
+
+type View = { id: string; name: string; relPath: string; included: boolean };
+type State = { views?: View[]; inputs: { id: string; filename: string; relPath: string }[]; artifacts: { kind: string; meta: { source?: string } }[] };
+
+const viewsPanel = (page: Page) => page.getByRole("region", { name: /^Views/ }).or(page.getByRole("complementary", { name: /^Views/ }));
+const row = (page: Page, name: string) => viewsPanel(page).getByRole("listitem").filter({ hasText: name });
+const stateOf = async (request: APIRequestContext, projectId: string) => (await (await request.get(`/api/projects/${projectId}/state`)).json()) as State;
+const viewNames = async (request: APIRequestContext, projectId: string) => ((await stateOf(request, projectId)).views ?? []).map((view) => view.name);
+
+/** The names in the panel, in the order the panel lists them. */
+async function panelOrder(page: Page, names: string[]): Promise<string[]> {
+  const items = await viewsPanel(page).getByRole("listitem").allTextContents();
+  return items.map((text) => names.find((name) => text.includes(name))).filter((name): name is string => name !== undefined);
+}
+
+/** A control of a view's list item, revealed as a user would reveal it. */
+async function control(item: Locator, name: RegExp): Promise<Locator> {
+  await item.hover();
+  const button = item.getByRole("button", { name });
+  await expect(button, `the view has a control named ${name}`).toHaveCount(1);
+  return button;
+}
+
+test("shot list: the seeded sample building lists its two views by name in the user's order; a rename and a move made in the views panel are stored and survive a reload", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Shot list", views: ["street-side.jpg", "from-above.jpg"] });
+  await page.goto(project.url);
+  const names = ["Street side", "From above", "Entrance court"];
+  await expect(row(page, "Street side")).toBeVisible();
+  await expect(row(page, "From above")).toBeVisible();
+  expect(await panelOrder(page, names), "the views by name, in the order they were added").toEqual(["Street side", "From above"]);
+
+  await (await control(row(page, "Street side"), /rename/i)).click();
+  const box = viewsPanel(page).getByRole("textbox");
+  await expect(box).toBeVisible();
+  await box.fill("Entrance court");
+  await box.press("Enter");
+  await expect(row(page, "Entrance court")).toBeVisible();
+  await expect.poll(() => viewNames(request, project.id), { message: "the new name is stored" }).toEqual(["Entrance court", "From above"]);
+
+  await (await control(row(page, "Entrance court"), /move.*\b(down|later)\b/i)).click();
+  await expect.poll(() => panelOrder(page, names), { message: "the panel shows the new order" }).toEqual(["From above", "Entrance court"]);
+  await expect.poll(() => viewNames(request, project.id), { message: "the new order is stored" }).toEqual(["From above", "Entrance court"]);
+
+  await page.reload();
+  await expect(row(page, "Entrance court")).toBeVisible();
+  expect(await panelOrder(page, names), "after a reload the panel keeps the name and the order").toEqual(["From above", "Entrance court"]);
+  await expect(row(page, "Street side"), "the old name is gone").toHaveCount(0);
+});
+
+test("shot list: a view left out in the views panel is not rendered when the renders are started, and is still listed, left out, after a reload", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Leave a view out", views: ["street-side.jpg", "from-above.jpg"] });
+  await page.goto(`${project.url}?phase=look`);
+  await expect(row(page, "From above")).toBeVisible();
+
+  await (await control(row(page, "From above"), /leave.*out|exclude/i)).click();
+  await expect
+    .poll(async () => (await stateOf(request, project.id)).views?.find((view) => view.name === "From above")?.included, { message: "the view is stored as left out" })
+    .toBe(false);
+
+  await page.getByRole("main").getByRole("button", { name: /create renders/i }).click();
+  await waitForRenders(request, project.id, 1);
+  const state = await stateOf(request, project.id);
+  const street = state.views?.find((view) => view.name === "Street side");
+  const above = state.views?.find((view) => view.name === "From above");
+  expect(street && above, "both views are still in the list").toBeTruthy();
+  const sources = state.artifacts.filter((artifact) => artifact.kind === "render").map((artifact) => artifact.meta.source);
+  expect(sources, "only the included view was rendered").toEqual([street!.relPath]);
+
+  await page.reload();
+  await expect(row(page, "From above"), "the view left out is still listed").toBeVisible();
+  expect((await stateOf(request, project.id)).views?.find((view) => view.name === "From above")?.included, "and still left out").toBe(false);
+});

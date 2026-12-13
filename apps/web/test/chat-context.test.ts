@@ -10,8 +10,9 @@
 //     `about` is the chip in the composer: the render (its relPath, "renders/....png") of the view
 //     and version on screen in One view. The route finds that render in the project, its view (the
 //     input whose relPath is the render's meta.source) and its version number (its place among the
-//     view's renders, oldest first, from 1), and adds viewContextBlock({ view: <the view's file
-//     name>, version, render: <the render's relPath> }) (from @renderism/agent) to what the agent's
+//     view's renders, oldest first, from 1), and adds viewContextBlock({ view: <the view's name in
+//     the shot list (issue #39; "garden-side.jpg" is "Garden side" until renamed)>, version,
+//     render: <the render's relPath> }) (from @renderism/agent) to what the agent's
 //     turn is sent. The user's message is stored with its own text only.
 //     Without `about` (the chip removed) nothing is added: the turn is sent what it was sent before.
 //     A render that is not a render of this project is refused with { error } and a 4xx status;
@@ -111,7 +112,7 @@ test("chat route: a message sent with the chip passes the view, the version and 
   const { id, gardenVersions } = await project();
   const second = gardenVersions[1]!;
   const prompt = await promptOf(id, { text: TEXT, about: { render: second.relPath } });
-  const context = viewContextBlock({ view: "garden-side.jpg", version: 2, render: second.relPath });
+  const context = viewContextBlock({ view: "Garden side", version: 2, render: second.relPath });
   assert.ok(context.trim().length > 0, "viewContextBlock adds something for a view and version");
   assert.ok(prompt.includes(context), `the turn is sent the context built by viewContextBlock:\n${prompt}`);
   assert.ok(prompt.includes(TEXT), "and the user's text");
@@ -120,9 +121,9 @@ test("chat route: a message sent with the chip passes the view, the version and 
 test("chat route: the version number counts the view's own renders, oldest first, and the view is the render's own", async () => {
   const { id, gardenVersions, streetVersion } = await project();
   for (const [render, view, version] of [
-    [gardenVersions[0]!, "garden-side.jpg", 1],
-    [gardenVersions[2]!, "garden-side.jpg", 3],
-    [streetVersion, "street-side.jpg", 1],
+    [gardenVersions[0]!, "Garden side", 1],
+    [gardenVersions[2]!, "Garden side", 3],
+    [streetVersion, "Street side", 1],
   ] as const) {
     const prompt = await promptOf(id, { text: TEXT, about: { render: render.relPath } });
     const context = viewContextBlock({ view, version, render: render.relPath });
@@ -202,5 +203,5 @@ test("version numbers: with more newer renders of other views than any list hold
   const shown = renders.findIndex((render) => render.relPath === second.relPath) + 1;
   assert.equal(shown, 2, "the page numbers the second render version 2");
   const prompt = await promptOf(id, { text: TEXT, about: { render: second.relPath } });
-  assert.ok(prompt.includes(viewContextBlock({ view: "garden-side.jpg", version: shown, render: second.relPath })), `the agent is told version ${shown}, as the page shows:\n${prompt.slice(-400)}`);
+  assert.ok(prompt.includes(viewContextBlock({ view: "Garden side", version: shown, render: second.relPath })), `the agent is told version ${shown}, as the page shows:\n${prompt.slice(-400)}`);
 });

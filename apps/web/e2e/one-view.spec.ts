@@ -62,7 +62,12 @@ const tile = (page: Page, name: RegExp) => grid(page).getByRole("listitem").filt
 const openControl = (scope: Locator, name: RegExp) => scope.getByRole("link", { name }).or(scope.getByRole("button", { name })).first();
 const viewHeading = (page: Page, name: RegExp) => canvas(page).getByRole("heading", { name }).first();
 const viewsPanel = (page: Page) => page.getByRole("region", { name: /^Views/ }).or(page.getByRole("complementary", { name: /^Views/ }));
-const viewItem = (page: Page, name: RegExp) => viewsPanel(page).getByRole("link", { name }).or(viewsPanel(page).getByRole("button", { name }));
+/**
+ * A view's own entry in the panel: a link or button named with the view's name, but not one of the
+ * shot list's controls beside it (issue #39: "Rename …", "Move … down", "Leave out …", "Include …").
+ */
+const notAControl = (name: RegExp) => new RegExp(`^(?!.*\\b(?:rename|move|leave|exclude|include)\\b)(?=.*(?:${name.source}))`, name.flags.includes("i") ? name.flags : `${name.flags}i`);
+const viewItem = (page: Page, name: RegExp) => viewsPanel(page).getByRole("link", { name: notAControl(name) }).or(viewsPanel(page).getByRole("button", { name: notAControl(name) }));
 const railTool = (page: Page, name: RegExp) => page.getByRole("toolbar").getByRole("button", { name });
 const assistant = (page: Page) => page.getByRole("complementary", { name: "Assistant" });
 const messageBox = (page: Page) => page.getByRole("textbox", { name: "Message to the agent" });

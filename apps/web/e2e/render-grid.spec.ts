@@ -65,7 +65,12 @@ const filter = (page: Page, label: string, count: number) =>
 const anyFilter = (page: Page, label: string) =>
   canvas(page).getByRole("button", { name: new RegExp(`^${escape(label)}\\b\\D*\\d`) }).or(canvas(page).getByRole("link", { name: new RegExp(`^${escape(label)}\\b\\D*\\d`) }));
 const viewsPanel = (page: Page) => page.getByRole("region", { name: /^Views/ }).or(page.getByRole("complementary", { name: /^Views/ }));
-const viewItem = (page: Page, name: RegExp) => viewsPanel(page).getByRole("link", { name }).or(viewsPanel(page).getByRole("button", { name }));
+/**
+ * A view's own entry in the panel: a link or button named with the view's name, but not one of the
+ * shot list's controls beside it (issue #39: "Rename …", "Move … down", "Leave out …", "Include …").
+ */
+const notAControl = (name: RegExp) => new RegExp(`^(?!.*\\b(?:rename|move|leave|exclude|include)\\b)(?=.*(?:${name.source}))`, name.flags.includes("i") ? name.flags : `${name.flags}i`);
+const viewItem = (page: Page, name: RegExp) => viewsPanel(page).getByRole("link", { name: notAControl(name) }).or(viewsPanel(page).getByRole("button", { name: notAControl(name) }));
 const messageBox = (page: Page) => page.getByRole("textbox", { name: "Message to the agent" });
 const rail = (page: Page) => page.getByRole("toolbar");
 

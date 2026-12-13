@@ -46,4 +46,16 @@ registerHooks({
 export type AgentCall = { prompt: string; options: Record<string, unknown> };
 
 /** What the stand-in of the agent was asked, oldest first, since the process started. */
-export const agentCalls = (): AgentCall[] => ((globalThis as { __agentSdkStub?: { calls: AgentCall[] } }).__agentSdkStub ??= { calls: [] }).calls;
+export const agentCalls = (): AgentCall[] => stub().calls;
+
+type Stub = { calls: AgentCall[]; scripts?: unknown[][] };
+const stub = (): Stub => ((globalThis as { __agentSdkStub?: Stub }).__agentSdkStub ??= { calls: [] });
+
+/**
+ * What the stand-in's model says in the next turn, after the session starts and before the turn's
+ * result: SDK messages such as { type: "assistant", message: { id, content: [{ type: "tool_use", ... }] } }.
+ * Used once, by the next turn only.
+ */
+export function scriptNextTurn(messages: unknown[]) {
+  (stub().scripts ??= []).push(messages);
+}

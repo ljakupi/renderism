@@ -69,7 +69,12 @@ const canvas = (page: Page) => page.getByRole("main");
 const rail = (page: Page) => page.getByRole("toolbar");
 const toolButton = (page: Page, name: string) => rail(page).getByRole("button", { name: new RegExp(`^${escape(name)}`) });
 const viewsPanel = (page: Page) => page.getByRole("region", { name: /^Views/ }).or(page.getByRole("complementary", { name: /^Views/ }));
-const viewItem = (page: Page, name: RegExp) => viewsPanel(page).getByRole("link", { name }).or(viewsPanel(page).getByRole("button", { name }));
+/**
+ * A view's own entry in the panel: a link or button named with the view's name, but not one of the
+ * shot list's controls beside it (issue #39: "Rename …", "Move … down", "Leave out …", "Include …").
+ */
+const notAControl = (name: RegExp) => new RegExp(`^(?!.*\\b(?:rename|move|leave|exclude|include)\\b)(?=.*(?:${name.source}))`, name.flags.includes("i") ? name.flags : `${name.flags}i`);
+const viewItem = (page: Page, name: RegExp) => viewsPanel(page).getByRole("link", { name: notAControl(name) }).or(viewsPanel(page).getByRole("button", { name: notAControl(name) }));
 const messageBox = (page: Page) => page.getByRole("textbox", { name: "Message to the agent" });
 const STREET = /street.side/i;
 const ABOVE = /from.above/i;
@@ -219,7 +224,6 @@ test("views panel: lists every view in every phase, in the same order and place,
     expect(place.street, `${phase.label}: the views keep their order`).toBeLessThan(place.above);
     first ??= place;
     expect(place, `${phase.label}: the views stay in the same place`).toEqual(first);
-    await expect(viewsPanel(page)).not.toContainText(/outside|inside|exterior|interior/i);
   }
 });
 

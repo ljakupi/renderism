@@ -54,7 +54,12 @@ const sheet = (page: Page) => canvas(page).getByRole("list", { name: /^Views\b/i
 const tile = (page: Page, name: string) => sheet(page).getByRole("listitem").filter({ hasText: name });
 const removeButton = (scope: Locator | Page, name: string) => scope.getByRole("button", { name: new RegExp(`(?=.*remove)(?=.*${escape(name)})`, "i") });
 const viewsPanel = (page: Page) => page.getByRole("region", { name: /^Views/ }).or(page.getByRole("complementary", { name: /^Views/ }));
-const viewItem = (page: Page, name: string) => viewsPanel(page).getByRole("link", { name: new RegExp(escape(name)) }).or(viewsPanel(page).getByRole("button", { name: new RegExp(escape(name)) }));
+/**
+ * A view's own entry in the panel: a link or button named with the view's name, but not one of the
+ * shot list's controls beside it (issue #39: "Rename …", "Move … down", "Leave out …", "Include …").
+ */
+const notAControl = (name: RegExp) => new RegExp(`^(?!.*\\b(?:rename|move|leave|exclude|include)\\b)(?=.*(?:${name.source}))`, name.flags.includes("i") ? name.flags : `${name.flags}i`);
+const viewItem = (page: Page, name: string) => viewsPanel(page).getByRole("link", { name: notAControl(new RegExp(escape(name))) }).or(viewsPanel(page).getByRole("button", { name: notAControl(new RegExp(escape(name))) }));
 const rail = (page: Page) => page.getByRole("toolbar");
 const imagesWay = (page: Page) => canvas(page).getByRole("button", { name: /images of your design|add views/i });
 const sketchUpWay = (page: Page) => canvas(page).getByRole("button", { name: /a sketchup file|add a model file/i });
@@ -284,12 +289,14 @@ test("drop: dropping three images anywhere on the Model canvas adds three views;
   await expect(sheet(page).getByRole("listitem").filter({ has: page.locator("img") })).toHaveCount(3);
   expect((await inputsOf(request, project.id)).filter((input) => input.kind === "snapshot")).toHaveLength(3);
 
-  const order = (texts: string[]) => texts.map((text) => names.find((name) => text.includes(name))).filter((name): name is string => name !== undefined);
+  // A view is found by its file name on the canvas, and by its name in the shot list in the panel
+  // ("street-side.jpg" is "Street side", issue #39): either matches.
+  const shown = (name: string) => new RegExp(name.replace(/\.jpg$/, "").replace(/-/g, "[-_ ]"), "i");
+  const order = (texts: string[]) => texts.map((text) => names.find((name) => shown(name).test(text))).filter((name): name is string => name !== undefined);
   const onCanvas = order(await sheet(page).getByRole("listitem").allTextContents());
   const inPanel = order(await viewsPanel(page).getByRole("link").allTextContents());
   expect(onCanvas.slice().sort(), "the canvas shows the three views").toEqual(names.slice().sort());
   expect(inPanel, "the views panel shows the same three views in the same order as the canvas").toEqual(onCanvas);
-  await expect(canvas(page), "until #39 no tile carries an Outside or Inside tag").not.toContainText(/\b(outside|inside)\b/i);
 });
 
 test("drop: dropping two good files and one bad one adds two views and leaves one tile with its reason; dismissing it removes the tile; a reload shows the two views only", async ({ page, request }) => {
@@ -351,13 +358,13 @@ test("remove: removing a view asks nothing more than today, and the view disappe
     void dialog.dismiss();
   });
   await page.evaluate(() => ((window as unknown as { __notReloaded: boolean }).__notReloaded = true));
-  await expect(viewItem(page, "street-side.jpg")).toBeVisible();
+  await expect(viewItem(page, "Street side")).toBeVisible();
 
   await removeButton(tile(page, "street-side.jpg"), "street-side.jpg").click();
   await expect(tile(page, "street-side.jpg"), "gone from the canvas").toHaveCount(0);
-  await expect(viewItem(page, "street-side.jpg"), "gone from the views panel").toHaveCount(0);
+  await expect(viewItem(page, "Street side"), "gone from the views panel").toHaveCount(0);
   await expect(tile(page, "from-above.jpg")).toBeVisible();
-  await expect(viewItem(page, "from-above.jpg")).toBeVisible();
+  await expect(viewItem(page, "From above")).toBeVisible();
   expect(asked, "no confirmation was asked").toEqual([]);
   await expect(page.getByRole("dialog").or(page.getByRole("alertdialog")), "no question was asked").toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __notReloaded?: boolean }).__notReloaded), "the page was not reloaded").toBe(true);
@@ -975,7 +982,7 @@ test("reference: a tile's control turns its view into a reference photo; it leav
   await control.click();
 
   await expect(tile(page, "street-side.jpg"), "gone from the contact sheet").toHaveCount(0);
-  await expect(viewItem(page, "street-side.jpg"), "gone from the views panel").toHaveCount(0);
+  await expect(viewItem(page, "Street side"), "gone from the views panel").toHaveCount(0);
   await expect(canvas(page).getByText("street-side.jpg"), "not shown anywhere in Model").toHaveCount(0);
   await expect(tile(page, "from-above.jpg")).toBeVisible();
   await expect
