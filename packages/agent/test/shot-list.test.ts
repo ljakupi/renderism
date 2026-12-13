@@ -282,3 +282,19 @@ test("stand-in agent: a run renders the included views in the list's order, skip
   assert.ok(summaries.some((summary) => summary.includes("Garden side")), `the tool log names the other view: ${summaries.join(" | ")}`);
   assert.ok(!summaries.some((summary) => /from-above|garden-side|street-side/.test(summary)), `no file names in the tool log: ${summaries.join(" | ")}`);
 });
+
+test("stand-in agent: with every view left out, a run renders nothing, makes no render call, and tells the user", async () => {
+  process.env.RENDERISM_STUB_AGENT = "1";
+  process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
+  const { projectId, street, above, garden, viewOf } = project("Stand-in, all left out");
+  for (const input of [street, above, garden]) shot.updateView(viewOf(input).id, { included: false });
+
+  await agent.startAgentTurn(projectId, "Make photoreal renders of my uploaded views.").done;
+
+  assert.deepEqual(core.listArtifacts(projectId, 1000).filter((a) => a.kind === "render"), [], "nothing was rendered");
+  const messages = core.listMessages(projectId);
+  assert.deepEqual(messages.filter((m) => m.role === "tool" && m.data.name === "render_view"), [], "no render was attempted");
+  assert.equal(messages.filter((m) => m.kind === "error").length, 0, "the run did not fail");
+  const replies = messages.filter((m) => m.role === "assistant" && m.kind === "text").map((m) => String(m.data.text ?? ""));
+  assert.ok(replies.some((text) => text.trim().length > 0), "the user is told why nothing was rendered");
+});

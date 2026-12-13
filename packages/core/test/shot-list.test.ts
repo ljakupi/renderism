@@ -271,3 +271,13 @@ test("events: renaming, sorting, leaving out, reordering, adding and removing a 
     assert.deepEqual(events.at(-1)!.views, shot.listViews(projectId), `${what}: the event holds the whole list, in its order`);
   }
 });
+
+test("rename after removal: once its upload is removed, the view cannot be renamed, sorted or left out, and does not come back", () => {
+  const { projectId, inputs } = projectWith(["street-side.jpg", "from-above.jpg"]);
+  const street = viewOf(projectId, inputs[0]!.id);
+  core.deleteInput(inputs[0]!.id);
+  for (const patch of [{ name: "Entrance court" }, { group: "exterior" as const }, { included: false }]) {
+    assert.throws(() => shot.updateView(street.id, patch), /not found/i, `${JSON.stringify(patch)} is refused`);
+    assert.deepEqual(names(projectId), ["From above"], `${JSON.stringify(patch)}: the removed view did not come back`);
+  }
+});

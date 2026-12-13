@@ -70,7 +70,11 @@ test("shot list: a view left out in the views panel is not rendered when the ren
     .poll(async () => (await stateOf(request, project.id)).views?.find((view) => view.name === "From above")?.included, { message: "the view is stored as left out" })
     .toBe(false);
 
+  // The run has started once the page's request to the assistant is answered; only then can the
+  // project's state say whether it is still running.
+  const started = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/projects/${project.id}/chat`);
   await page.getByRole("main").getByRole("button", { name: /create renders/i }).click();
+  expect((await started).status(), "the run is started").toBe(202);
   await waitForRenders(request, project.id, 1);
   const state = await stateOf(request, project.id);
   const street = state.views?.find((view) => view.name === "Street side");

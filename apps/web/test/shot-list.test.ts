@@ -316,3 +316,74 @@ test("store: a views.updated event puts the new list in the page's state and lea
   assert.equal(after.inputs, old.inputs);
   assert.equal(after.artifacts, old.artifacts);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Added after GREEN. Moving a view in the views panel (lib/shot-list.ts, as implemented):
+//
+//   movedOrder(views, viewId, step: -1 | 1): string[] | null
+//     The whole list's new order (view ids) after moving one view a place up (-1) or down (+1)
+//     among the views of its own group, as the groups are shown (viewGroups). Null when it cannot
+//     move that way: first or last of its group, or an unknown view.
+//
+//   orderedUploads(inputs, views): InputFile[]
+//     The views of the design as files, in the shot list's order (what Model, Look and Render show
+//     them in); a view of the design not in the list yet comes last; other files are not views.
+// ---------------------------------------------------------------------------------------------
+
+type ShotListHelpers = {
+  movedOrder?: (views: readonly Item[], viewId: string, step: -1 | 1) => string[] | null;
+  orderedUploads?: (inputs: readonly unknown[], views: readonly unknown[]) => { id: string }[];
+};
+const helpers = async () => (await shotListModule) as unknown as ShotListHelpers;
+
+test("move: a view moves one place within its group, and the rest of the list keeps its order", async () => {
+  const { movedOrder } = await helpers();
+  assert.equal(typeof movedOrder, "function", "lib/shot-list.ts exports movedOrder");
+  const views = [item("s", "exterior"), item("a", "exterior"), item("g", "exterior"), item("k", "interior"), item("l", "interior")];
+  assert.deepEqual(movedOrder!(views, "a", -1), ["a", "s", "g", "k", "l"]);
+  assert.deepEqual(movedOrder!(views, "a", 1), ["s", "g", "a", "k", "l"]);
+  assert.deepEqual(movedOrder!(views, "k", 1), ["s", "a", "g", "l", "k"]);
+});
+
+test("move: a view does not move past the first or last view of its group, into another group, or when it is unknown", async () => {
+  const { movedOrder } = await helpers();
+  const views = [item("k", "interior"), item("s", "exterior"), item("l", "interior"), item("a", "exterior")];
+  assert.equal(movedOrder!(views, "s", -1), null, "first of all");
+  assert.equal(movedOrder!(views, "a", 1), null, "last of exterior, next to interior");
+  assert.equal(movedOrder!(views, "k", -1), null, "first of interior, next to exterior");
+  assert.equal(movedOrder!(views, "l", 1), null, "last of all");
+  assert.equal(movedOrder!(views, "nowhere", 1), null, "unknown view");
+});
+
+test("move: with interleaved groups, moving within a group gives the whole list in the order the groups are shown", async () => {
+  const { movedOrder } = await helpers();
+  const views = [item("k", "interior"), item("s", "exterior"), item("l", "interior"), item("a", "exterior")];
+  assert.deepEqual(movedOrder!(views, "a", -1), ["a", "s", "k", "l"]);
+  assert.deepEqual(movedOrder!(views, "l", -1), ["s", "a", "l", "k"]);
+});
+
+test("move: a view left out moves like any other", async () => {
+  const { movedOrder } = await helpers();
+  assert.deepEqual(movedOrder!([item("s", null), item("a", null, false)], "a", -1), ["a", "s"]);
+});
+
+test("uploads in list order: the views of the design follow the shot list, a view not listed yet comes last, and other files are left out", async () => {
+  const { orderedUploads } = await helpers();
+  assert.equal(typeof orderedUploads, "function", "lib/shot-list.ts exports orderedUploads");
+  const projectId = core.createProject({ title: "Uploads in list order" }).id;
+  const add = (filename: string, kind: "snapshot" | "reference") => core.saveInput(projectId, { filename, mime: "image/jpeg", bytes: JPEG, kind, size: { width: 1480, height: 740 } });
+  const street = add("street-side.jpg", "snapshot");
+  const mood = add("mood.jpg", "reference");
+  const above = add("from-above.jpg", "snapshot");
+  const garden = add("garden-side.jpg", "snapshot");
+  const list = shot.listViews(projectId);
+  const byInput = (id: string) => list.find((view) => view.inputId === id)!;
+  (core as unknown as { reorderViews(projectId: string, ids: string[]): View[] }).reorderViews(projectId, [byInput(garden.id).id, byInput(street.id).id, byInput(above.id).id]);
+  const ordered = shot.listViews(projectId);
+  const inputs = core.listInputs(projectId);
+  assert.deepEqual(orderedUploads!(inputs, ordered).map((input) => input.id), [garden.id, street.id, above.id]);
+  // A view uploaded a moment ago, whose place in the list the page has not been told yet.
+  const withoutGarden = ordered.filter((view) => view.inputId !== garden.id);
+  assert.deepEqual(orderedUploads!(inputs, withoutGarden).map((input) => input.id), [street.id, above.id, garden.id]);
+  assert.ok(!orderedUploads!(inputs, ordered).some((input) => input.id === mood.id), "a style reference is not a view");
+});
