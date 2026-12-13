@@ -85,6 +85,7 @@ For each issue of the wave:
 3. When it reports, run the gate yourself: `node tdd-gate red <worktree> <base commit>`. It must print `GATE PASSED`. Then read its listing against the test writer's criteria map:
    - every acceptance criterion is either covered by a test that is listed as `RED`, or is marked paid run / owner / verified in the app with a reason you accept. If a criterion that could plainly be tested was waved off, send it back;
    - every test listed as passing already is named in the report as a regression guard, and the reason makes sense;
+   - **no test is about the look of the interface or its markup** (`.claude/rules/testing.md`, "Tests cover what the app does, not how it looks"). Criteria of that kind are in the map as "reviewed in the app", not waved off and not automated. Skim the new test names and any `e2e/` file: a test that reads a style, measures a box, checks a class or attribute, counts elements or pins a label's wording goes back to the test writer to be removed, and so does a pile of browser tests for one issue (the rule allows one per flow, a handful at most);
    - any `package.json` the gate asks you to look at contains only a test script or a test-only dependency the issue calls for.
    If the gate fails or the map has holes, continue the same test writer with the gate's output, verbatim. Two rounds at most; after that the issue stops here and is reported as "tests could not be written", with the reason.
 4. Record the **RED commit** the gate prints. Keep the gate's output; it goes into the pull request.
@@ -110,10 +111,10 @@ A report that starts with `BLOCKED:` is a question for the owner: ask it (with t
 4. `Missing tests` in the implementer's report: continue the test writer to add them (new RED commit as above; the gate's `lock` mode then uses it), then run `tdd-gate green` again.
 
 ## 6. Review
-1. With GREEN passed, start in **one message**, each as a new agent with facts only (issue number, branch, base commit, RED commit, worktree path, its port), never the authors' claims:
+1. With GREEN passed, start in **one message**, each as a new agent with facts only (issue number, branch, base commit, RED commit, worktree path, its port, and for the verifier and the interface reviewer the criteria marked "reviewed in the app", copied exactly from the issue), never the authors' claims:
    - `issue-verifier`: every acceptance criterion, one by one;
    - `code-reviewer`: security and code quality. **Every issue, without exception**, including small ones;
-   - `ui-reviewer`: if the issue is labelled `area:web` or the diff touches `apps/web`.
+   - `ui-reviewer`: if the issue is labelled `area:web` or the diff touches `apps/web`. It is the only check that the change follows `.claude/rules/brand.md`, because no test covers the look; never skip it for an interface change, however small, and never open the pull request as ready while one of its brand findings is open.
 2. Sort their blocking findings by where the fix belongs: implementation findings go, verbatim, to the same implementer; findings about the tests (a test that cannot catch what it claims, a missing case) go to the test writer first, then the implementer makes the new tests pass.
 3. After fixes: `tdd-gate green` again, then have each reviewer that raised a blocking finding look again (continue that reviewer; it re-reads the diff since its first review).
 4. Two rounds at most. After that, stop iterating: whatever is still open is reported as open, and the pull request is a draft.
@@ -125,6 +126,7 @@ For each issue, when review is done:
 1. `node tdd-gate green <worktree> <red commit>` one last time, then `git -C <worktree> push -u origin issue-<n>-<slug>`.
 2. Open the pull request with `gh pr create --base <base> --head issue-<n>-<slug>`, title `<id> · <title> (#<n>)`, body from `.github/pull_request_template.md`:
    - every acceptance criterion from the issue, ticked only if the verifier found it met, otherwise unticked with the reason ("needs the owner's sign-off", "needs a paid run of about $X", "not met: ...");
+   - the criteria that were reviewed in the app instead of tested (the look of the interface), each with the reviewer's verdict;
    - the test-first record: RED commit and the tests that failed there; that tests are unchanged since RED (or the later test commits and who asked for each); GREEN result with the test counts; there are no checks on GitHub, so say these ran locally;
    - review: the verdict of each reviewer and how each blocking finding was resolved; anything left open;
    - what was spent on paid calls, or "none";
@@ -148,12 +150,13 @@ An issue that already has a branch is picked up where it stands. Make sure its w
 The test-first steps apply to every issue that changes code. Two kinds do not fit, and you say so in the plan instead of pretending:
 - **Research issues** (`type:research`) end in a written decision with evidence. There is nothing to write a failing test for. One agent does the work; the `issue-verifier` checks each acceptance criterion against the evidence; the `code-reviewer` reviews any script or code the research leaves behind. If the issue also asks for code that stays (a package, a tool), that part is test-first.
 - **Documents and fixtures only** (`type:chore`, `area:docs`): one agent, then `issue-verifier`. The `code-reviewer` still runs if any executable file changed.
-Interface criteria that only a browser can show are tested with the browser test harness once the repository has one (issue #45). Until then the test writer covers the logic behind the interface, and the verifier and the interface reviewer check the rest in the running app; the pull request says which criteria were checked that way.
+Interface work: the test writer covers the logic behind the interface as plain functions, and a flow that only a browser can show with one browser test (`apps/web/e2e`). How the interface looks and how its HTML and CSS are built is not tested at all: the interface reviewer and the verifier check those criteria in the running app against `.claude/rules/brand.md`, and the pull request says which criteria were checked that way.
 
 ## Ground rules that hold throughout
 - The issue is the specification. Nobody weakens a criterion or a test to pass it; what is unmet is reported.
 - Tests first, by a different agent than the code. The implementer never changes tests. The gates are run by you, every time.
 - Every issue is reviewed for security and quality before its pull request.
+- Tests cover services, logic and functionality. The look of the interface and its HTML and CSS are not tested; they are built to `.claude/rules/brand.md` and checked by the interface reviewer, and that check is not optional.
 - No paid call without the owner's yes for that amount in this run. Tests never make paid calls.
 - Working size only; nothing new may produce a 4K image.
 - Keys stay in the main checkout's `.env.local`; nobody opens, copies or prints it.

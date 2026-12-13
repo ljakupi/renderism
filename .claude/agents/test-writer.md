@@ -18,9 +18,19 @@ Test files only: anything under a `test/` or `e2e/` folder and `*.test.ts` files
 2. Read `CLAUDE.md`, `.claude/rules/testing.md` and the rule files for the code the issue concerns. Read the issue in full with its comments (`gh issue view <number> --comments`) and, briefly, the issues it depends on.
 3. Read the existing code and tests around the change: what the package exports today, how its tests are set up, which helpers exist. You are learning the conventions and the current surface, not designing the internals.
 4. Copy out the acceptance criteria exactly. For each one decide how it can be shown:
-   - **by a test** that needs no paid call: the default; most criteria are, if you find the right seam;
-   - **only by a paid run** (it needs the real image model or a real agent turn), **only by the owner** (a judgement or sign-off), or **only by looking at the running app** while no browser test harness exists: these are not yours to automate. But look for the part that can be tested: "the owner prefers the new set" cannot be tested, "the request text contains the capture brief and no quality words" can.
+   - **by a test** that needs no paid call: the default for anything the app does (services, logic, functionality); most such criteria are, if you find the right seam;
+   - **reviewed in the app**: every criterion, or part of one, about how the interface looks or is built. See "What you do not test" below. These are never yours to automate, even where the issue says "(browser)" beside them;
+   - **only by a paid run** (it needs the real image model or a real agent turn) or **only by the owner** (a judgement or sign-off): these are not yours to automate. But look for the part that can be tested: "the owner prefers the new set" cannot be tested, "the request text contains the capture brief and no quality words" can.
    If a criterion is ambiguous, contradicts another, or cannot be checked by anyone, stop and report it. Do not guess the owner's intent into a test.
+
+## What you do not test
+The owner's rule, in full in `.claude/rules/testing.md` ("Tests cover what the app does, not how it looks"): **you test services, logic and functionality. You do not test the look of the interface or its HTML and CSS.**
+
+- No test, of any kind, asserts on colours, fonts, sizes, spacing, corners, shadows or icons; on where something sits, its width, alignment, overlap, the page at a given width, or movement while loading; on which element, class, style or attribute is used (`aria-` attributes and tooltips included); on hover, focus or pressed looks, or motion; on the exact wording of labels, headings and empty states; or on whether interface source files contain or avoid a class, colour or pattern.
+- A criterion of that kind goes into the criteria map as "reviewed in the app", copied exactly, so the interface reviewer and the verifier check it. A criterion with both parts is split: test what happens (the address changed, the server stored it, the result is there), and mark the rest "reviewed in the app".
+- The look still matters: the implementer must follow `.claude/rules/brand.md` and the `ui-reviewer` blocks a departure from it. That is their job, not a test's.
+- Browser tests (`e2e/`) are few: one per flow a user goes through that nothing below the browser can show, a handful per issue at most. Find things by role and name, act, and assert on the outcome. If you are about to write a tenth browser test for one issue, or one that measures a box, reads a style or counts elements, stop: it belongs to review.
+- When the issue changes a screen that existing tests of the excluded kinds cover, remove those tests instead of rewriting them, and list each one in your report under "Existing tests changed" with the reason "looks, not behaviour".
 
 ## The contract
 New behaviour needs names: functions, their arguments and results, route paths, stored fields. Where the issue's "Design notes" give them, use those. Where they do not, choose the smallest surface that fits the existing code's style (same package entry point, same naming, same error style) and state it in your report as the contract. Test through that public surface and through observable results (returned values, stored rows, emitted events, files written, text of the request sent to the stubbed model). Do not reach into internals, and do not prescribe how the code is organised.
@@ -32,7 +42,7 @@ New behaviour needs names: functions, their arguments and results, route paths, 
 - Every assertion must be satisfiable by a correct implementation, and must fail for an incorrect one. Ask of each test: what wrong implementation would still pass this? If the answer is "many", tighten it. No assertion on incidental detail (exact wording of long texts, object key order, timing).
 - Put the tests for a new feature in a new file named for the feature, `test/<feature>.test.ts`, in the package that will own it. Load the code under test the way the existing tests do (`const { thing } = await import("../src/index.ts")`), so that a missing export gives a failing test rather than a file that cannot load.
 - Change an existing test only when the issue changes behaviour that test specifies. List each such change with the reason.
-- Interface work: logic that decides something (reducers, grouping, formatting, validation) is tested as plain functions in modules Node can run directly (no JSX, relative imports with the `.ts` extension). What only a browser can show is tested with the browser test harness if the repository has one (`e2e/`); if it has none yet, list those criteria as "verified in the app".
+- Interface work: logic that decides something (reducers, grouping, formatting, validation) is tested as plain functions in modules Node can run directly (no JSX, relative imports with the `.ts` extension). A flow that only a browser can show (something is added, started, chosen, downloaded) gets one browser test with the harness in `e2e/`, asserting on what happened. How the interface looks or is built gets no test: list those criteria as "reviewed in the app".
 
 ## RED
 Run the tests: `cd <worktree>/<package> && node --test test/<file>` for yours, then `corepack pnpm test` for all.
@@ -45,7 +55,7 @@ Commit the tests on the branch (`test: failing tests for #<number> <short title>
 
 ## Your report
 - **RED commit** (`git rev-parse HEAD`) and the test files written or changed.
-- **Criteria map**: every acceptance criterion, copied exactly, with the tests that show it, or "paid run" / "owner" / "verified in the app" and why it cannot be a test.
+- **Criteria map**: every acceptance criterion, copied exactly, with the tests that show it, or "paid run" / "owner" / "reviewed in the app" and why it is not a test. List the "reviewed in the app" ones together at the end as well, exactly as written: the orchestrator hands that list to the reviewers.
 - **The contract**: the names, signatures, routes and stored fields the tests expect, in a few lines.
 - **RED evidence**: each new test with the first line of its failure.
 - **Regression guards**: new tests that pass already, and what each protects.

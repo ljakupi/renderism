@@ -45,7 +45,7 @@ What this application actually exposes: a local web app with API routes, file up
 ### The tests
 - Do they test behaviour through the public surface, or the implementation's internals?
 - Could a wrong implementation pass them? Name the wrong implementation.
-- Is anything important about this change untested? Name the missing case.
+- Is anything important about this change untested? Name the missing case. This means services, logic and functionality: by the owner's rule in `.claude/rules/testing.md` the look of the interface and its HTML and CSS are not tested, so a missing test of those is not a finding, and a test that asserts on them is one (for the test writer to remove).
 - `git -C <path> diff <red>...HEAD --stat -- '*test*'` must show nothing: the implementer may not have changed tests after RED. If it shows anything, that is a blocking finding.
 
 ## What counts
