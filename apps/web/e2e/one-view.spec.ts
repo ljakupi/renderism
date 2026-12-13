@@ -307,7 +307,7 @@ test('versions: choosing a version shows it and Download saves its file; "Use th
 // next view of the views panel. Keys do nothing while the user types in a field.
 // =============================================================================================
 
-test("keys: left and right move through the versions, up and down through the views in the panel's order, and none of them act while the user types", async ({ page, request }) => {
+test("keys: left and right move through the versions, up and down through the views in the panel's order, also right after a view is chosen in the panel, and none of them act while the user types", async ({ page, request }) => {
   const { project, state } = await seed(request, "Keys", [["street-side.jpg", STREET_BYTES], ["from-above.jpg", ABOVE_BYTES], ["garden-side.jpg", STREET_BYTES]], 2);
   const [street, above, garden] = ["street-side.jpg", "from-above.jpg", "garden-side.jpg"].map((name) => inputNamed(state, name)) as [StateInput, StateInput, StateInput];
   await openOneView(page, project.url, ABOVE);
@@ -324,6 +324,27 @@ test("keys: left and right move through the versions, up and down through the vi
   await expect(page).toHaveURL(inAddress(garden));
   await pressKey(page, "ArrowUp");
   await pressKey(page, "ArrowUp");
+  await inOneView(page, STREET);
+  await showsVersion(page, rendersOf(state, street)[1]!);
+  await expect(page).toHaveURL(inAddress(street));
+
+  // Arrived at a view by clicking it in the views panel, the arrow keys work straight away: the
+  // focus is left where the click put it, as a user's would be.
+  await viewItem(page, ABOVE).click();
+  await inOneView(page, ABOVE);
+  await expect(page).toHaveURL(inAddress(above));
+  await page.keyboard.press("ArrowLeft");
+  await showsVersion(page, rendersOf(state, above)[0]!);
+  await page.keyboard.press("ArrowRight");
+  await showsVersion(page, rendersOf(state, above)[1]!);
+  await page.keyboard.press("ArrowDown");
+  await inOneView(page, GARDEN);
+  await showsVersion(page, rendersOf(state, garden)[1]!);
+  await expect(page, "Down after choosing a view in the panel moves to the next view").toHaveURL(inAddress(garden));
+  await page.keyboard.press("ArrowUp");
+  await inOneView(page, ABOVE);
+  await expect(page, "Up moves back to the previous view").toHaveURL(inAddress(above));
+  await page.keyboard.press("ArrowUp");
   await inOneView(page, STREET);
   await showsVersion(page, rendersOf(state, street)[1]!);
   await expect(page).toHaveURL(inAddress(street));
