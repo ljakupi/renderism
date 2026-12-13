@@ -146,8 +146,11 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
   });
 }
 
-export const renderView = (projectId: string, payload: z.input<typeof renderViewPayload>) =>
-  runJob<RenderResult>({ projectId, type: "render.view", payload }).then((r) => r.result);
+/** Render one view. A source that may not be rendered is refused before a job is recorded, so no failed render shows. */
+export async function renderView(projectId: string, payload: z.input<typeof renderViewPayload>): Promise<RenderResult> {
+  checkRenderSource(projectId, payload.source);
+  return (await runJob<RenderResult>({ projectId, type: "render.view", payload })).result;
+}
 
 /**
  * The 4K version of a render for download. Made once, on the user's request, and kept:

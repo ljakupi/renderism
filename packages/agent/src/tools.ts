@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
 import { addMessage, createApproval, editViews, emitEvent, listViews, resolveInProject, updateProject, VIEW_GROUPS, viewName, waitForApproval } from "@renderism/core";
-import { ESTIMATED_PRICE_USD, WORKING_SIZE, checkRenderSource, encodeImage, imagePath, imageSize, renderView, setFinalRender, type Box } from "@renderism/render";
+import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, renderView, setFinalRender, type Box } from "@renderism/render";
 import { z } from "zod";
 
 export const SERVER_NAME = "renderism";
@@ -194,8 +194,6 @@ export function projectTools(projectId: string, signal: AbortSignal) {
     },
     async (args) => {
       try {
-        // Refused before the render is queued, so a view left out shows no failed render in the app.
-        checkRenderSource(projectId, args.source);
         const result = await renderView(projectId, {
           source: args.source, viewNotes: args.view_notes, styleReferences: args.style_references,
           samples: args.samples, fix: args.fix, label: args.label,
