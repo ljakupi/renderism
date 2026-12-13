@@ -153,9 +153,9 @@ async function trackEventStreams(page: Page) {
   });
 }
 /** Open Deliver and wait until the page has hydrated and its event stream is connected. */
-async function openDeliver(page: Page, url: string) {
+async function openDeliver(page: Page, url: string, query = "") {
   await trackEventStreams(page);
-  await page.goto(`${url}?phase=deliver`);
+  await page.goto(`${url}?phase=deliver${query}`);
   await expect(page).toHaveURL(/[?&]phase=deliver(&|$)/);
   await expect
     .poll(() => page.evaluate(() => ((window as unknown as { __eventSources?: EventSource[] }).__eventSources ?? []).filter((s) => s.readyState === EventSource.OPEN).length), {
@@ -444,6 +444,90 @@ test.describe("a 4K request that fails", () => {
     expect(upscales(after), "one 4K file").toBe(1);
     expect(after.cost.spentUsd - spent, "one charge in all").toBeCloseTo(PRICE_4K_USD, 6);
   });
+
+  // What happened is that the render's file could not be used: the row says so, and does not send
+  // the architect to export and add their view again, which would not help.
+  test("4K fails: what the row says is about the render, not a request to export the view again", async ({ page, request }) => {
+    const { project, inputs, state } = await seed(request, "Deliver 4K fails, reason", [["street-side.jpg", STREET_BYTES]], 1);
+    const render = rendersOf(state, inputs[0]!)[0]!;
+    const file = join(projectFolder(project.id), render.relPath);
+    const original = readFileSync(file);
+    writeFileSync(file, original.subarray(0, Math.floor(original.length / 3)));
+
+    await openDeliver(page, project.url);
+    const before = await renderRow(page, STREET).innerText();
+    const answered = page.waitForResponse((response) => response.request().method() === "POST" && response.url().includes(`/api/projects/${project.id}/renders`));
+    await control(renderRow(page, STREET), DOWNLOAD_4K).first().click();
+    expect((await answered).ok(), "the 4K request failed").toBe(false);
+
+    const added = async () => sentences(await renderRow(page, STREET).innerText()).filter((s) => !before.includes(s));
+    await expect.poll(added, { message: "the row says what happened, in a sentence" }).not.toEqual([]);
+    const said = (await added()).join(" ");
+    expect(said, "the reason is about the render").toMatch(/\brender/i);
+    expect(said, "the reason does not ask for the view to be exported or added again").not.toMatch(/\bexport|\bin model\b|add (it|the view) again/i);
+  });
+});
+
+// =============================================================================================
+// Scope: a 4K file made during this visit counts as made at once. The reply to "Download 4K" says
+// the file exists; the row shows it ready from then on, also when the project's live updates do
+// not arrive, and a second download asks for nothing new.
+// =============================================================================================
+
+test("4K: once the reply says the 4K file exists the row shows it ready and keeps it so, even when the project's live updates do not arrive; a second download makes and charges nothing", async ({ page, request }) => {
+  const { project, state } = await seed(request, "Deliver 4K without live updates", [["street-side.jpg", STREET_BYTES]], 1);
+  const spent = state.cost.spentUsd;
+  await openDeliver(page, project.url);
+  // From here on the server's own update of the render never reaches the page.
+  await page.evaluate(() => ((window as unknown as { __eventSources?: EventSource[] }).__eventSources ?? []).forEach((source) => source.close()));
+
+  const first = page.waitForEvent("download");
+  await control(renderRow(page, STREET), DOWNLOAD_4K).first().click();
+  expect((await first).suggestedFilename()).toMatch(/^street-side-v1\b.*4k/i);
+  await expect(renderRow(page, STREET), "the row shows the 4K file is ready").toContainText(/4K ready/i);
+  await page.waitForTimeout(1_500);
+  await expect(renderRow(page, STREET), "it stays ready").toContainText(/4K ready/i);
+  await expect(renderRow(page, STREET), "and states no price").not.toContainText(PRICE_4K);
+
+  const second = page.waitForEvent("download");
+  await control(renderRow(page, STREET), DOWNLOAD_4K).first().click();
+  expect((await second).suggestedFilename()).toMatch(/^street-side-v1\b.*4k/i);
+  await page.waitForTimeout(500);
+  const after = await stateOf(request, project.id);
+  expect(upscales(after), "one 4K file").toBe(1);
+  expect(after.cost.spentUsd - spent, "one charge").toBeCloseTo(PRICE_4K_USD, 6);
+});
+
+// =============================================================================================
+// Scope: the rail's Download saves the selected row. A selected view without a render has no row,
+// so the rail's Download and its key save nothing; once a view with a render is chosen, they do.
+// =============================================================================================
+
+test("select: with a view selected that has no render, the rail's Download and its key save nothing, while other views have renders; choosing a row with a render makes them save it", async ({ page, request }) => {
+  const { project } = await seed(request, "Deliver select no render", [["street-side.jpg", STREET_BYTES]], 1);
+  const garden = await upload(request, project.id, "garden-side.jpg", STREET_BYTES); // no render
+  const download = (await phases()).phaseTools("deliver").find((tool) => /^download\b/i.test(tool.name));
+  expect(download, "Deliver's rail has a Download tool").toBeTruthy();
+  const downloads: Download[] = [];
+  page.on("download", (saved) => downloads.push(saved));
+  const log = requestLog(page);
+
+  await openDeliver(page, project.url, `&view=${garden.id}`);
+  await expect(page).toHaveURL(inAddress(garden));
+  await railTool(page, /^Download\b/).click({ force: true });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.type(download!.shortcut);
+  await page.waitForTimeout(1_000);
+  expect(downloads.map((saved) => saved.suggestedFilename()), "nothing was saved for a view without a render").toEqual([]);
+  expect(fourKRequests(log, project.id), "requests for or of a 4K file").toEqual({ files: [], made: [] });
+
+  await renderRow(page, STREET).getByText(STREET).first().click();
+  await expect(page).toHaveURL(/[?&]view=/);
+  await expect(page).not.toHaveURL(inAddress(garden));
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const saving = page.waitForEvent("download");
+  await page.keyboard.type(download!.shortcut);
+  expect((await saving).suggestedFilename(), "the key saves the chosen row").toBe("street-side-v1.jpg");
 });
 
 // =============================================================================================
