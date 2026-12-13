@@ -4,10 +4,9 @@ import { useSearchParams } from "next/navigation";
 import { memo, useMemo, useRef } from "react";
 import type { Artifact, InputFile, Job } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
-import { activeRenderJob, renderFilters, viewRenderState, type RenderFilter } from "@/lib/render-states";
+import { activeRenderJob, renderFilters, viewRenderState, viewRenders, type RenderFilter } from "@/lib/render-states";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { RenderTile, type OpenView, type TileEntry } from "./render-tile";
-import type { RenderGroup } from "./renders";
 import { useTileImageWidth } from "./tile-images";
 import { cx } from "./ui";
 
@@ -19,7 +18,6 @@ type Props = {
   views: InputFile[];
   artifacts: Artifact[];
   jobs: Job[];
-  groups: RenderGroup[];
   onOpen: OpenView;
   /** Opens the selected view, or else the first, on its own. */
   onOneView: () => void;
@@ -27,29 +25,33 @@ type Props = {
 };
 
 /** Render, all views: one tile per view, in the order of the views panel, each saying where its view stands. */
-export const RenderCanvas = memo(function RenderCanvas({ projectId, views, artifacts, jobs, groups, onOpen, onOneView, hrefFor }: Props) {
-  const entries = useMemo((): TileEntry[] => {
-    const bySource = new Map(groups.map((group) => [group.source, group]));
-    return views.map((view) => {
-      const group = bySource.get(view.relPath);
-      const state = viewRenderState(view, artifacts, jobs);
-      return {
-        view,
-        chosen: group?.chosen ?? null,
-        version: group ? group.versions.indexOf(group.chosen) + 1 : 0,
-        versions: group?.versions.length ?? 0,
-        state,
-        job: state.key === "rendering" ? activeRenderJob(view, jobs) : null,
-      };
-    });
-  }, [views, groups, artifacts, jobs]);
+export const RenderCanvas = memo(function RenderCanvas({ projectId, views, artifacts, jobs, onOpen, onOneView, hrefFor }: Props) {
+  const entries = useMemo(
+    (): TileEntry[] =>
+      views.map((view) => {
+        const { renders, chosen, version } = viewRenders(view, artifacts);
+        const state = viewRenderState(view, artifacts, jobs);
+        return { view, chosen, version, versions: renders.length, state, job: state.key === "rendering" ? activeRenderJob(view, jobs) : null };
+      }),
+    [views, artifacts, jobs],
+  );
   const nothingYet = entries.every(({ state }) => state.key === "not-rendered" || state.key === "failed");
 
   return (
     <>
+      {/* While nothing is rendered the line under the title, of about the same length, leads to Look, so nothing below it moves when the renders come. */}
       <PhaseHeader
         title="Render"
-        lead="All your views side by side, to check they look alike. Choose one to see it on its own."
+        lead={
+          views.length > 0 && nothingYet ? (
+            <>
+              Nothing is rendered yet. The renders of every view start in Look, in one look.{" "}
+              <PhaseLink href={hrefFor({ phase: "look" })}>Go to Look</PhaseLink>
+            </>
+          ) : (
+            "All your views side by side, to check they look alike. Choose one to see it on its own."
+          )
+        }
         actions={views.length > 0 ? <ViewSwitch onOneView={onOneView} /> : undefined}
       />
       {views.length === 0 ? (
@@ -59,15 +61,7 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, artif
           action={<PhaseLink href={hrefFor({ phase: "model" })}>Add views</PhaseLink>}
         />
       ) : (
-        <>
-          {nothingYet && (
-            <p className="mb-4 text-[13px] text-ink-soft">
-              Nothing is rendered yet. The renders start from Look, once the look is settled.{" "}
-              <PhaseLink href={hrefFor({ phase: "look" })}>Go to Look</PhaseLink>
-            </p>
-          )}
-          <RenderGrid projectId={projectId} entries={entries} onOpen={onOpen} />
-        </>
+        <RenderGrid projectId={projectId} entries={entries} onOpen={onOpen} />
       )}
     </>
   );
@@ -129,7 +123,7 @@ function RenderGrid({ projectId, entries, onOpen }: { projectId: string; entries
       <ul
         ref={list}
         aria-label={!current || current.key === "all" ? "All views" : `${current.label} views`}
-        className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5"
+        className="grid grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))] items-start gap-3.5"
       >
         {shown.map((entry, index) => (
           <RenderTile key={entry.view.id} projectId={projectId} entry={entry} eager={index < EAGER} imageWidth={imageWidth} onOpen={onOpen} />

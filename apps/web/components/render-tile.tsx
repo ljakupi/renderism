@@ -4,7 +4,7 @@ import { CircleAlert, Images } from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import type { Artifact, InputFile, Job } from "@renderism/core";
 import { isImageName, thumbUrl } from "@/lib/client";
-import { timeLeft, type RenderState } from "@/lib/render-states";
+import { secondsLeft, statedSeconds, timeLeft, type RenderState } from "@/lib/render-states";
 import { TILE } from "./pending-tiles";
 import { DOUBTFUL, structureOf, webOf } from "./renders";
 import { tileBox, tileSources } from "./tile-images";
@@ -41,20 +41,64 @@ const sameState = (a: RenderState, b: RenderState) =>
 export const sameEntry = (a: TileEntry, b: TileEntry) =>
   a.view === b.view && a.chosen === b.chosen && a.version === b.version && a.versions === b.versions && a.job === b.job && sameState(a.state, b.state);
 
+type Picture = { relPath: string; alt: string; dim: boolean };
+
+/** The picture a tile shows: the original, greyed, while rendering; else the chosen render; else none. */
+function pictureOf({ view, chosen, state }: TileEntry): Picture | null {
+  if (state.key === "rendering") return isImageName(view.filename) ? { relPath: view.relPath, alt: "", dim: true } : null;
+  return chosen ? { relPath: webOf(chosen), alt: `Render: ${view.filename}`, dim: false } : null;
+}
+
+/**
+ * The entry a tile shows. An entry with another picture (a new version, or the original when a
+ * render starts) is shown only once its file is loaded and decoded, so until then the tile keeps
+ * the previous picture with its own caption and progress, and never shows an empty box.
+ */
+function useShownEntry(projectId: string, entry: TileEntry, imageWidth: number | null): TileEntry {
+  const [shown, setShown] = useState(entry);
+  const next = pictureOf(entry);
+  const current = pictureOf(shown);
+  const waiting = imageWidth !== null && next !== null && current !== null && next.relPath !== current.relPath;
+  // Nothing to wait for: show the entry at once (an update during render, before anything is drawn).
+  if (!waiting && shown !== entry) setShown(entry);
+
+  const waitFor = waiting ? next.relPath : null;
+  useEffect(() => {
+    if (waitFor === null || imageWidth === null) return;
+    let current = true;
+    const loading = new Image();
+    loading.sizes = `${imageWidth}px`;
+    loading.srcset = tileSources(projectId, waitFor, imageWidth);
+    loading.src = thumbUrl(projectId, "tile", waitFor);
+    // A file that cannot be decoded is swapped in all the same, and shows as one that cannot be shown.
+    void loading.decode().catch(() => {}).then(() => {
+      if (current) setShown(entry);
+    });
+    return () => {
+      current = false;
+    };
+  }, [projectId, waitFor, imageWidth, entry]);
+
+  return waiting ? shown : entry;
+}
+
 type Props = { projectId: string; entry: TileEntry; eager: boolean; imageWidth: number | null; onOpen: OpenView };
 
 /** One view in the Render grid: its picture, its name, which version is shown and where it stands. */
 export const RenderTile = memo(
-  function RenderTile({ projectId, entry, eager, imageWidth, onOpen }: Props) {
+  function RenderTile({ projectId, entry: latest, eager, imageWidth, onOpen }: Props) {
+    const entry = useShownEntry(projectId, latest, imageWidth);
     const { view, chosen, version, versions, state, job } = entry;
     const rendering = state.key === "rendering";
     // The box comes from the stored size of what fills it: the render's own, or the view's before it has one.
-    const { ratio, contain } = tileBox(chosen ? { width: numberOf(chosen.meta.width), height: numberOf(chosen.meta.height) } : view);
-    const picture: Picture | null = rendering
-      ? isImageName(view.filename) ? { relPath: view.relPath, alt: "", dim: true } : null
-      : chosen ? { relPath: webOf(chosen), alt: `Render: ${view.filename}`, dim: false } : null;
+    const renderSize = chosen && { width: numberOf(chosen.meta.width), height: numberOf(chosen.meta.height) };
+    const { ratio, contain } = tileBox(renderSize?.width && renderSize.height ? renderSize : view);
+    const picture = pictureOf(entry);
     const note = !rendering && chosen ? noteOf(chosen) : null;
-    const detail = rendering ? `Version ${versions + 1}` : version > 0 ? `Version ${version} of ${versions}` : "No version yet";
+    const failed = state.key === "failed" ? state.reason : null;
+    const detail = rendering
+      ? `Version ${versions + 1}`
+      : version > 0 ? `Version ${version} of ${versions}` : "No version yet";
 
     return (
       <li className={`${TILE} border-line`}>
@@ -63,8 +107,14 @@ export const RenderTile = memo(
             {picture ? (
               <TileImage projectId={projectId} picture={picture} ratio={ratio} contain={contain} eager={eager} imageWidth={imageWidth} />
             ) : (
-              <span className="flex w-full items-center justify-center rounded-md bg-sunken" style={{ aspectRatio: ratio }}>
-                {state.key === "failed" ? <CircleAlert className="size-4 text-bad" aria-hidden /> : <Images className="size-4 text-ink-faint" aria-hidden />}
+              // A failure without a render says why in the box its render would fill, so the tile keeps its size.
+              <span className="flex w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-md bg-sunken px-4 text-center" style={{ aspectRatio: ratio }}>
+                {failed && (
+                  <>
+                    <CircleAlert className="size-4 shrink-0 text-bad" aria-hidden />
+                    <span className="line-clamp-4 text-xs leading-snug text-ink-soft" title={failed}>{failed}</span>
+                  </>
+                )}
               </span>
             )}
           </button>
@@ -77,23 +127,47 @@ export const RenderTile = memo(
         <div className="flex items-center gap-2 pb-1 pl-1.5 pr-1 pt-2">
           <div className="min-w-0 flex-1 leading-tight">
             <p className="truncate text-[13px] font-medium" title={view.filename}>{view.filename}</p>{" "}
-            <p className="figures mt-0.5 truncate text-xs text-ink-faint">{detail}</p>
+            {failed && picture ? (
+              // With an earlier version shown, the reason takes the version's line; its tooltip holds all of it.
+              <p className="mt-0.5 truncate text-xs text-bad" title={failed}>{failed}</p>
+            ) : (
+              <p className="figures mt-0.5 truncate text-xs text-ink-faint">{detail}</p>
+            )}
           </div>{" "}
           {!rendering && Boolean(chosen?.meta.hires) && <><Badge tone="good">4K ready</Badge>{" "}</>}
           <Badge tone={STATE_TONE[state.key]}>{state.label}</Badge>
-        </div>{" "}
-        {state.key === "failed" && <p className="px-1.5 pb-1.5 text-xs leading-snug text-bad">{state.reason}</p>}
+        </div>
       </li>
     );
   },
   (a, b) => a.projectId === b.projectId && a.eager === b.eager && a.imageWidth === b.imageWidth && a.onOpen === b.onOpen && sameEntry(a.entry, b.entry),
 );
 
+/**
+ * The time left of a running render: what its own status line says the current step takes,
+ * counted down from when that line arrived; else worked out from its pace once that is known.
+ */
+function useTimeLeft(job: Job): string | null {
+  const [now, setNow] = useState(() => Date.now());
+  const [step, setStep] = useState({ message: job.message, since: now });
+  if (step.message !== job.message) setStep({ message: job.message, since: Date.now() });
+  const running = job.status === "running";
+  // Ticks only this line, once a second, while the render runs.
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+
+  if (!running) return null;
+  const stated = statedSeconds(job.message);
+  return stated === null ? timeLeft(job, now) : secondsLeft(Math.max(0, stated - (now - step.since) / 1000));
+}
+
 /** Over the greyed original: how far the render is, and the time left once it can be told. */
 function Progress({ job, name }: { job: Job; name: string }) {
   const percent = Math.round(Math.min(1, Math.max(0, job.progress)) * 100);
-  // Worked out when the progress arrives; a tile re-renders only when its own render moves on.
-  const left = timeLeft(job, Date.now());
+  const left = useTimeLeft(job);
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-ink">
       <span className="text-[13px] font-medium">{job.status === "queued" ? "Waiting to start" : "Rendering"}</span>
@@ -112,45 +186,13 @@ function Progress({ job, name }: { job: Job; name: string }) {
   );
 }
 
-type Picture = { relPath: string; alt: string; dim: boolean };
-const samePicture = (a: Picture, b: Picture) => a.relPath === b.relPath && a.alt === b.alt && a.dim === b.dim;
-
 type ImageProps = { projectId: string; picture: Picture; ratio: number; contain: boolean; eager: boolean; imageWidth: number | null };
 
-/**
- * A tile's thumbnail. A new picture (a new version, or the original while rendering) replaces the
- * one shown only once its file is loaded and decoded, so the tile never shows an empty box.
- */
+/** A tile's thumbnail, or a sentence in its box when the file cannot be shown. */
 function TileImage({ projectId, picture, ratio, contain, eager, imageWidth }: ImageProps) {
-  const [shown, setShown] = useState(picture);
-  const [failed, setFailed] = useState(false);
-  const { relPath, alt, dim } = picture;
-
-  useEffect(() => {
-    const next = { relPath, alt, dim };
-    if (samePicture(next, shown)) return;
-    if (imageWidth === null) {
-      setFailed(false);
-      setShown(next);
-      return;
-    }
-    let current = true;
-    const loading = new Image();
-    loading.sizes = `${imageWidth}px`;
-    loading.srcset = tileSources(projectId, relPath, imageWidth);
-    loading.src = thumbUrl(projectId, "tile", relPath);
-    // A file that cannot be decoded is swapped in all the same, and shows as one that cannot be shown.
-    void loading.decode().catch(() => {}).then(() => {
-      if (!current) return;
-      setFailed(false);
-      setShown(next);
-    });
-    return () => {
-      current = false;
-    };
-  }, [projectId, relPath, alt, dim, shown, imageWidth]);
-
-  if (failed) {
+  /** The file that could not be read; a new picture gets its own try. */
+  const [unreadable, setUnreadable] = useState<string | null>(null);
+  if (unreadable === picture.relPath) {
     return (
       <span className="flex w-full flex-col items-center justify-center gap-1.5 rounded-md bg-sunken text-[13px] text-ink-faint" style={{ aspectRatio: ratio }}>
         <Images className="size-4" aria-hidden />
@@ -165,12 +207,12 @@ function TileImage({ projectId, picture, ratio, contain, eager, imageWidth }: Im
       loading={eager ? "eager" : "lazy"}
       decoding="async"
       sizes={imageWidth === null ? undefined : `${imageWidth}px`}
-      srcSet={imageWidth === null ? undefined : tileSources(projectId, shown.relPath, imageWidth)}
-      src={imageWidth === null ? undefined : thumbUrl(projectId, "tile", shown.relPath)}
-      alt={shown.alt}
-      onError={() => setFailed(true)}
+      srcSet={imageWidth === null ? undefined : tileSources(projectId, picture.relPath, imageWidth)}
+      src={imageWidth === null ? undefined : thumbUrl(projectId, "tile", picture.relPath)}
+      alt={picture.alt}
+      onError={() => setUnreadable(picture.relPath)}
       // The greyed original is a small file, so the filter is cheap; never on a render.
-      className={cx("block h-auto w-full rounded-md bg-sunken", shown.dim && "opacity-45 grayscale")}
+      className={cx("block h-auto w-full rounded-md bg-sunken", picture.dim && "opacity-45 grayscale")}
       style={{ aspectRatio: ratio, objectFit: contain ? "contain" : "cover" }}
     />
   );

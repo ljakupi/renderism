@@ -48,7 +48,7 @@ export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "acce
   return (
     <span
       className={cx(
-        "inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium",
+        "inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-full px-2 text-xs font-medium",
         tone === "neutral" && "bg-sunken text-ink-soft",
         tone === "accent" && "bg-accent-soft text-accent",
         tone === "good" && "bg-good-soft text-good",

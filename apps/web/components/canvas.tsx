@@ -9,9 +9,10 @@ import { ReferencePhotos } from "./references";
 import { Button, ErrorNote } from "./ui";
 
 /** The page title of a phase, with one line on what the phase is for; `aside` is a figure beside it, `actions` its controls. */
-export function PhaseHeader({ title, lead, aside, actions }: { title: string; lead: string; aside?: ReactNode; actions?: ReactNode }) {
+export function PhaseHeader({ title, lead, aside, actions }: { title: string; lead: ReactNode; aside?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex items-end justify-between gap-4">
+    // Wraps on a narrow canvas: the controls go under the title rather than squeezing its line.
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div className="min-w-0">
         <h2 className="display text-[30px]">{title}</h2>
         <p className="mt-2 text-[13px] text-ink-soft">{lead}</p>
