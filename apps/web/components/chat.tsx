@@ -236,10 +236,11 @@ function ToolRow({ data, projectId, onOpenImage }: { data: Record<string, any>; 
           {data.output && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-line p-2.5 font-mono text-[11.5px] leading-relaxed text-ink-soft">{data.output}</pre>}
         </div>
       )}
+      {/* The button gets its width up front: sized by its content, it would be 0 px wide until the image arrived and then jump. */}
       {images.map((relPath) => (
-        <button key={relPath} onClick={() => onOpenImage(relPath)} className="ml-8 mt-1.5 block overflow-hidden rounded-xl border border-line">
+        <button key={relPath} onClick={() => onOpenImage(relPath)} className="ml-8 mt-1.5 block w-[min(360px,calc(100%-2rem))] overflow-hidden rounded-xl border border-line">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={fileUrl(projectId, displayPath(relPath))} alt={data.summary} className="block aspect-[16/9] w-full max-w-[360px] bg-sunken object-cover" />
+          <img src={fileUrl(projectId, displayPath(relPath))} alt={data.summary} className="block aspect-[16/9] w-full bg-sunken object-cover" />
         </button>
       ))}
     </div>

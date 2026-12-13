@@ -33,6 +33,13 @@ function noteOf(render: Artifact): string | null {
   return structure !== undefined && structure < DOUBTFUL ? "Check geometry" : null;
 }
 
+/**
+ * The lowest an image box gets, whatever the image's proportions: enough for the longest failure
+ * reason the code writes (about 190 characters at 12 px) in the narrowest tile. A flatter image is
+ * shown whole inside it. Every tile reserves it, failed or not, so nothing moves when a render fails.
+ */
+const LOWEST_BOX = 108;
+
 const STATE_TONE = { "not-rendered": "neutral", rendering: "accent", rendered: "neutral", failed: "bad" } as const;
 
 /** Tiles compare their entries field by field: a progress event replaces only the entry of the view it is about. */
@@ -92,7 +99,10 @@ export const RenderTile = memo(
     const rendering = state.key === "rendering";
     // The box comes from the stored size of what fills it: the render's own, or the view's before it has one.
     const renderSize = chosen && { width: numberOf(chosen.meta.width), height: numberOf(chosen.meta.height) };
-    const { ratio, contain } = tileBox(renderSize?.width && renderSize.height ? renderSize : view);
+    const box = tileBox(renderSize?.width && renderSize.height ? renderSize : view);
+    const ratio = box.ratio;
+    // Where the box is held at its lowest, the image no longer has the box's proportions.
+    const contain = box.contain || (imageWidth !== null && imageWidth / ratio < LOWEST_BOX);
     const picture = pictureOf(entry);
     const note = !rendering && chosen ? noteOf(chosen) : null;
     const failed = state.key === "failed" ? state.reason : null;
@@ -114,7 +124,7 @@ export const RenderTile = memo(
             {picture ? (
               <TileImage projectId={projectId} picture={picture} ratio={ratio} contain={contain} eager={eager} imageWidth={imageWidth} />
             ) : (
-              <span className="block w-full rounded-md bg-sunken" style={{ aspectRatio: ratio }} />
+              <span className="block w-full rounded-md bg-sunken" style={{ aspectRatio: ratio, minHeight: LOWEST_BOX }} />
             )}
           </button>
           {failed && <Reason id={reasonId} reason={failed} overRender={picture !== null} />}
@@ -148,7 +158,7 @@ function Reason({ id, reason, overRender }: { id: string; reason: string; overRe
       id={id}
       className={cx(
         "pointer-events-none absolute px-2.5 py-1.5 text-xs leading-snug text-ink",
-        overRender ? "inset-x-0 bottom-0 rounded-b-md border-t border-line bg-surface" : "inset-0 flex items-center justify-center text-center",
+        overRender ? "inset-x-0 bottom-0 max-h-full rounded-b-md border-t border-line bg-surface" : "inset-0 flex items-center justify-center text-center",
       )}
     >
       <span>
@@ -210,7 +220,7 @@ function TileImage({ projectId, picture, ratio, contain, eager, imageWidth }: Im
   const [unreadable, setUnreadable] = useState<string | null>(null);
   if (unreadable === picture.relPath) {
     return (
-      <span className="flex w-full flex-col items-center justify-center gap-1.5 rounded-md bg-sunken text-[13px] text-ink-faint" style={{ aspectRatio: ratio }}>
+      <span className="flex w-full flex-col items-center justify-center gap-1.5 rounded-md bg-sunken text-[13px] text-ink-faint" style={{ aspectRatio: ratio, minHeight: LOWEST_BOX }}>
         <Images className="size-4" aria-hidden />
         This image can&apos;t be shown
       </span>
@@ -229,7 +239,7 @@ function TileImage({ projectId, picture, ratio, contain, eager, imageWidth }: Im
       onError={() => setUnreadable(picture.relPath)}
       // The greyed original is a small file, so the filter is cheap; never on a render.
       className={cx("block h-auto w-full rounded-md bg-sunken", picture.dim && "opacity-45 grayscale")}
-      style={{ aspectRatio: ratio, objectFit: contain ? "contain" : "cover" }}
+      style={{ aspectRatio: ratio, minHeight: LOWEST_BOX, objectFit: contain ? "contain" : "cover" }}
     />
   );
 }
