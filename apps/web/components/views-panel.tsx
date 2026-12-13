@@ -42,12 +42,12 @@ type Props = {
   open: boolean;
   onToggle: () => void;
   hrefFor: (to: Destination) => string;
-  /** Called with the view chosen in the panel, after it is selected; the Render phase opens it. */
-  onChoose?: (viewId: string) => void;
+  /** Where choosing a view leads: it is selected, and in Render shown on its own. */
+  viewHref: (viewId: string) => string;
 };
 
 /** The list of views beside the tool rail: the same place and order in every phase. */
-export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, open, onToggle, hrefFor, onChoose }: Props) {
+export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, open, onToggle, hrefFor, viewHref }: Props) {
   if (!open) {
     return (
       <aside aria-label="Views" className="shrink-0 py-3 pl-3">
@@ -93,11 +93,8 @@ export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, 
               return (
                 <li key={row.id}>
                   <a
-                    href={hrefFor({ view: row.id })}
-                    onClick={(event) => {
-                      followInPlace(event);
-                      if (event.defaultPrevented) onChoose?.(row.id);
-                    }}
+                    href={viewHref(row.id)}
+                    onClick={followInPlace}
                     aria-current={current ? "true" : undefined}
                     className={cx(
                       "flex items-center gap-2.5 rounded-xl border p-1.5",

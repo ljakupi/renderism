@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Check, ChevronRight, Square, X } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, Images, Square, X } from "lucide-react";
 import { createContext, memo, use, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import type { Approval, ChatMessage } from "@renderism/core";
@@ -41,9 +41,17 @@ export type ChatState = Pick<ViewState, "project" | "messages" | "approvals" | "
  */
 export const RunningJobMessage = createContext("");
 
-export const Chat = memo(function Chat({ state, onOpenImage }: { state: ChatState; onOpenImage: (relPath: string) => void }) {
+/** The view and version on screen in One view, which a message is about unless the chip is removed. */
+export type ChatAbout = { view: string; version: number; render: string };
+
+type ChatProps = { state: ChatState; about: ChatAbout | null; onOpenImage: (relPath: string) => void };
+
+export const Chat = memo(function Chat({ state, about, onOpenImage }: ChatProps) {
   const projectId = state.project.id;
   const [draft, setDraft] = useState("");
+  /** The render whose chip was removed for the next message; another version brings the chip back. */
+  const [removedFor, setRemovedFor] = useState<string | null>(null);
+  const chip = about && removedFor !== about.render ? about : null;
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -77,8 +85,9 @@ export const Chat = memo(function Chat({ state, onOpenImage }: { state: ChatStat
     setError("");
     setSending(true);
     try {
-      await api(`/api/projects/${projectId}/chat`, { method: "POST", json: { text: value } });
+      await api(`/api/projects/${projectId}/chat`, { method: "POST", json: { text: value, ...(chip ? { about: { render: chip.render } } : {}) } });
       setDraft("");
+      setRemovedFor(null);
       pinned.current = true;
     } catch (e) {
       setError((e as Error).message);
@@ -148,6 +157,7 @@ export const Chat = memo(function Chat({ state, onOpenImage }: { state: ChatStat
       <form onSubmit={onSubmit} className="shrink-0 border-t border-line p-3">
         <ErrorNote>{error}</ErrorNote>
         {outOfBudget && !error && <ErrorNote>The project budget is used up. Raise it in the project settings to continue.</ErrorNote>}
+        {chip && <AboutChip about={chip} onRemove={() => setRemovedFor(chip.render)} />}
         <div className="mt-2 flex items-end gap-2">
           <Textarea
             value={draft}
@@ -172,6 +182,29 @@ export const Chat = memo(function Chat({ state, onOpenImage }: { state: ChatStat
     </>
   );
 });
+
+/** What the next message is about: the view and version on screen. */
+function AboutChip({ about, onRemove }: { about: ChatAbout; onRemove: () => void }) {
+  const name = `${about.view} · version ${about.version}`;
+  return (
+    <div className="mt-2 flex">
+      <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-trace-line bg-trace-soft py-0.5 pl-2 pr-0.5 text-xs text-ink">
+        <Images className="size-4 shrink-0" aria-hidden />
+        <span className="truncate" title={name}>{about.view}</span>
+        <span className="figures shrink-0">· version {about.version}</span>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Remove ${name} from the next message`}
+          title="Send the next message without it"
+          className="flex size-6 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-surface hover:text-ink"
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      </span>
+    </div>
+  );
+}
 
 /** The line under the transcript while the agent works: what its running job says, or what it is doing. */
 function AgentStatus({ fromJob, activity }: { fromJob: boolean; activity: string | undefined }) {

@@ -34,16 +34,19 @@ const SELECT: Tool = { id: "select", name: "Select", shortcut: "V", kind: "mode"
 const ADD_VIEWS: Tool = { id: "add-views", name: "Add views", shortcut: "U", kind: "action" };
 const ADD_MODEL_FILE: Tool = { id: "add-model-file", name: "Add a model file", shortcut: "M", kind: "action" };
 const COMPARE: Tool = { id: "compare", name: "Compare with the original", shortcut: "C", kind: "action" };
-const DOWNLOAD: Tool = { id: "download", name: "Download the chosen version", shortcut: "D", kind: "action" };
+const DOWNLOAD: Tool = { id: "download", name: "Download this version", shortcut: "D", kind: "action" };
+const ZOOM_IN: Tool = { id: "zoom-in", name: "Zoom in", shortcut: "+", kind: "action" };
+const ZOOM_OUT: Tool = { id: "zoom-out", name: "Zoom out", shortcut: "-", kind: "action" };
+const FIT: Tool = { id: "fit", name: "Fit to the canvas", shortcut: "0", kind: "action" };
 
 /** The assistant's button, at the foot of the rail in every phase. */
 export const ASSISTANT_TOOL: Tool = { id: "assistant", name: "Assistant", shortcut: "A", kind: "action" };
 
-// Only tools that work today. Marking a region (#42), approving (#41) and zooming come with their issues.
+// Only tools that work today. Marking a region (#42) and approving (#41) come with their issues.
 const TOOLS: Record<PhaseKey, readonly Tool[]> = {
   model: [SELECT, ADD_VIEWS, ADD_MODEL_FILE],
   look: [SELECT],
-  render: [SELECT, COMPARE, DOWNLOAD],
+  render: [SELECT, COMPARE, ZOOM_IN, ZOOM_OUT, FIT, DOWNLOAD],
   deliver: [SELECT],
 };
 
@@ -51,7 +54,8 @@ export const phaseTools = (phase: PhaseKey): readonly Tool[] => TOOLS[phase];
 
 /** The tool of a phase, or the assistant, that a key stands for. */
 export function toolForKey(phase: PhaseKey, key: string): Tool | undefined {
-  const wanted = key.toLowerCase();
+  // "=" is the unshifted "+" key on most keyboards.
+  const wanted = key === "=" ? "+" : key.toLowerCase();
   return [...TOOLS[phase], ASSISTANT_TOOL].find((tool) => tool.shortcut.toLowerCase() === wanted);
 }
 

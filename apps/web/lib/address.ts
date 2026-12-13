@@ -4,45 +4,59 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useMemo, type MouseEvent } from "react";
 import { isPhase, type PhaseKey } from "./phases";
 
-export type Destination = { phase?: PhaseKey; view?: string | null };
+/**
+ * Where to go. `view` selects a view (null: none). `one` opens Render's One view (true) or goes
+ * back to All views (false); `version` is the version shown there, counted from 1 (null: the
+ * chosen one). Left out, each keeps what the address holds, except that another view forgets the
+ * version of the view before it.
+ */
+export type Destination = { phase?: PhaseKey; view?: string | null; one?: boolean; version?: number | null };
+
+/** The address (its query, "?...") that `to` leads to from `search`, the query of the address now. */
+export function addressFrom(search: string, phase: PhaseKey, to: Destination): string {
+  const params = new URLSearchParams(search);
+  const viewNow = params.get("view");
+  params.set("phase", to.phase ?? phase);
+  const view = to.view === undefined ? viewNow : to.view;
+  if (view) params.set("view", view);
+  else params.delete("view");
+  if (to.one === true) params.set("show", "one");
+  if (to.one === false) params.delete("show");
+  if (typeof to.version === "number" && to.version > 0 && to.one !== false) params.set("version", String(to.version));
+  else if (to.version === null || to.one === false || view !== viewNow) params.delete("version");
+  return `?${params.toString()}`;
+}
 
 /**
- * The phase and the selected view, kept in the address (?phase=look&view=<id>) so that a reload
- * and a shared link open the same place. Moving between them writes the browser's history
- * directly: the page is not fetched again and the project's event stream stays open.
+ * The phase, the selected view and, in Render, whether one view is shown and which version, kept
+ * in the address (?phase=render&view=<id>&show=one&version=2) so that a reload and a shared link
+ * open the same place. Moving between them writes the browser's history directly: the page is
+ * not fetched again and the project's event stream stays open.
  */
 export function useAddress(fallbackPhase: PhaseKey) {
   const params = useSearchParams();
   const requested = params.get("phase");
   const phase = isPhase(requested) ? requested : fallbackPhase;
   const viewId = params.get("view");
+  const oneView = params.get("show") === "one";
+  const version = Number(params.get("version")) || null;
 
-  const hrefFor = useCallback(
-    (to: Destination) => {
-      const search = new URLSearchParams(params.toString());
-      search.set("phase", to.phase ?? phase);
-      const view = to.view === undefined ? viewId : to.view;
-      if (view) search.set("view", view);
-      else search.delete("view");
-      return `?${search.toString()}`;
-    },
-    [params, phase, viewId],
-  );
-  const go = useCallback((to: Destination) => window.history.pushState(null, "", hrefFor(to)), [hrefFor]);
+  const hrefFor = useCallback((to: Destination) => addressFrom(params.toString(), phase, to), [params, phase]);
 
-  return useMemo(() => ({ phase, viewId, hrefFor, go }), [phase, viewId, hrefFor, go]);
+  return useMemo(() => ({ phase, viewId, oneView, version, hrefFor }), [phase, viewId, oneView, version, hrefFor]);
 }
 
 /**
- * Select a view in the address, keeping the rest of it: one step in the history, none when the
- * view is already selected (a link to it was just followed). It reads the address when called, so
- * a handler that uses it stays the same function while the address changes.
+ * Go to `to` from the address as it is when called (so a handler that uses it stays the same
+ * function while the address changes): one step in the history, or with `replace` none. Nothing
+ * happens when the address would not change.
  */
-export function selectView(viewId: string) {
-  const search = new URLSearchParams(window.location.search);
-  if (search.get("view") === viewId) return;
-  search.set("view", viewId);
-  window.history.pushState(null, "", `?${search.toString()}`);
+export function navigate(to: Destination, { replace = false }: { replace?: boolean } = {}) {
+  const requested = new URLSearchParams(window.location.search).get("phase");
+  const next = addressFrom(window.location.search, isPhase(requested) ? requested : (to.phase ?? "render"), to);
+  if (next === window.location.search) return;
+  if (replace) window.history.replaceState(null, "", next);
+  else window.history.pushState(null, "", next);
 }
 
 /**

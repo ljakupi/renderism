@@ -54,7 +54,7 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, artif
             "All your views side by side, to check they look alike. Choose one to see it on its own."
           )
         }
-        actions={views.length > 0 ? <ViewSwitch onOneView={onOneView} /> : undefined}
+        actions={views.length > 0 ? <ViewSwitch one={false} onOneView={onOneView} /> : undefined}
       />
       {views.length === 0 ? (
         <EmptyPhase
@@ -69,15 +69,17 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, artif
   );
 });
 
-/** All views or one view. All views is where this canvas is; One view opens a view on its own. */
-function ViewSwitch({ onOneView }: { onOneView: () => void }) {
+/** All views or one view, in the heading of Render. The option not shown goes to the other. */
+export function ViewSwitch({ one, onAllViews, onOneView }: { one: boolean; onAllViews?: () => void; onOneView?: () => void }) {
   const option = "rounded-md px-3 py-1 text-[13px]";
+  const chosen = cx(option, "bg-surface font-medium text-ink ring-1 ring-line");
+  const other = cx(option, "text-ink-soft hover:text-ink");
   return (
-    <div role="group" aria-label="How many views to show" className="inline-flex rounded-lg bg-sunken p-0.5">
-      <button type="button" aria-pressed className={cx(option, "bg-surface font-medium text-ink ring-1 ring-line")}>
+    <div role="group" aria-label="How many views to show" className="inline-flex shrink-0 rounded-lg bg-sunken p-0.5">
+      <button type="button" aria-pressed={!one} onClick={one ? onAllViews : undefined} className={one ? other : chosen}>
         All views
       </button>
-      <button type="button" aria-pressed={false} onClick={onOneView} className={cx(option, "text-ink-soft hover:text-ink")}>
+      <button type="button" aria-pressed={one} onClick={one ? undefined : onOneView} className={one ? chosen : other}>
         One view
       </button>
     </div>

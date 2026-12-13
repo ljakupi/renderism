@@ -32,6 +32,14 @@ export function viewRenders(view: InputFile, artifacts: readonly Artifact[]): Vi
   return { renders, chosen, version: chosen ? renders.indexOf(chosen) + 1 : 0 };
 }
 
+/**
+ * The render One view shows: version `version` (counted from 1) when the view has it, else the
+ * chosen one; null for a view without renders.
+ */
+export function shownRender({ renders, chosen }: ViewRenders, version: number | null): Artifact | null {
+  return (version !== null ? renders[version - 1] : undefined) ?? chosen;
+}
+
 /** The view's render jobs, oldest first; making a 4K version is not one of them. */
 function renderJobsOf(view: InputFile, jobs: readonly Job[]): Job[] {
   return oldestFirst(jobs.filter((job) => job.type === "render.view" && payloadText(job, "source") === view.relPath));

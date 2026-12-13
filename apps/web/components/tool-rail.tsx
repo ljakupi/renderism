@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Download, MessageSquare, MousePointer2, SquareSplitHorizontal, Upload, type LucideIcon } from "lucide-react";
+import { Box, Download, Maximize, MessageSquare, MousePointer2, SquareSplitHorizontal, Upload, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { ASSISTANT_TOOL, type Tool } from "@/lib/phases";
 import { cx } from "./ui";
 
@@ -10,6 +10,9 @@ const ICONS: Record<string, LucideIcon> = {
   "add-views": Upload,
   "add-model-file": Box,
   compare: SquareSplitHorizontal,
+  "zoom-in": ZoomIn,
+  "zoom-out": ZoomOut,
+  fit: Maximize,
   download: Download,
   assistant: MessageSquare,
 };
@@ -19,18 +22,20 @@ type Props = {
   /** The selected mode tool. */
   mode: string;
   assistantOpen: boolean;
+  /** Action tools that switch something on, and are on now (compare). */
+  on: Partial<Record<string, boolean>>;
   /** Tools that cannot work at the moment, with the reason their tooltip gives. */
   unavailable: Partial<Record<string, string>>;
   onUse: (tool: Tool) => void;
 };
 
 /** The floating rail on the left: the current phase's tools, and the assistant's button at its foot. */
-export function ToolRail({ tools, mode, assistantOpen, unavailable, onUse }: Props) {
+export function ToolRail({ tools, mode, assistantOpen, on, unavailable, onUse }: Props) {
   return (
     <div className="shrink-0 py-3 pl-3">
       <div role="toolbar" aria-label="Tools" aria-orientation="vertical" className="flex w-[50px] flex-col gap-1.5 rounded-2xl border border-line bg-surface p-1.5 shadow-float">
         {tools.map((tool) => (
-          <RailButton key={tool.id} tool={tool} pressed={tool.kind === "mode" ? tool.id === mode : undefined} unavailable={unavailable[tool.id]} onUse={onUse} />
+          <RailButton key={tool.id} tool={tool} pressed={tool.kind === "mode" ? tool.id === mode : on[tool.id]} unavailable={unavailable[tool.id]} onUse={onUse} />
         ))}
         <span className="mx-1.5 my-0.5 h-px bg-line" aria-hidden />
         <RailButton tool={ASSISTANT_TOOL} pressed={assistantOpen} onUse={onUse} />
