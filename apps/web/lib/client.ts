@@ -62,3 +62,9 @@ export function timeAgo(ms: number, nowMs = Date.now()) {
 export const STAGE_LABELS: Record<string, string> = {
   upload: "Upload", model: "Model", materials: "Materials", views: "Views", renders: "Renders", videos: "Videos", tour: "Tour",
 };
+
+/** Keys typed into a field, or pressed while a dialog is open, are not shortcuts. */
+export function isTypingOrInDialog(target: EventTarget | null) {
+  if (document.querySelector("dialog[open]")) return true;
+  return target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable]") !== null);
+}

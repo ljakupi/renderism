@@ -1,6 +1,6 @@
 import {
   ArrowLeftRight, Box, Camera, Check, CircleAlert, Download, Eye, EyeOff, Images, Layers, MessageSquare, MousePointer2, PanelLeftClose, PencilRuler, Ruler, Settings2,
-  Sofa, SquareDashedMousePointer, SquareSplitHorizontal, Sun, SwatchBook, Trash2, Trees, Upload, X, ZoomIn, type LucideIcon,
+  Sofa, SquareDashedMousePointer, SquareSplitHorizontal, Sun, SwatchBook, Trash2, Trees, Upload, X, ZoomIn, ZoomOut, Maximize, type LucideIcon,
 } from "lucide-react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,7 +42,8 @@ const STATUS: Swatch[] = [
 
 const ICONS: Array<{ icon: LucideIcon; means: string }> = [
   { icon: MousePointer2, means: "Select" }, { icon: SquareSplitHorizontal, means: "Compare" },
-  { icon: SquareDashedMousePointer, means: "Mark a region" }, { icon: ZoomIn, means: "Zoom" },
+  { icon: SquareDashedMousePointer, means: "Mark a region" }, { icon: ZoomIn, means: "Zoom in" },
+  { icon: ZoomOut, means: "Zoom out" }, { icon: Maximize, means: "Fit to the canvas" },
   { icon: Check, means: "Approve" }, { icon: Download, means: "Download" },
   { icon: Upload, means: "Add files" }, { icon: Images, means: "Views" },
   { icon: Layers, means: "Versions" }, { icon: SwatchBook, means: "Materials" },
