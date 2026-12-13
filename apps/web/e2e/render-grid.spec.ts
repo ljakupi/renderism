@@ -1291,3 +1291,70 @@ test("progress: while the new version's picture cannot load yet, the tile keeps 
     .poll(() => imageFiles(tile(page, STREET)), { message: "the tile shows the new version" })
     .toEqual(expect.arrayContaining([expect.stringContaining(`${stem(nextWeb)}.`)]));
 });
+
+// ---------------------------------------------------------------------------------------------
+// Added in the third round, at the coordinator's request. Criterion: "A failed render shows its
+// reason on its tile in a sentence a person can act on": the whole sentence, readable, on a view
+// with an earlier version and on one with none, without the tile growing.
+// ---------------------------------------------------------------------------------------------
+
+/** A reason the render code writes for people (packages/render), long, as failureReason() passes it on. */
+const LONG_REASON = 'The reference crop "brick of the garden wall" is only 60x40 px, too small to carry a material or an object. Choose a larger box (at least 100 px on each side; the render is 1426 px wide).';
+
+for (const width of [1440, 1024]) {
+  test(`failed: at ${width} px the whole reason is readable on the tile, for a view with an earlier version and for one with none; the tile does not grow and still says which version it shows`, async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const { failureReason } = await phases();
+    const project = await seedProject(request, { title: `Whole reason at ${width}`, views: ["street-side.jpg", "from-above.jpg"], renders: true });
+    const garden = await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
+    const street = inputNamed(await stateOf(request, project.id), "street-side.jpg");
+    await page.setViewportSize({ width, height: 900 });
+    await openRender(page, project.url);
+    await expect(tile(page, GARDEN)).toContainText("Not rendered");
+    await imagesSettled(page);
+    const before = await tileBoxes(page);
+
+    const at = Date.now();
+    const cases = [
+      { name: STREET, view: street, error: null, hasVersion: true },
+      { name: GARDEN, view: garden, error: LONG_REASON, hasVersion: false },
+    ];
+    for (const { view, error } of cases) {
+      await deliver(page, { type: "job.updated", job: renderJob(project.id, view.relPath, `job-failed-${view.id}`, { status: "failed", progress: 0, error, startedAt: at, finishedAt: at + 500, createdAt: at }) });
+    }
+    for (const { name } of cases) await expect(tile(page, name)).toContainText("Failed");
+    await imagesSettled(page);
+
+    // Soft checks, so a failure reports every case and the tiles' sizes, not only the first.
+    for (const { name, error, hasVersion } of cases) {
+      const reason = failureReason(error);
+      const found = await tile(page, name).evaluate((item, sentence) => {
+        const flat = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
+        const holders = [...item.querySelectorAll<HTMLElement>("*")].filter((element) => flat(element.textContent).includes(sentence));
+        const holder = holders.find((element) => ![...element.children].some((child) => flat(child.textContent).includes(sentence)));
+        if (!holder) return { visible: false, problems: ["the reason is not text on the tile"] };
+        const problems: string[] = [];
+        if (holder.scrollWidth > holder.clientWidth + 1) problems.push(`cut off on the side (${holder.scrollWidth} px of text in ${holder.clientWidth} px)`);
+        if (holder.scrollHeight > holder.clientHeight + 1) problems.push(`cut off below (${holder.scrollHeight} px of text in ${holder.clientHeight} px)`);
+        const box = holder.getBoundingClientRect();
+        for (let parent = holder.parentElement; parent && item.contains(parent); parent = parent.parentElement) {
+          const style = getComputedStyle(parent);
+          if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+          const clip = parent.getBoundingClientRect();
+          if (box.left < clip.left - 0.5 || box.right > clip.right + 0.5 || box.top < clip.top - 0.5 || box.bottom > clip.bottom + 0.5) problems.push(`hidden by a <${parent.tagName.toLowerCase()}> that clips it`);
+        }
+        const style = getComputedStyle(holder);
+        const shown = style.visibility !== "hidden" && style.display !== "none" && box.width > 0 && box.height > 0 && flat((item as HTMLElement).innerText).includes(sentence);
+        return { visible: shown, problems };
+      }, reason);
+      expect.soft(found.visible, `${name}: the whole reason "${reason}" is visible text on the tile, not only a tooltip`).toBe(true);
+      expect.soft(found.problems, `${name}: the reason is readable in full`).toEqual([]);
+      if (hasVersion) await expect.soft(tile(page, name), `${name}: the tile still says which version it shows`).toContainText(version(1, 1), { timeout: 5_000 });
+    }
+
+    const after = await tileBoxes(page);
+    for (const [index, box] of before.entries()) {
+      expect.soft(sameBox(after[index]!, box), `tile ${index + 1}: ${show(after[index]!)} after the failures, ${show(box)} before`).toBe(true);
+    }
+  });
+}
