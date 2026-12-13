@@ -35,6 +35,8 @@ const ADD_VIEWS: Tool = { id: "add-views", name: "Add views", shortcut: "U", kin
 const ADD_MODEL_FILE: Tool = { id: "add-model-file", name: "Add a model file", shortcut: "M", kind: "action" };
 const COMPARE: Tool = { id: "compare", name: "Compare with the original", shortcut: "C", kind: "action" };
 const DOWNLOAD: Tool = { id: "download", name: "Download this version", shortcut: "D", kind: "action" };
+/** Deliver's download: the selected row's chosen render at working size, never its 4K file. */
+const DOWNLOAD_SELECTED: Tool = { id: "download", name: "Download the selected render", shortcut: "D", kind: "action" };
 const ZOOM_IN: Tool = { id: "zoom-in", name: "Zoom in", shortcut: "+", kind: "action" };
 const ZOOM_OUT: Tool = { id: "zoom-out", name: "Zoom out", shortcut: "-", kind: "action" };
 const FIT: Tool = { id: "fit", name: "Fit to the canvas", shortcut: "0", kind: "action" };
@@ -47,7 +49,7 @@ const TOOLS: Record<PhaseKey, readonly Tool[]> = {
   model: [SELECT, ADD_VIEWS, ADD_MODEL_FILE],
   look: [SELECT],
   render: [SELECT, COMPARE, ZOOM_IN, ZOOM_OUT, FIT, DOWNLOAD],
-  deliver: [SELECT],
+  deliver: [SELECT, DOWNLOAD_SELECTED],
 };
 
 export const phaseTools = (phase: PhaseKey): readonly Tool[] => TOOLS[phase];
@@ -76,9 +78,11 @@ const NO_REASON = "It stopped without giving a reason. Try again, or ask the ass
  * and what to do. The patterns follow the messages in packages/render/src/jobs.ts,
  * packages/core/src/jobs.ts, packages/core/src/db/client.ts and sharp's decoding errors.
  */
+/** The reason given when an image file could not be decoded. */
+export const UNREADABLE_IMAGE = "The image could not be read. Export the view again as JPEG or PNG, add it in Model and try again.";
+
 const KNOWN_FAILURES: Array<[RegExp, string]> = [
-  [/unsupported image format|not a readable image|corrupt|premature end|vips|bad seek|jpeg.*error|png.*error/i,
-    "The image could not be read. Export the view again as JPEG or PNG, add it in Model and try again."],
+  [/unsupported image format|not a readable image|corrupt|premature end|vips|bad seek|jpeg.*error|png.*error/i, UNREADABLE_IMAGE],
   [/is not an image in |does not exist in this project/i,
     "An image this needed is no longer in the project. Add the view again in Model, then try again."],
   [/is not a render of this project/i,
