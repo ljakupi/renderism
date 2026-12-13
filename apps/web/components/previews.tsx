@@ -1,5 +1,7 @@
 "use client";
 
+import { CircleAlert } from "lucide-react";
+import { useState } from "react";
 import type { Artifact, InputFile } from "@renderism/core";
 import { fileUrl, timeAgo } from "@/lib/client";
 import { cx, Modal } from "./ui";
@@ -41,15 +43,23 @@ export function Previews({ projectId, artifacts, onOpen }: { projectId: string; 
  */
 export function Lightbox({ projectId, relPath, view, onClose }: { projectId: string; relPath: string | null; view?: InputFile; onClose: () => void }) {
   const sized = view?.width && view.height ? { width: view.width, height: view.height } : undefined;
+  /** The image that could not be read, so a broken image is never shown. */
+  const [unreadable, setUnreadable] = useState<string | null>(null);
   return (
     <Modal open={relPath !== null} onClose={onClose} title={view?.filename ?? "Preview"} wide>
-      {relPath && (
+      {relPath && unreadable === relPath ? (
+        <p className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-lg bg-sunken px-6 text-center text-[13px] text-ink-soft">
+          <CircleAlert className="size-4 text-bad" aria-hidden />
+          This image can&apos;t be shown: the file could not be read. Export the view again as JPEG or PNG and add it in Model.
+        </p>
+      ) : relPath && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={fileUrl(projectId, relPath)}
           alt={view?.filename ?? "Full size"}
           width={sized?.width}
           height={sized?.height}
+          onError={() => setUnreadable(relPath)}
           className={cx("mx-auto rounded-lg bg-sunken", sized ? "h-auto" : "max-h-[75dvh] w-auto")}
           // The box is as wide as the dialog allows, no taller than 75 % of the screen, at the view's proportions.
           style={sized ? { width: `min(100%, ${sized.width}px, calc(75dvh * ${sized.width} / ${sized.height}))`, aspectRatio: `${sized.width} / ${sized.height}` } : undefined}

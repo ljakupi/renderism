@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUp, Check, ChevronRight, Square, X } from "lucide-react";
-import { memo, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { createContext, memo, use, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import type { Approval, ChatMessage } from "@renderism/core";
 import { api, displayPath, fileUrl, money } from "@/lib/client";
@@ -32,11 +32,14 @@ const INTROS: Record<string, Intro> = {
   },
 };
 
+/** What the assistant's column shows. Jobs are not part of it: a render's progress must not re-render the chat. */
+export type ChatState = Pick<ViewState, "project" | "messages" | "approvals" | "streaming" | "agent" | "cost">;
+
 /**
- * What the assistant's column shows. Jobs are not part of it: a render's progress must not
- * re-render the chat, so it gets only what the running job says, and only while the agent works.
+ * What the running job says, while the agent works ("" otherwise). Given through context, so a new
+ * status line re-renders the one line that shows it, not the transcript.
  */
-export type ChatState = Pick<ViewState, "project" | "messages" | "approvals" | "streaming" | "agent" | "cost"> & { jobMessage: string };
+export const RunningJobMessage = createContext("");
 
 export const Chat = memo(function Chat({ state, onOpenImage }: { state: ChatState; onOpenImage: (relPath: string) => void }) {
   const projectId = state.project.id;
@@ -52,7 +55,6 @@ export const Chat = memo(function Chat({ state, onOpenImage }: { state: ChatStat
   // While a tool runs, its own row shows the spinner; the line below it then says what the
   // running job is doing (or nothing), not the tool's name a second time.
   const toolRunning = state.messages.some((m) => m.kind === "tool" && m.data.status === "running");
-  const status = toolRunning ? state.jobMessage : state.agent.activity ?? "Working";
 
   // Follow new content unless the user has scrolled up to read. Watching the content's
   // size also covers images that finish loading after their row was added.
@@ -139,12 +141,7 @@ export const Chat = memo(function Chat({ state, onOpenImage }: { state: ChatStat
           <div key={id} className="prose-chat text-sm"><Markdown>{text}</Markdown></div>
         ))}
 
-        {running && status && (
-          <div className="flex items-center gap-2 text-[13px] text-ink-soft">
-            <Spinner className="size-3.5" />
-            <span className="truncate">{status}</span>
-          </div>
-        )}
+        {running && <AgentStatus fromJob={toolRunning} activity={state.agent.activity} />}
        </div>
       </div>
 
@@ -175,6 +172,19 @@ export const Chat = memo(function Chat({ state, onOpenImage }: { state: ChatStat
     </>
   );
 });
+
+/** The line under the transcript while the agent works: what its running job says, or what it is doing. */
+function AgentStatus({ fromJob, activity }: { fromJob: boolean; activity: string | undefined }) {
+  const jobMessage = use(RunningJobMessage);
+  const status = fromJob ? jobMessage : activity ?? "Working";
+  if (!status) return null;
+  return (
+    <div className="flex items-center gap-2 text-[13px] text-ink-soft">
+      <Spinner className="size-3.5" />
+      <span className="truncate">{status}</span>
+    </div>
+  );
+}
 
 function Row({ message, approvals, projectId, onOpenImage, onError }: { message: ChatMessage; approvals: Approval[]; projectId: string; onOpenImage: (relPath: string) => void; onError: (text: string) => void }) {
   const { data } = message;

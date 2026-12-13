@@ -5,12 +5,13 @@ import type { Artifact, InputFile } from "@renderism/core";
 import { selectView, useAddress } from "@/lib/address";
 import { api, fileUrl, saveFile } from "@/lib/client";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
-import { payloadText, phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
+import { phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
+import { viewRenderState } from "@/lib/render-states";
 import type { ProjectState } from "@/lib/state";
 import { reduce, type ViewState } from "@/lib/store";
 import { createUploads } from "@/lib/uploads";
 import { LookCanvas } from "./canvas";
-import { Chat, type ChatState } from "./chat";
+import { Chat, RunningJobMessage, type ChatState } from "./chat";
 import { DeliverCanvas } from "./deliver";
 import { DropTarget } from "./drop-target";
 import { FileChoosers, type FileChoosersHandle } from "./file-choosers";
@@ -22,7 +23,7 @@ import { groupRenders, RenderViewer, type ViewerMode } from "./renders";
 import { ToolRail } from "./tool-rail";
 import { TopBar } from "./top-bar";
 import { cx } from "./ui";
-import { viewRows, ViewsPanel } from "./views-panel";
+import { stateLine, viewRows, ViewsPanel } from "./views-panel";
 
 const NO_RENDER_YET = "Available once a view has a render.";
 const NO_SELECTED_RENDER = "Select a view that has a render first.";
@@ -97,19 +98,13 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const views = useMemo(() => inputs.filter((input) => input.kind === "snapshot"), [inputs]);
   const references = useMemo(() => inputs.filter((input) => input.kind === "reference"), [inputs]);
   const previews = useMemo(() => artifacts.filter((artifact) => artifact.kind === "preview"), [artifacts]);
-  // Job progress arrives many times a second; the panel only needs to know which views are rendering.
-  const renderingKey = jobs
-    .filter((job) => job.type === "render.view" && (job.status === "running" || job.status === "queued"))
-    .map((job) => payloadText(job, "source"))
-    .join("\n");
-  const rows = useMemo(() => viewRows(views, groups, new Set(renderingKey.split("\n"))), [views, groups, renderingKey]);
+  // Job progress arrives many times a second; the panel only changes when a view's line of state does.
+  const linesKey = views.map((view) => stateLine(viewRenderState(view, artifacts, jobs))).join("\n");
+  const rows = useMemo(() => viewRows(views, groups, linesKey.split("\n")), [views, groups, linesKey]);
   const selected = views.some((view) => view.id === viewId) ? viewId : null;
   const { messages, approvals, streaming, agent, cost } = state;
   const jobMessage = agent.running ? (jobs.find((job) => job.status === "running")?.message ?? "") : "";
-  const chatState = useMemo(
-    (): ChatState => ({ project, messages, approvals, streaming, agent, cost, jobMessage }),
-    [project, messages, approvals, streaming, agent, cost, jobMessage],
-  );
+  const chatState = useMemo((): ChatState => ({ project, messages, approvals, streaming, agent, cost }), [project, messages, approvals, streaming, agent, cost]);
 
   const selectedView = views.find((view) => view.id === selected);
   const selectedGroup = groups.find((group) => group.source === selectedView?.relPath);
@@ -245,7 +240,6 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
                 views={views}
                 artifacts={artifacts}
                 jobs={jobs}
-                groups={groups}
                 onOpen={openView}
                 onOneView={openOneView}
                 hrefFor={hrefFor}
@@ -259,7 +253,9 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
 
         {/* Hidden rather than removed, so a message being typed survives closing the column. */}
         <aside aria-label="Assistant" hidden={!assistantOpen} className="flex w-[360px] shrink-0 flex-col border-l border-line bg-surface">
-          <Chat state={chatState} onOpenImage={openImage} />
+          <RunningJobMessage value={jobMessage}>
+            <Chat state={chatState} onOpenImage={openImage} />
+          </RunningJobMessage>
         </aside>
       </div>
 
