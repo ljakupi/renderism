@@ -319,3 +319,78 @@ test("rail: the Render phase has the Select tool and a Download tool", async () 
   assert.ok(names.includes("Select"), `Render tools: ${names.join(", ")}`);
   assert.equal(names.filter((name) => /^download\b/i.test(name)).length, 1, `Render tools: ${names.join(", ")}`);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Scope: a view being rendered shows "the time left when it is known".
+//
+//   timeLeft(job: Pick<Job, "status" | "progress" | "startedAt">, now: number): string | null
+//
+// null while the time left is not known; otherwise a short phrase in plain words that says how
+// long the render still needs ("about 30 s left"). What can be pinned from the issue: unknown
+// without a start time, before any progress, while waiting and once done; a figure close to what
+// the progress so far implies (at the rate it has run), and less time left for a render further on.
+// ---------------------------------------------------------------------------------------------
+
+const NOW = 1_900_000_000_000;
+const runningFor = (seconds: number, progress: number, fields: Partial<Job> = {}) => ({ status: "running" as JobStatus, progress, startedAt: NOW - seconds * 1_000, ...fields });
+
+/** The seconds a "time left" phrase stands for, read from its figure and unit ("about 30 s left", "about 3 min left"). */
+function secondsIn(phrase: string): number {
+  const match = /(\d+(?:\.\d+)?)\s*(s|secs?|seconds?|min|mins|minutes?)\b/i.exec(phrase);
+  assert.ok(match, `"${phrase}" gives no figure with a unit`);
+  return Number(match[1]) * (/^m/i.test(match[2]!) ? 60 : 1);
+}
+
+test("time left: unknown while the render waits its turn", async () => {
+  const { timeLeft } = await states;
+  assert.equal(timeLeft({ status: "queued", progress: 0, startedAt: null }, NOW), null);
+});
+
+test("time left: unknown when the running render has no start time", async () => {
+  const { timeLeft } = await states;
+  assert.equal(timeLeft({ status: "running", progress: 0.5, startedAt: null }, NOW), null);
+});
+
+test("time left: unknown before the render has made any progress", async () => {
+  const { timeLeft } = await states;
+  assert.equal(timeLeft(runningFor(10, 0), NOW), null);
+});
+
+test("time left: none once the render is done, failed or stopped", async () => {
+  const { timeLeft } = await states;
+  for (const status of ["succeeded", "failed", "canceled"] as const) {
+    assert.equal(timeLeft(runningFor(30, status === "succeeded" ? 1 : 0.5, { status }), NOW), null, status);
+  }
+});
+
+test("time left: halfway after 30 seconds, about 30 seconds are left", async () => {
+  const { timeLeft } = await states;
+  const phrase = timeLeft(runningFor(30, 0.5), NOW);
+  assert.equal(typeof phrase, "string");
+  assert.match(phrase!, /\bleft\b/i, `"${phrase}" says it is the time left`);
+  const seconds = secondsIn(phrase!);
+  assert.ok(seconds >= 20 && seconds <= 45, `"${phrase}" for a render halfway after 30 s`);
+});
+
+test("time left: halfway after three minutes, about three minutes are left, said in minutes", async () => {
+  const { timeLeft } = await states;
+  const phrase = timeLeft(runningFor(180, 0.5), NOW);
+  assert.match(phrase ?? "", /\bmin/i, `"${phrase}" for three minutes`);
+  const seconds = secondsIn(phrase!);
+  assert.ok(seconds >= 120 && seconds <= 240, `"${phrase}" for a render halfway after 180 s`);
+});
+
+test("time left: a render further on, after the same time, has less time left", async () => {
+  const { timeLeft } = await states;
+  const half = secondsIn(timeLeft(runningFor(60, 0.5), NOW) ?? "");
+  const most = secondsIn(timeLeft(runningFor(60, 0.8), NOW) ?? "");
+  assert.ok(most < half, `at 80 %: ${most} s, at 50 %: ${half} s`);
+});
+
+test("time left: the phrase is plain words for architects, with no decimals and no internal names", async () => {
+  const { timeLeft } = await states;
+  for (const [seconds, progress] of [[30, 0.5], [180, 0.5], [45, 0.75]] as const) {
+    const phrase = timeLeft(runningFor(seconds, progress), NOW) ?? "";
+    assert.doesNotMatch(phrase, /\d\.\d|eta|job|NaN|Infinity|-\d/i, `"${phrase}"`);
+  }
+});

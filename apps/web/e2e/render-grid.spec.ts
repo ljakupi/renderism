@@ -872,3 +872,149 @@ test("keyboard: the filters and the tiles are reached with Tab, show a focus rin
   await expect(viewer).toHaveCount(0);
   await expect.poll(() => tile(page, ABOVE).evaluate((item) => item.contains(document.activeElement)), { message: "the focus is back on the tile" }).toBe(true);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Added after RED, from the issue's scope, at the coordinator's request.
+// ---------------------------------------------------------------------------------------------
+
+/** A render job of a view, as the server announces it. */
+function renderJob(projectId: string, source: string, id: string, fields: Record<string, unknown>) {
+  return { id, projectId, type: "render.view", payload: { source, label: "street-side" }, result: null, error: null, message: "", createdAt: Date.now(), ...fields };
+}
+/** Whether a control is announced as the chosen one (aria-current, aria-selected, aria-pressed or aria-checked). */
+const isChosen = (item: Locator) => item.evaluate((element) => {
+  const current = element.getAttribute("aria-current");
+  return (current !== null && current !== "false") || ["aria-selected", "aria-pressed", "aria-checked"].some((name) => element.getAttribute(name) === "true");
+});
+const switchOption = (page: Page, name: string) =>
+  canvas(page).getByRole("button", { name, exact: true })
+    .or(canvas(page).getByRole("link", { name, exact: true }))
+    .or(canvas(page).getByRole("tab", { name, exact: true }))
+    .or(canvas(page).getByRole("radio", { name, exact: true }));
+
+// Scope: a view being rendered shows "a progress bar and the time left when it is known".
+test("progress: a running render whose progress is known shows the time left on its tile; a waiting one does not", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Time left", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  const state = await stateOf(request, project.id);
+  const street = inputNamed(state, "street-side.jpg");
+  const above = inputNamed(state, "from-above.jpg");
+  await openRender(page, project.url);
+
+  await deliver(page, { type: "job.updated", job: renderJob(project.id, above.relPath, "job-waiting", { status: "queued", progress: 0, startedAt: null, finishedAt: null }) });
+  await deliver(page, { type: "job.updated", job: renderJob(project.id, street.relPath, "job-running", { status: "running", progress: 0.5, startedAt: Date.now() - 30_000, finishedAt: null }) });
+  await expect(tile(page, STREET)).toContainText("Rendering");
+  await expect(tile(page, ABOVE)).toContainText("Rendering");
+  await expect(tile(page, STREET).getByRole("progressbar")).toHaveCount(1);
+  await expect(tile(page, STREET), "halfway after 30 seconds, the tile says how long is left").toContainText(/\d+\s*(s|sec|seconds?|min|minutes?)\b[^.]*?\bleft/i);
+  await expect(tile(page, ABOVE), "a render waiting its turn has no time left yet").not.toContainText(/\bleft/i);
+});
+
+// Scope: the "All views / One view" switch in the heading.
+test('switch: Render has "All views" and "One view" in its heading, All views chosen; One view opens the selected view', async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Switch", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  const above = inputNamed(await stateOf(request, project.id), "from-above.jpg");
+  await openRender(page, project.url, `&view=${above.id}`);
+
+  await expect(switchOption(page, "All views")).toHaveCount(1);
+  await expect(switchOption(page, "One view")).toHaveCount(1);
+  expect(await isChosen(switchOption(page, "All views")), "All views is the one shown").toBe(true);
+  expect(await isChosen(switchOption(page, "One view"))).toBe(false);
+  const heading = (await canvas(page).getByRole("heading", { name: "Render", exact: true }).boundingBox())!;
+  const option = (await switchOption(page, "All views").boundingBox())!;
+  expect(option.y, "the switch is in the heading's row, above the tiles").toBeLessThan((await tiles(page).first().boundingBox())!.y);
+  expect(option.y + option.height, "the switch is level with the page title").toBeGreaterThan(heading.y);
+
+  // Until #60, One view opens the view in the existing viewer.
+  await switchOption(page, "One view").click();
+  const viewer = page.getByRole("dialog");
+  await expect(viewer).toBeVisible();
+  await expect(viewer).toContainText(ABOVE);
+  await expect(viewer).not.toContainText(STREET);
+});
+
+test('switch: with no view selected, "One view" still opens a view', async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Switch, nothing selected", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  await openRender(page, project.url);
+  await switchOption(page, "One view").click();
+  const viewer = page.getByRole("dialog");
+  await expect(viewer).toBeVisible();
+  await expect(viewer).toContainText(/street.side|from.above/i);
+});
+
+// Scope: "Choosing a tile ... opens that view", also for a view that has no render yet.
+test("open: choosing the tile of a view with no render opens it with its original, and nothing in it that does not work", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Open without a render", views: ["street-side.jpg", "from-above.jpg"] });
+  const above = inputNamed(await stateOf(request, project.id), "from-above.jpg");
+  await openRender(page, project.url);
+
+  await openControl(tile(page, ABOVE), ABOVE).click();
+  const viewer = page.getByRole("dialog");
+  await expect(viewer).toBeVisible();
+  const original = viewer.locator("img").filter({ visible: true });
+  await expect.poll(() => original.evaluateAll((images) => images.map((img) => decodeURIComponent((img as HTMLImageElement).currentSrc || (img as HTMLImageElement).src))), { message: "the view's original is shown" })
+    .toEqual(expect.arrayContaining([expect.stringContaining(`${stem(above.relPath)}.`)]));
+  await expect.poll(() => original.first().evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { message: "the original loads" }).toBe(true);
+  await expect(viewer.locator("button:disabled, [aria-disabled='true']"), "controls in the viewer that cannot be used").toHaveCount(0);
+  await expect(viewer.getByRole("button", { name: /4K|compare|use this version/i }), "controls that need a render").toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`[?&]view=${above.id}(&|$)`));
+  await expect.poll(() => isMarked(viewItem(page, ABOVE))).toBe(true);
+});
+
+// Scope: the rail's Download saves "the chosen version of the selected view"; with no selected
+// view that has a render it cannot work, so it says why and saves nothing.
+for (const selection of ["no view selected", "the selected view has no render"] as const) {
+  test(`rail: Download is unavailable with a reason, and saves nothing, when ${selection}`, async ({ page, request }) => {
+    const project = await seedProject(request, { title: `Download, ${selection}`, views: ["street-side.jpg"], renders: true });
+    const garden = await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
+    await openRender(page, project.url, selection === "no view selected" ? "" : `&view=${garden.id}`);
+    if (selection !== "no view selected") await expect.poll(() => isMarked(viewItem(page, GARDEN))).toBe(true);
+    const downloads: string[] = [];
+    page.on("download", (download) => downloads.push(download.url()));
+
+    const button = rail(page).getByRole("button", { name: /^Download\b/ });
+    await expect(button).toHaveCount(1);
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    const name = (await button.getAttribute("aria-label")) ?? (await button.innerText());
+    const tooltip = (await button.getAttribute("title")) ?? "";
+    const reason = tooltip.replace(name, "").replace(/\(\s*\w\s*\)/, "").trim();
+    expect(reason.split(/\s+/).filter((word) => /[a-z]{2,}/i.test(word)).length, `the tooltip says why it cannot be used: "${tooltip}"`).toBeGreaterThanOrEqual(3);
+
+    // A button that says it cannot be used can still be clicked; Playwright would wait for it to be enabled.
+    await button.click({ force: true });
+    const { phaseTools } = await phases();
+    const key = phaseTools("render").find((tool) => /^download\b/i.test(tool.name))?.shortcut;
+    expect(key, "the Download tool has a key").toBeTruthy();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press(key!);
+    await page.waitForTimeout(1_500);
+    expect(downloads, "nothing was saved").toEqual([]);
+  });
+}
+
+// Scope: "a filter with no views is absent", also when the filter in the address loses its last view.
+test("filters: when the chosen state loses its last view the filter is gone and the grid is not left empty, live and when the address is opened again", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Filter that empties", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  const street = inputNamed(await stateOf(request, project.id), "street-side.jpg");
+  await openRender(page, project.url);
+  const at = Date.now();
+  await deliver(page, { type: "job.updated", job: renderJob(project.id, street.relPath, "job-empties", { status: "running", progress: 0.4, startedAt: at, finishedAt: null }) });
+  await filter(page, "Rendering", 1).click();
+  await expect(tiles(page)).toHaveCount(1);
+  await expect.poll(() => isMarked(filter(page, "Rendering", 1))).toBe(true);
+  const rendering = page.url();
+
+  // The last render finishes while "Rendering" is chosen.
+  await deliver(page, { type: "job.updated", job: renderJob(project.id, street.relPath, "job-empties", { status: "succeeded", progress: 1, startedAt: at, finishedAt: Date.now() }) });
+  await expect(anyFilter(page, "Rendering"), "no view is rendering any more, so there is no Rendering filter").toHaveCount(0);
+  await expect(tiles(page), "the grid shows the views, not nothing").toHaveCount(2);
+  const chosenNow = await Promise.all([filter(page, "All", 2), filter(page, "Rendered", 2)].map(isChosen));
+  expect(chosenNow.filter(Boolean).length, "one of the filters that exist is the chosen one").toBe(1);
+
+  // The address that chose "Rendering", opened again when nothing renders.
+  await page.goto(rendering);
+  await expect(canvas(page).getByRole("heading", { name: "Render", exact: true })).toBeVisible();
+  await expect(anyFilter(page, "Rendering")).toHaveCount(0);
+  await expect(tiles(page)).toHaveCount(2);
+  const chosenAgain = await Promise.all([filter(page, "All", 2), filter(page, "Rendered", 2)].map(isChosen));
+  expect(chosenAgain.filter(Boolean).length, "one of the filters that exist is the chosen one").toBe(1);
+});
