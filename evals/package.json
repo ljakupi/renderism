@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "seed": "node seed.ts",
+    "test": "node --test --test-timeout=120000 test/*.test.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
