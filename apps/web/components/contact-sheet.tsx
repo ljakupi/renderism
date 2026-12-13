@@ -1,10 +1,11 @@
 "use client";
 
 import { ArrowLeftRight, Images, Trash2, Upload } from "lucide-react";
-import { memo, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { memo, useRef, useState } from "react";
 import type { InputFile } from "@renderism/core";
 import { thumbUrl } from "@/lib/client";
 import { placeOf } from "@/lib/focus";
+import { thumbnailSources, useItemImageWidth, type ThumbnailFile } from "@/lib/image-width";
 import type { Uploads } from "@/lib/uploads";
 import { PendingTiles, TILE, UNKNOWN_RATIO } from "./pending-tiles";
 import { IconButton } from "./ui";
@@ -38,7 +39,7 @@ type Props = { projectId: string; views: InputFile[]; uploads: Uploads; actions:
 /** The views as a contact sheet: one tile per view, a tile per file being added, and the drop tile last. */
 export const ContactSheet = memo(function ContactSheet({ projectId, views, uploads, actions }: Props) {
   const list = useRef<HTMLUListElement>(null);
-  const imageWidth = useTileImageWidth(list);
+  const imageWidth = useItemImageWidth(list, TILE_INSET);
   return (
     <div>
       <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -65,44 +66,11 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, uploa
   );
 });
 
-/**
- * The width in CSS pixels of a tile's image, measured from the sheet's first tile and updated when
- * the canvas changes width. It tells the browser which thumbnail is sharp enough for the tile.
- * Null until the sheet is laid out in the browser: the tiles then load nothing yet, so the browser
- * chooses each thumbnail once, from the real width, instead of a guess and then again.
- */
-function useTileImageWidth(list: RefObject<HTMLUListElement | null>): number | null {
-  const [width, setWidth] = useState<number | null>(null);
-  // Measured before the first paint, so the first row starts loading at once.
-  useLayoutEffect(() => {
-    const element = list.current;
-    if (!element) return;
-    const measure = () => {
-      const first = element.firstElementChild;
-      if (first) setWidth(Math.round(first.getBoundingClientRect().width) - 2 * TILE_INSET);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [list]);
-  return width;
-}
-
 /** The tile thumbnails, each at most twice the width of the narrowest tile image it may be used for (THUMBNAIL_SIZES). */
-const TILE_FILES = [
+const TILE_FILES: readonly ThumbnailFile[] = [
   { size: "tile", width: 400 },
   { size: "tile-large", width: 600 },
-] as const;
-
-/**
- * The thumbnails a tile may load: only those no wider than twice its image, so the browser picks
- * the sharpest one the screen needs within that limit.
- */
-function tileSources(projectId: string, relPath: string, imageWidth: number): string {
-  const allowed = TILE_FILES.filter((file) => file.width <= 2 * imageWidth);
-  return (allowed.length ? allowed : TILE_FILES.slice(0, 1)).map((file) => `${thumbUrl(projectId, file.size, relPath)} ${file.width}w`).join(", ");
-}
+];
 
 type TileProps = { projectId: string; view: InputFile; eager: boolean; imageWidth: number | null; actions: SheetActions };
 
@@ -132,7 +100,7 @@ const ViewTile = memo(function ViewTile({ projectId, view, eager, imageWidth, ac
             loading={eager ? "eager" : "lazy"}
             decoding="async"
             sizes={imageWidth === null ? undefined : `${imageWidth}px`}
-            srcSet={imageWidth === null ? undefined : tileSources(projectId, view.relPath, imageWidth)}
+            srcSet={imageWidth === null ? undefined : thumbnailSources(projectId, view.relPath, TILE_FILES, imageWidth)}
             src={imageWidth === null ? undefined : thumbUrl(projectId, "tile", view.relPath)}
             alt=""
             width={view.width ?? undefined}

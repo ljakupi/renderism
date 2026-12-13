@@ -15,7 +15,8 @@ const encodePath = (relPath: string) => relPath.split("/").map(encodeURIComponen
 export const fileUrl = (projectId: string, relPath: string) => `/api/projects/${projectId}/files/${encodePath(relPath)}`;
 
 /** A small JPEG of a view or a render, in one of the sizes of THUMBNAIL_SIZES (packages/render). */
-export const thumbUrl = (projectId: string, size: "panel" | "tile" | "tile-large", relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
+export type ThumbnailSize = "panel" | "tile" | "tile-large" | "reference" | "reference-large";
+export const thumbUrl = (projectId: string, size: ThumbnailSize, relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
 
 /** Full-size renders are large PNGs; each has a browser-sized JPEG next to it. */
 export const displayPath = (relPath: string) => (/^renders\/[\w.\-]+\.png$/.test(relPath) ? relPath.replace(/\.png$/, ".web.jpg") : relPath);

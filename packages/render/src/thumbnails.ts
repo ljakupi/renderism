@@ -18,6 +18,13 @@ export const THUMBNAIL_SIZES = {
    */
   tile: { width: 400, height: 800, fit: "inside" },
   "tile-large": { width: 600, height: 1200, fit: "inside" },
+  /**
+   * A reference photo's card in Look: a 4:3 box, the photo cropped to fill it. Card images are 106
+   * px wide and more, so `reference` is never more than twice its box; on sharp screens
+   * `reference-large` serves cards 150 px wide and more.
+   */
+  reference: { width: 200, height: 150 },
+  "reference-large": { width: 300, height: 225 },
 } as const satisfies Record<string, { width: number; height: number; fit?: "inside" }>;
 export type ThumbnailSize = keyof typeof THUMBNAIL_SIZES;
 

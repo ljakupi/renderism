@@ -1,10 +1,11 @@
 "use client";
 
-import { Sparkles } from "lucide-react";
-import { memo, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { CircleAlert } from "lucide-react";
+import { memo, useMemo, useRef, useState } from "react";
 import type { InputFile, Project } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
 import { api, count, fileUrl, money, thumbUrl } from "@/lib/client";
+import { useItemImageWidth } from "@/lib/image-width";
 import { FIRST_RENDERS_USD_PER_VIEW, lookSummary, rendersToJudge, type RenderedView } from "@/lib/look";
 import type { Uploads } from "@/lib/uploads";
 import { BriefDialog } from "./brief-dialog";
@@ -40,12 +41,22 @@ export const LookCanvas = memo(function LookCanvas({ project, views, references,
       <PhaseHeader title="Look" lead="How the renders look: the light, the materials and the mood, the same in every view." />
       {error && <div className="mb-4"><ErrorNote>{error}</ErrorNote></div>}
       <div className="@container">
-        <div className="grid items-start gap-x-6 gap-y-8 @min-[540px]:grid-cols-2">
-          <div className="min-w-0 space-y-8">
+        {/*
+          Two columns: the look and the references on the left, what comes back on the right. Stacked
+          on a narrow canvas, the look and what comes back come first, so a long list of reference
+          photos never pushes them out of sight. Each part keeps its own space below it, so a part
+          that is absent leaves no gap.
+        */}
+        <div className="grid items-start gap-x-6 [grid-template-areas:'look'_'back'_'references'] @min-[540px]:grid-cols-2 @min-[540px]:grid-rows-[auto_1fr] @min-[540px]:[grid-template-areas:'look_back'_'references_back']">
+          {hasBrief && (
+            <div className="mb-8 min-w-0 [grid-area:look]">
+              <LookInALine project={project} agentRunning={agentRunning} />
+            </div>
+          )}
+          <div className="min-w-0 [grid-area:references]">
             <ReferencePhotos projectId={project.id} references={references} uploads={uploads} actions={actions} />
-            {hasBrief && <LookInALine project={project} agentRunning={agentRunning} />}
           </div>
-          <div className="min-w-0">
+          <div className="mb-8 min-w-0 [grid-area:back] @min-[540px]:mb-0">
             {views.length === 0 ? (
               <EmptyPhase
                 holds="Look will hold the look of your renders in a line, and the first renders to judge it on."
@@ -74,7 +85,11 @@ function LookInALine({ project, agentRunning }: { project: Project; agentRunning
   return (
     <section>
       <h3 className="text-[15px] font-semibold">The look</h3>
-      {summary && <p className="mt-1.5 max-w-[65ch] text-[14px] leading-relaxed text-ink">{summary}</p>}
+      {summary ? (
+        <p className="mt-1.5 max-w-[65ch] text-[14px] leading-relaxed text-ink">{summary}</p>
+      ) : (
+        <p className="mt-1.5 text-[13px] text-ink-soft">No look is written yet. The brief holds the building and the views so far.</p>
+      )}
       <button type="button" onClick={() => setOpen(true)} className="mt-1.5 rounded-lg text-[13px] font-medium text-accent hover:text-accent-deep">
         Read the brief
       </button>
@@ -105,13 +120,18 @@ function StartRenders({ projectId, views, references, agentRunning }: StartProps
           {count(views, "view", "views")}
           {references ? ` and ${count(references, "reference photo", "reference photos")}` : ""} ready.
         </p>
-        <p className="mt-1 text-[13px] text-ink-soft">The assistant studies them, settles one look for all of them and renders each view.</p>
-        <Button variant="primary" className="mt-3" busy={starting} disabled={agentRunning} onClick={start}>
-          {!starting && <Sparkles className="size-4" aria-hidden />}
-          <span>
-            Create renders · about <span className="figures">{money(views * FIRST_RENDERS_USD_PER_VIEW)}</span>
-          </span>
-        </Button>
+        <p className="mt-1 text-[13px] text-ink-soft">
+          {views === 1 ? "The assistant studies it, settles its look and renders it." : "The assistant studies them, settles one look for all of them and renders each view."}
+        </p>
+        {agentRunning ? (
+          <p className="mt-3 text-[13px] text-ink">The assistant is working. The first renders appear here as they are made.</p>
+        ) : (
+          <Button variant="primary" className="mt-3" busy={starting} onClick={start}>
+            <span>
+              Create renders · about <span className="figures">{money(views * FIRST_RENDERS_USD_PER_VIEW)}</span>
+            </span>
+          </Button>
+        )}
       </div>
       <ErrorNote>{error}</ErrorNote>
     </div>
@@ -127,7 +147,7 @@ type JudgeProps = { projectId: string; rendered: RenderedView<InputFile, RenderG
 function RendersToJudge({ projectId, rendered, hrefFor }: JudgeProps) {
   const picked = rendered.slice(0, TO_JUDGE);
   const list = useRef<HTMLUListElement>(null);
-  const imageWidth = useImageWidth(list);
+  const imageWidth = useItemImageWidth(list, CARD_INSET);
   return (
     <section>
       <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -153,28 +173,10 @@ function RendersToJudge({ projectId, rendered, hrefFor }: JudgeProps) {
 /** The card's border and padding on each side, around its image. */
 const CARD_INSET = 7;
 
-/**
- * The width in CSS pixels of a card's image, measured before the first paint and again when the
- * column changes width, so the browser picks the smallest file that is sharp enough. Null until
- * then: the images load nothing yet, and their boxes already stand.
- */
-function useImageWidth(list: RefObject<HTMLUListElement | null>): number | null {
-  const [width, setWidth] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const element = list.current;
-    if (!element) return;
-    const measure = () => setWidth(Math.round(element.getBoundingClientRect().width) - 2 * CARD_INSET);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [list]);
-  return width;
-}
-
 type CardProps = { projectId: string; group: RenderGroup; version: number; href: string; imageWidth: number | null };
 
 function RenderCard({ projectId, group, version, href, imageWidth }: CardProps) {
+  const [failed, setFailed] = useState(false);
   const { chosen } = group;
   const width = Number(chosen.meta.width) || 16;
   const height = Number(chosen.meta.height) || 9;
@@ -186,19 +188,27 @@ function RenderCard({ projectId, group, version, href, imageWidth }: CardProps) 
   ].join(", ");
   return (
     <a href={href} onClick={followInPlace} className="block rounded-2xl border border-line bg-surface p-1.5 transition-colors hover:border-line-strong">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        loading="eager"
-        decoding="async"
-        sizes={imageWidth === null ? undefined : `${imageWidth}px`}
-        srcSet={imageWidth === null ? undefined : sources}
-        src={imageWidth === null ? undefined : thumbUrl(projectId, "tile", chosen.relPath)}
-        alt=""
-        width={width}
-        height={height}
-        className="block h-auto w-full rounded-md bg-sunken"
-        style={{ aspectRatio: `${width} / ${height}` }}
-      />
+      {failed ? (
+        <span className="flex w-full flex-col items-center justify-center gap-1.5 rounded-md bg-sunken text-[13px] text-ink-faint" style={{ aspectRatio: `${width} / ${height}` }}>
+          <CircleAlert className="size-4" aria-hidden />
+          This render can&apos;t be shown
+        </span>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          loading="eager"
+          decoding="async"
+          sizes={imageWidth === null ? undefined : `${imageWidth}px`}
+          srcSet={imageWidth === null ? undefined : sources}
+          src={imageWidth === null ? undefined : thumbUrl(projectId, "tile", chosen.relPath)}
+          alt=""
+          width={width}
+          height={height}
+          onError={() => setFailed(true)}
+          className="block h-auto w-full rounded-md bg-sunken"
+          style={{ aspectRatio: `${width} / ${height}` }}
+        />
+      )}
       <span className="flex items-baseline gap-2 px-1.5 pb-0.5 pt-2">
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink" title={group.title}>{group.title}</span>{" "}
         <span className="figures shrink-0 text-xs text-ink-faint">Version {version}</span>
