@@ -1,13 +1,14 @@
 // Files being added to a project, each reporting on its own tile. Kept outside React state so that
 // upload progress, which arrives many times a second, re-renders only the tiles that show it.
 import type { InputFile } from "@renderism/core";
-import { planFiles } from "./model-files";
+import { planFiles, type FileSection } from "./model-files";
 
 /** A file being added, or one that could not be added and waits to be dismissed. */
 export type PendingFile = {
   key: string;
   name: string;
-  becomes: "view" | "model-file";
+  /** Where its tile is shown: among the views, or with the model file. */
+  becomes: FileSection;
   /** How much of the file has been sent, 0 to 100. */
   percent: number;
   /** Why it could not be added, in one sentence; null while it is on its way. */
@@ -23,6 +24,7 @@ export type Uploads = {
 };
 
 const INTERRUPTED = "The upload was interrupted. Check that the app is still running, then add the file again.";
+const START_FAILED = "The project could not be set to start from your design. Reload the page, and add the files again if any are missing.";
 const SERVER_FAILED = "The file could not be added. Add it again; if that fails too, restart the app.";
 
 const isInputFile = (value: unknown): value is InputFile => {
@@ -63,12 +65,17 @@ function sendFile(projectId: string, file: File, kind: string | undefined, onPro
 
 let counter = 0;
 
-/**
- * The uploads of one project. `onAdded` receives each saved file as soon as the server answers, so
- * its tile becomes the view without waiting for the event stream; `beforeFirst` runs once before
- * the first file is sent.
- */
-export function createUploads(projectId: string, handlers: { onAdded: (input: InputFile) => void; beforeFirst: () => Promise<void> }): Uploads {
+type Handlers = {
+  /** Receives each saved file as soon as the server answers, so its tile becomes the view without waiting for the event stream. */
+  onAdded: (input: InputFile) => void;
+  /** Runs before the first file is sent, and again before the next one until it succeeds. */
+  beforeFirst: () => Promise<void>;
+  /** Hears what went wrong in `beforeFirst`, in one sentence. The files are sent all the same. */
+  onError: (message: string) => void;
+};
+
+/** The uploads of one project. */
+export function createUploads(projectId: string, handlers: Handlers): Uploads {
   let pending: readonly PendingFile[] = [];
   const listeners = new Set<() => void>();
   let queue: Promise<void> = Promise.resolve();
@@ -83,8 +90,12 @@ export function createUploads(projectId: string, handlers: { onAdded: (input: In
   async function upload(key: string, file: File, becomes: PendingFile["becomes"]) {
     try {
       if (!started) {
-        started = true;
-        await handlers.beforeFirst();
+        try {
+          await handlers.beforeFirst();
+          started = true;
+        } catch {
+          handlers.onError(START_FAILED);
+        }
       }
       const saved = await sendFile(projectId, file, becomes === "view" ? "snapshot" : undefined, (sent) => {
         const percent = Math.round(sent * 100);
@@ -105,7 +116,7 @@ export function createUploads(projectId: string, handlers: { onAdded: (input: In
         ...plan.map((entry): PendingFile => ({
           key: entry.key,
           name: entry.file.name,
-          becomes: entry.becomes === "model-file" ? "model-file" : "view",
+          becomes: entry.becomes === "refused" ? entry.section : entry.becomes,
           percent: 0,
           error: entry.becomes === "refused" ? entry.reason : null,
         })),

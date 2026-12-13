@@ -5,29 +5,36 @@ import { memo, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import type { Artifact, InputFile, Project } from "@renderism/core";
 import { fileExtension } from "@renderism/core/files";
 import { fileSize } from "@/lib/client";
-import type { PendingFile, Uploads } from "@/lib/uploads";
+import type { FileSection } from "@/lib/model-files";
+import type { Uploads } from "@/lib/uploads";
 import { PhaseHeader } from "./canvas";
-import { ContactSheet, PendingTile, type SheetActions } from "./contact-sheet";
+import { ContactSheet, type SheetActions } from "./contact-sheet";
+import { PendingTiles } from "./pending-tiles";
 import { Previews } from "./previews";
 import { Button, ErrorNote, IconButton } from "./ui";
 
-export type ModelActions = SheetActions & { chooseModelFile: () => void; error: string };
+export type ModelActions = SheetActions & { chooseModelFile: () => void };
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Views are the images of the design; model files are everything else the user brings, except reference photos (Look). */
 export const isModelFile = (input: InputFile) => input.kind !== "snapshot" && input.kind !== "reference";
 
-type Props = { project: Project; inputs: InputFile[]; previews: Artifact[]; uploads: Uploads; actions: ModelActions };
+type Props = { project: Project; inputs: InputFile[]; previews: Artifact[]; uploads: Uploads; actions: ModelActions; error: string };
+
+/** Whether files are being added to a section. Changes only when the first arrives or the last leaves, not with progress. */
+function useAdding(uploads: Uploads, section: FileSection): boolean {
+  const adding = () => uploads.snapshot().some((file) => file.becomes === section);
+  return useSyncExternalStore(uploads.subscribe, adding, adding);
+}
 
 /** Model: everything the user brings. The views as a contact sheet, and the model file as a card. */
-export const ModelCanvas = memo(function ModelCanvas({ project, inputs, previews, uploads, actions }: Props) {
-  const pending = useSyncExternalStore(uploads.subscribe, uploads.snapshot, uploads.snapshot);
+export const ModelCanvas = memo(function ModelCanvas({ project, inputs, previews, uploads, actions, error }: Props) {
+  const addingViews = useAdding(uploads, "view");
+  const addingModelFiles = useAdding(uploads, "model-file");
   const views = useMemo(() => inputs.filter((input) => input.kind === "snapshot"), [inputs]);
   const modelFiles = useMemo(() => inputs.filter(isModelFile), [inputs]);
-  const pendingViews = useMemo(() => pending.filter((file) => file.becomes === "view"), [pending]);
-  const pendingModelFiles = useMemo(() => pending.filter((file) => file.becomes === "model-file"), [pending]);
-  const empty = views.length === 0 && modelFiles.length === 0 && pending.length === 0;
+  const empty = views.length === 0 && modelFiles.length === 0 && !addingViews && !addingModelFiles;
   const summary = views.length + modelFiles.length > 0
     ? [count(views.length, "view", "views"), modelFiles.length > 0 && count(modelFiles.length, "model file", "model files")].filter(Boolean).join(" · ")
     : undefined;
@@ -35,15 +42,13 @@ export const ModelCanvas = memo(function ModelCanvas({ project, inputs, previews
   return (
     <>
       <PhaseHeader title="Model" lead="What you bring. Every render keeps the exact camera and shape of its view." aside={summary} />
-      {actions.error && <div className="mb-4"><ErrorNote>{actions.error}</ErrorNote></div>}
+      {error && <div className="mb-4"><ErrorNote>{error}</ErrorNote></div>}
       {empty ? (
         <StartScreen chooseViews={actions.choose} chooseModelFile={actions.chooseModelFile} />
       ) : (
         <div className="space-y-8">
-          <ContactSheet projectId={project.id} views={views} pending={pendingViews} actions={actions} />
-          {modelFiles.length + pendingModelFiles.length > 0 && (
-            <ModelFiles files={modelFiles} pending={pendingModelFiles} onRemove={actions.remove} onDismiss={actions.dismiss} />
-          )}
+          <ContactSheet projectId={project.id} views={views} uploads={uploads} actions={actions} />
+          {(modelFiles.length > 0 || addingModelFiles) && <ModelFiles files={modelFiles} uploads={uploads} onRemove={actions.remove} />}
         </div>
       )}
       {(previews.length > 0 || project.startMode === "scratch") && <div className="mt-8"><Previews projectId={project.id} artifacts={previews} onOpen={actions.open} /></div>}
@@ -88,10 +93,10 @@ function WayIn({ icon, title, text, action }: { icon: ReactNode; title: string; 
 
 const FILE_TYPES: Record<string, string> = { ".skp": "SketchUp file", ".ifc": "IFC file", ".dwg": "CAD drawing", ".dxf": "CAD drawing", ".pdf": "PDF" };
 
-type ModelFilesProps = { files: InputFile[]; pending: readonly PendingFile[]; onRemove: (file: InputFile) => void; onDismiss: (key: string) => void };
+type ModelFilesProps = { files: InputFile[]; uploads: Uploads; onRemove: (file: InputFile) => Promise<boolean> };
 
 /** The model file, one card each. Reading the file (materials, saved scenes) adds to the card later. */
-function ModelFiles({ files, pending, onRemove, onDismiss }: ModelFilesProps) {
+function ModelFiles({ files, uploads, onRemove }: ModelFilesProps) {
   return (
     <div>
       <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -108,17 +113,15 @@ function ModelFiles({ files, pending, onRemove, onDismiss }: ModelFilesProps) {
               <p className="truncate text-[15px] font-medium" title={file.filename}>{file.filename}</p>
               <p className="figures mt-1 text-xs text-ink-faint">{FILE_TYPES[fileExtension(file.filename)] ?? "Model file"} · {fileSize(file.sizeBytes)}</p>
             </div>
-            <IconButton label={`Remove ${file.filename}`} danger onClick={() => onRemove(file)}>
+            <IconButton label={`Remove ${file.filename}`} danger onClick={() => void onRemove(file)}>
               <Trash2 className="size-4" aria-hidden />
             </IconButton>
           </li>
         ))}
       </ul>
-      {pending.length > 0 && (
-        <ul aria-label="Model files being added" className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5">
-          {pending.map((file) => <PendingTile key={file.key} file={file} onDismiss={onDismiss} />)}
-        </ul>
-      )}
+      <ul aria-label="Model files being added" className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5 empty:hidden">
+        <PendingTiles uploads={uploads} section="model-file" />
+      </ul>
     </div>
   );
 }

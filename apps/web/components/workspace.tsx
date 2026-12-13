@@ -80,15 +80,15 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   useEffect(() => {
     startMode.current = project.startMode;
   }, [project.startMode]);
-  const uploads = useMemo(
-    () =>
-      createUploads(projectId, {
-        onAdded: (input) => dispatch({ type: "input.created", input }),
-        beforeFirst: async () => {
-          if (!startMode.current) await api(`/api/projects/${projectId}`, { method: "PATCH", json: { startMode: "existing" } }).catch(() => {});
-        },
-      }),
-    [projectId],
+  // Made once per screen: it holds the files on their way, which must outlive any re-render.
+  const [uploads] = useState(() =>
+    createUploads(projectId, {
+      onAdded: (input) => dispatch({ type: "input.created", input }),
+      beforeFirst: async () => {
+        if (!startMode.current) await api(`/api/projects/${projectId}`, { method: "PATCH", json: { startMode: "existing" } });
+      },
+      onError: setModelError,
+    }),
   );
   const adding = useSyncExternalStore(uploads.subscribe, () => uploads.snapshot().length > 0, () => false);
   const groups = useMemo(() => groupRenders(artifacts, inputs), [artifacts, inputs]);
@@ -145,9 +145,16 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   }, [phase, applyTool, unavailable]);
 
   const modelActions = useMemo((): ModelActions => {
+    /** Runs a change; a failure is shown above the canvas. Resolves to whether it worked. */
     const call = (run: () => Promise<void>) => {
       setModelError("");
-      run().catch((error: unknown) => setModelError(error instanceof Error ? error.message : String(error)));
+      return run().then(
+        () => true,
+        (error: unknown) => {
+          setModelError(error instanceof Error ? error.message : String(error));
+          return false;
+        },
+      );
     };
     return {
       open: openImage,
@@ -157,16 +164,14 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
           dispatch({ type: "input.deleted", inputId: input.id });
         }),
       useAsReference: (input: InputFile) =>
-        call(async () => {
+        void call(async () => {
           const { input: changed } = await api<{ input: InputFile }>(`/api/inputs/${input.id}`, { method: "PATCH", json: { kind: "reference" } });
           dispatch({ type: "input.created", input: changed });
         }),
-      dismiss: uploads.dismiss,
       choose: () => choosers.current?.chooseViews(),
       chooseModelFile: () => choosers.current?.chooseModelFile(),
-      error: modelError,
     };
-  }, [openImage, uploads, modelError]);
+  }, [openImage]);
 
   const nothingBrought = !adding && !inputs.some((input) => input.kind === "snapshot" || isModelFile(input));
   const empty = { model: nothingBrought, look: views.length === 0, render: groups.length === 0, deliver: groups.length === 0 }[phase];
@@ -192,7 +197,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
 
         <div className="relative flex min-w-0 flex-1">
           <main className={cx("min-w-0 flex-1 overflow-y-auto px-6 py-5", empty && "drafting-grid")}>
-            {phase === "model" && <ModelCanvas project={project} inputs={inputs} previews={previews} uploads={uploads} actions={modelActions} />}
+            {phase === "model" && <ModelCanvas project={project} inputs={inputs} previews={previews} uploads={uploads} actions={modelActions} error={modelError} />}
             {phase === "look" && (
               <LookCanvas
                 project={project}
@@ -218,7 +223,12 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
       </div>
 
       <ProjectSettings key={`${project.updatedAt}-${settingsOpen}`} project={project} open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <Lightbox projectId={projectId} relPath={opened && !openedGroup ? opened.relPath : null} onClose={() => setOpened(null)} />
+      <Lightbox
+        projectId={projectId}
+        relPath={opened && !openedGroup ? opened.relPath : null}
+        view={opened ? inputs.find((input) => input.relPath === opened.relPath) : undefined}
+        onClose={() => setOpened(null)}
+      />
       <RenderViewer
         projectId={projectId}
         group={openedGroup}

@@ -1,8 +1,8 @@
 "use client";
 
-import type { Artifact } from "@renderism/core";
+import type { Artifact, InputFile } from "@renderism/core";
 import { fileUrl, timeAgo } from "@/lib/client";
-import { Modal } from "./ui";
+import { cx, Modal } from "./ui";
 
 export function Previews({ projectId, artifacts, onOpen }: { projectId: string; artifacts: Artifact[]; onOpen: (relPath: string) => void }) {
   const images = artifacts.filter((a) => /\.(png|jpe?g|webp)$/i.test(a.relPath));
@@ -35,12 +35,25 @@ export function Previews({ projectId, artifacts, onOpen }: { projectId: string; 
   );
 }
 
-export function Lightbox({ projectId, relPath, onClose }: { projectId: string; relPath: string | null; onClose: () => void }) {
+/**
+ * An image at full size: a view of the design (named, its box reserved from its stored size so
+ * nothing grows when the file arrives) or a scene preview.
+ */
+export function Lightbox({ projectId, relPath, view, onClose }: { projectId: string; relPath: string | null; view?: InputFile; onClose: () => void }) {
+  const sized = view?.width && view.height ? { width: view.width, height: view.height } : undefined;
   return (
-    <Modal open={relPath !== null} onClose={onClose} title={relPath?.startsWith("inputs/") ? "Uploaded image" : "Preview"} wide>
+    <Modal open={relPath !== null} onClose={onClose} title={view?.filename ?? "Preview"} wide>
       {relPath && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={fileUrl(projectId, relPath)} alt="Full size" className="mx-auto max-h-[75dvh] w-auto rounded-lg" />
+        <img
+          src={fileUrl(projectId, relPath)}
+          alt={view?.filename ?? "Full size"}
+          width={sized?.width}
+          height={sized?.height}
+          className={cx("mx-auto rounded-lg bg-sunken", sized ? "h-auto" : "max-h-[75dvh] w-auto")}
+          // The box is as wide as the dialog allows, no taller than 75 % of the screen, at the view's proportions.
+          style={sized ? { width: `min(100%, ${sized.width}px, calc(75dvh * ${sized.width} / ${sized.height}))`, aspectRatio: `${sized.width} / ${sized.height}` } : undefined}
+        />
       )}
     </Modal>
   );

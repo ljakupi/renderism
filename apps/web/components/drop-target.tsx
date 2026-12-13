@@ -47,7 +47,7 @@ export function DropTarget({ onFiles }: { onFiles: (files: File[]) => void }) {
   if (!dragging) return null;
   return (
     <div aria-hidden className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent">
-      <span className="flex items-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-[13px] font-medium text-ink shadow-float">
+      <span className="flex items-center gap-2 rounded-2xl border border-line bg-surface px-4 py-2 text-[13px] font-medium text-ink shadow-float">
         <Upload className="size-4 text-accent" aria-hidden />
         Drop to add to your design
       </span>

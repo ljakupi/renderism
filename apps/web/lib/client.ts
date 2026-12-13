@@ -15,7 +15,7 @@ const encodePath = (relPath: string) => relPath.split("/").map(encodeURIComponen
 export const fileUrl = (projectId: string, relPath: string) => `/api/projects/${projectId}/files/${encodePath(relPath)}`;
 
 /** A small JPEG of a view or a render, in one of the sizes of THUMBNAIL_SIZES (packages/render). */
-export const thumbUrl = (projectId: string, size: "panel" | "tile", relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
+export const thumbUrl = (projectId: string, size: "panel" | "tile" | "tile-large", relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
 
 /** Upload files to a project one after another, calling `onEach` after each. Throws the first failure. */
 export async function uploadInputs(projectId: string, files: File[], kindOf: (file: File) => string | undefined, onEach: () => void) {

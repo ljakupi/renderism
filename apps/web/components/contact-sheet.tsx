@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowLeftRight, CircleAlert, Images, Trash2, Upload, X } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, Images, Trash2, Upload } from "lucide-react";
+import { memo, useEffect, useRef, useState, type RefObject } from "react";
 import type { InputFile } from "@renderism/core";
 import { thumbUrl } from "@/lib/client";
-import type { PendingFile } from "@/lib/uploads";
+import type { Uploads } from "@/lib/uploads";
+import { PendingTiles, TILE, UNKNOWN_RATIO } from "./pending-tiles";
 import { IconButton } from "./ui";
 
 /** Tiles whose images load at once: the first row at the widest canvas; the rest wait until scrolled to. */
@@ -12,12 +13,14 @@ const EAGER = 6;
 /** The proportions of a tile's image box: the view's own, kept between these so a strip or a tower stays a usable tile. */
 const NARROWEST = 1 / 2;
 const WIDEST = 4;
-/** The box of a view without a stored size. */
-const UNKNOWN = 3 / 2;
+/** The tile's border and padding on each side, around its image. */
+const TILE_INSET = 7;
+/** The width of a tile's image before the sheet is measured: three across at 1440 px with both side columns open. */
+const FIRST_GUESS = 224;
 
 /** The image box of a view, from its stored size, and whether the image is shown whole inside a box of other proportions. */
 export function tileBox(view: Pick<InputFile, "width" | "height">): { ratio: number; contain: boolean } {
-  if (!view.width || !view.height) return { ratio: UNKNOWN, contain: false };
+  if (!view.width || !view.height) return { ratio: UNKNOWN_RATIO, contain: false };
   const own = view.width / view.height;
   const ratio = Math.min(WIDEST, Math.max(NARROWEST, own));
   return { ratio, contain: ratio !== own };
@@ -25,29 +28,29 @@ export function tileBox(view: Pick<InputFile, "width" | "height">): { ratio: num
 
 export type SheetActions = {
   open: (relPath: string) => void;
-  remove: (view: InputFile) => void;
+  /** Resolves to whether the view was removed. */
+  remove: (view: InputFile) => Promise<boolean>;
   useAsReference: (view: InputFile) => void;
-  dismiss: (key: string) => void;
   choose: () => void;
 };
 
-type Props = { projectId: string; views: InputFile[]; pending: readonly PendingFile[]; actions: SheetActions };
+type Props = { projectId: string; views: InputFile[]; uploads: Uploads; actions: SheetActions };
 
 /** The views as a contact sheet: one tile per view, a tile per file being added, and the drop tile last. */
-export const ContactSheet = memo(function ContactSheet({ projectId, views, pending, actions }: Props) {
+export const ContactSheet = memo(function ContactSheet({ projectId, views, uploads, actions }: Props) {
+  const list = useRef<HTMLUListElement>(null);
+  const imageWidth = useTileImageWidth(list);
   return (
     <div>
       <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <h3 id="views-heading" className="text-[15px] font-semibold">Views</h3>
         <p className="text-[13px] text-ink-soft">Screenshots or exports from your modelling program, one per view you want rendered</p>
       </div>
-      <ul aria-labelledby="views-heading" className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5">
+      <ul ref={list} aria-labelledby="views-heading" className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5">
         {views.map((view, index) => (
-          <ViewTile key={view.id} projectId={projectId} view={view} eager={index < EAGER} actions={actions} />
+          <ViewTile key={view.id} projectId={projectId} view={view} eager={index < EAGER} imageWidth={imageWidth} actions={actions} />
         ))}
-        {pending.map((file) => (
-          <PendingTile key={file.key} file={file} onDismiss={actions.dismiss} />
-        ))}
+        <PendingTiles uploads={uploads} section="view" />
         <li className="self-stretch">
           <button
             type="button"
@@ -63,11 +66,62 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, pendi
   );
 });
 
-const tile = "min-w-0 rounded-2xl border bg-surface p-1.5";
+/**
+ * The width in CSS pixels of a tile's image, measured from the sheet's first tile and updated when
+ * the canvas changes width. It tells the browser which thumbnail is sharp enough for the tile.
+ */
+function useTileImageWidth(list: RefObject<HTMLUListElement | null>): number {
+  const [width, setWidth] = useState(FIRST_GUESS);
+  useEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    const measure = () => {
+      const first = element.firstElementChild;
+      if (first) setWidth(Math.round(first.getBoundingClientRect().width) - 2 * TILE_INSET);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [list]);
+  return width;
+}
 
-function ViewTile({ projectId, view, eager, actions }: { projectId: string; view: InputFile; eager: boolean; actions: SheetActions }) {
+/**
+ * Where the focus goes once a tile is removed: to what takes its place, the next tile or the drop
+ * tile. Taken before the removal, since the page may drop the tile before the removal answers.
+ */
+function placeOf(item: HTMLLIElement | null): () => void {
+  const list = item?.parentElement;
+  if (!item || !list) return () => {};
+  const index = [...list.children].indexOf(item);
+  return () =>
+    requestAnimationFrame(() => {
+      const next = list.children[index] ?? list.lastElementChild;
+      next?.querySelector<HTMLElement>("button")?.focus();
+    });
+}
+
+/** The tile thumbnails, each at most twice the width of the narrowest tile image it may be used for (THUMBNAIL_SIZES). */
+const TILE_FILES = [
+  { size: "tile", width: 400 },
+  { size: "tile-large", width: 600 },
+] as const;
+
+/**
+ * The thumbnails a tile may load: only those no wider than twice its image, so the browser picks
+ * the sharpest one the screen needs within that limit.
+ */
+function tileSources(projectId: string, relPath: string, imageWidth: number): string {
+  const allowed = TILE_FILES.filter((file) => file.width <= 2 * imageWidth);
+  return (allowed.length ? allowed : TILE_FILES.slice(0, 1)).map((file) => `${thumbUrl(projectId, file.size, relPath)} ${file.width}w`).join(", ");
+}
+
+type TileProps = { projectId: string; view: InputFile; eager: boolean; imageWidth: number; actions: SheetActions };
+
+const ViewTile = memo(function ViewTile({ projectId, view, eager, imageWidth, actions }: TileProps) {
   const { ratio, contain } = tileBox(view);
   const [failed, setFailed] = useState(false);
+  const item = useRef<HTMLLIElement>(null);
   const image = useRef<HTMLImageElement>(null);
   // An error that came before the page was hydrated never reached onError.
   useEffect(() => {
@@ -75,8 +129,13 @@ function ViewTile({ projectId, view, eager, actions }: { projectId: string; view
     if (img?.complete && img.naturalWidth === 0) setFailed(true);
   }, []);
 
+  async function remove() {
+    const focusNext = placeOf(item.current);
+    if (await actions.remove(view)) focusNext();
+  }
+
   return (
-    <li className={`${tile} border-line`}>
+    <li ref={item} className={`${TILE} border-line`}>
       <button type="button" onClick={() => actions.open(view.relPath)} aria-label={`Open ${view.filename}`} className="block w-full rounded-md">
         {failed ? (
           <span className="flex w-full flex-col items-center justify-center gap-1.5 rounded-md bg-sunken text-[13px] text-ink-faint" style={{ aspectRatio: ratio }}>
@@ -88,6 +147,8 @@ function ViewTile({ projectId, view, eager, actions }: { projectId: string; view
           <img
             ref={image}
             src={thumbUrl(projectId, "tile", view.relPath)}
+            srcSet={tileSources(projectId, view.relPath, imageWidth)}
+            sizes={`${imageWidth}px`}
             alt=""
             width={view.width ?? undefined}
             height={view.height ?? undefined}
@@ -107,53 +168,10 @@ function ViewTile({ projectId, view, eager, actions }: { projectId: string; view
         <IconButton label={`Use ${view.filename} as a reference photo instead`} onClick={() => actions.useAsReference(view)}>
           <ArrowLeftRight className="size-4" aria-hidden />
         </IconButton>
-        <IconButton label={`Remove ${view.filename}`} danger onClick={() => actions.remove(view)}>
+        <IconButton label={`Remove ${view.filename}`} danger onClick={() => void remove()}>
           <Trash2 className="size-4" aria-hidden />
         </IconButton>
       </div>
     </li>
   );
-}
-
-/** A file on its way, with how much of it has been sent; or one that could not be added, with why and what to do. */
-export function PendingTile({ file, onDismiss }: { file: PendingFile; onDismiss: (key: string) => void }) {
-  if (file.error) {
-    return (
-      <li className={`${tile} border-bad`}>
-        <span className="flex w-full items-center justify-center rounded-md bg-bad-soft text-bad" style={{ aspectRatio: WIDEST }}>
-          <CircleAlert className="size-4" aria-hidden />
-        </span>
-        <div className="flex items-start gap-0.5 pb-1 pl-1.5 pt-2">
-          <div className="min-w-0 flex-1 leading-tight">
-            <p className="truncate text-[13px] font-medium" title={file.name}>{file.name}</p>
-            <p role="alert" className="mt-1 text-xs leading-snug text-bad">{file.error}</p>
-          </div>
-          <IconButton label={`Dismiss ${file.name}`} onClick={() => onDismiss(file.key)}>
-            <X className="size-4" aria-hidden />
-          </IconButton>
-        </div>
-      </li>
-    );
-  }
-  const saving = file.percent >= 100;
-  return (
-    <li className={`${tile} border-line`}>
-      <span className="flex w-full items-center justify-center rounded-md bg-sunken" style={{ aspectRatio: UNKNOWN }}>
-        <span
-          role="progressbar"
-          aria-label={`Adding ${file.name}`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={file.percent}
-          className="h-1 w-3/5 overflow-hidden rounded-full bg-line-strong"
-        >
-          <span className="block h-full origin-left bg-accent transition-transform" style={{ transform: `scaleX(${file.percent / 100})` }} />
-        </span>
-      </span>
-      <div className="pb-0.5 pl-1.5 pt-2 leading-tight">
-        <p className="truncate text-[13px] font-medium" title={file.name}>{file.name}</p>
-        <p className="figures mt-0.5 text-xs text-ink-faint">{saving ? "Saving" : `Uploading ${file.percent}%`}</p>
-      </div>
-    </li>
-  );
-}
+});
