@@ -2,13 +2,15 @@ import { isAgentRunning } from "@renderism/agent";
 import { measureViewSizes } from "@renderism/render";
 import { keepJobs, RECENT_JOBS } from "./render-states";
 import {
-  costSummary, listApprovals, listArtifacts, listArtifactsOfKind, listInputs, listJobs, listJobsOfType, listMessages,
-  type Approval, type Artifact, type ChatMessage, type CostSummary, type InputFile, type Job, type Project,
+  costSummary, listApprovals, listArtifacts, listArtifactsOfKind, listInputs, listJobs, listJobsOfType, listMessages, listViews,
+  type Approval, type Artifact, type ChatMessage, type CostSummary, type InputFile, type Job, type Project, type View,
 } from "@renderism/core";
 
 export type ProjectState = {
   project: Project;
   inputs: InputFile[];
+  /** The shot list: every view of the design, in the user's order. */
+  views: View[];
   messages: ChatMessage[];
   approvals: Approval[];
   artifacts: Artifact[];
@@ -37,6 +39,7 @@ export function projectState(project: Project): ProjectState {
   return {
     project,
     inputs: listInputs(project.id),
+    views: listViews(project.id),
     messages: listMessages(project.id),
     approvals: listApprovals(project.id),
     artifacts: projectArtifacts(project.id),

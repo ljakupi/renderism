@@ -1,6 +1,6 @@
 // The decisions behind Deliver that need no browser (test/deliver.test.ts): the names its
 // downloads are saved under, and its rows.
-import type { Artifact, InputFile, Job } from "@renderism/core";
+import type { Artifact, Job, View } from "@renderism/core";
 import { payloadText } from "./phases.ts";
 import type { RenderGroup } from "@/components/renders";
 
@@ -93,27 +93,24 @@ export function fourKOf(render: Artifact): FourK | null {
 }
 
 /**
- * The name Deliver gives a view: its file's name as the views panel shows it, without the
- * extension ("street-side.jpg" is "street-side").
- */
-export const viewName = (filename: string) => filename.replace(/\.[^.]+$/, "") || filename;
-
-/**
  * One row of Deliver: a view's chosen render, the name the row shows, its version number and the
- * name it is downloaded under.
+ * name it is downloaded under. `view` is the view in the shot list; undefined when it is gone.
  */
-export type DeliveryRow = { group: RenderGroup; view: InputFile | undefined; title: string; version: number; name: string };
+export type DeliveryRow = { group: RenderGroup; view: View | undefined; title: string; version: number; name: string };
 
 /**
- * The rows of Deliver, one per view with a render, in the order the views were first rendered. A
- * row is named after its view's file, so it reads as in the views panel; a render whose view is
- * gone keeps the render's own name.
+ * The rows of Deliver, one per view with a render, in the order of the shot list, each named and
+ * downloaded under the view's name in the list. Renders whose view is gone come last and keep the
+ * render's own name.
  */
-export function deliveryRows(groups: readonly RenderGroup[], views: readonly InputFile[]): DeliveryRow[] {
-  const rows = groups.map((group) => {
-    const view = views.find((candidate) => candidate.relPath === group.source);
-    return { group, view, title: view ? viewName(view.filename) : group.title, version: group.versions.indexOf(group.chosen) + 1 };
+export function deliveryRows(groups: readonly RenderGroup[], views: readonly View[]): DeliveryRow[] {
+  const bySource = new Map(groups.map((group) => [group.source, group]));
+  const listed = views.flatMap((view) => {
+    const group = bySource.get(view.relPath);
+    return group ? [{ group, view, title: view.name }] : [];
   });
+  const orphans = groups.filter((group) => !views.some((view) => view.relPath === group.source)).map((group) => ({ group, view: undefined, title: group.title }));
+  const rows = [...listed, ...orphans].map((row) => ({ ...row, version: row.group.versions.indexOf(row.group.chosen) + 1 }));
   const names = downloadNames(rows);
   return rows.map((row, i) => ({ ...row, name: names[i] ?? `${FALLBACK}-v${row.version}.jpg` }));
 }
