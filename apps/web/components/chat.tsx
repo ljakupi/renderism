@@ -27,7 +27,7 @@ const INTROS: Record<string, Intro> = {
     ],
   },
   none: {
-    text: "Choose on the left how this project starts, or simply tell the agent what you have and what you need.",
+    text: "Choose in Model how this project starts, or simply tell the agent what you have and what you need.",
     starters: ["What can you do in this version, and what is not built yet?"],
   },
 };
@@ -95,7 +95,7 @@ export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (r
   return (
     <>
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
-        <h2 className="text-sm font-semibold">Agent</h2>
+        <h2 className="text-[15px] font-semibold">Assistant</h2>
         {state.messages.length > 0 && !running && (
           <button onClick={() => call(() => api(`/api/projects/${projectId}/chat?reset=1`, { method: "DELETE" }))} className="text-xs text-ink-faint hover:text-ink">
             New conversation

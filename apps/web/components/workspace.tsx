@@ -1,110 +1,172 @@
 "use client";
 
-import { Settings2 } from "lucide-react";
-import Link from "next/link";
-import { useEffect, useReducer, useState } from "react";
-import { api, money } from "@/lib/client";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useAddress } from "@/lib/address";
+import { api } from "@/lib/client";
+import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
+import { payloadText, phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
 import type { ProjectState } from "@/lib/state";
 import { reduce, type ViewState } from "@/lib/store";
-import { Activity } from "./activity";
-import { Brief } from "./brief";
+import { AddViews, type AddViewsHandle } from "./add-views";
+import { LookCanvas, ModelCanvas, RenderCanvas } from "./canvas";
 import { Chat } from "./chat";
-import { Lightbox, Previews } from "./previews";
+import { DeliverCanvas } from "./deliver";
+import { Lightbox } from "./previews";
 import { ProjectSettings } from "./project-form";
-import { Mark } from "./logo";
-import { groupRenders, Renders, RenderViewer } from "./renders";
-import { UploadStep } from "./upload";
-import { workflow } from "@/lib/workflow";
+import { groupRenders, RenderViewer, type ViewerMode } from "./renders";
+import { ToolRail } from "./tool-rail";
+import { TopBar } from "./top-bar";
 import { cx } from "./ui";
+import { viewRows, ViewsPanel } from "./views-panel";
 
-export function Workspace({ initial }: { initial: ProjectState }) {
+const NO_RENDER_YET = "Available once a view has a render.";
+
+/** Keys typed into a field, or pressed while a dialog is open, are not shortcuts. */
+function isTypingOrInDialog(target: EventTarget | null) {
+  if (document.querySelector("dialog[open]")) return true;
+  return target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable]") !== null);
+}
+
+type Props = { initial: ProjectState; fallbackPhase: PhaseKey; layout: ShellLayout };
+
+/**
+ * A project's screen: the top bar with the phases, the tool rail and the views panel on the left,
+ * the phase's canvas and the assistant on the right. The phase and the selected view live in the
+ * address; changing them, or opening and closing panels, keeps the one event stream and the state.
+ */
+export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const [state, dispatch] = useReducer(reduce, { ...initial, streaming: {}, connected: true } satisfies ViewState);
+  const { phase, viewId, hrefFor } = useAddress(fallbackPhase);
+  const [viewsOpen, setViewsOpen] = useState(layout.viewsOpen);
+  const [assistantOpen, setAssistantOpen] = useState(layout.assistantOpen);
+  const [mode, setMode] = useState("select");
   const [settingsOpen, setSettingsOpen] = useState(false);
-  /** The image shown at full size: any project image, by path. Renders open in the compare viewer. */
-  const [opened, setOpened] = useState<string | null>(null);
+  /** The image shown at full size, by path. Renders open in the compare viewer. */
+  const [opened, setOpened] = useState<{ relPath: string; mode: ViewerMode } | null>(null);
+  /** Failures before this moment are not listed in the running indicator. */
+  const [failuresSince, setFailuresSince] = useState(() => Date.now());
+  const addViews = useRef<AddViewsHandle>(null);
   const projectId = initial.project.id;
 
   useEffect(() => {
-    const source = new EventSource(`/api/projects/${projectId}/events`);
-    // Events sent while the stream was down are gone, so every (re)connect reloads the full state.
-    source.onopen = () => {
-      dispatch({ type: "connection", connected: true });
-      api<ProjectState>(`/api/projects/${projectId}/state`).then((fresh) => dispatch({ type: "reset", state: fresh })).catch(() => {});
+    let source: EventSource | undefined;
+    // Opened a moment after mounting: React mounts twice in development, and a stream opened on
+    // the first mount would be closed again at once, leaving the server a connection to drop.
+    const opening = setTimeout(() => {
+      source = new EventSource(`/api/projects/${projectId}/events`);
+      // Events sent while the stream was down are gone, so every (re)connect reloads the full state.
+      source.onopen = () => {
+        dispatch({ type: "connection", connected: true });
+        api<ProjectState>(`/api/projects/${projectId}/state`).then((fresh) => dispatch({ type: "reset", state: fresh })).catch(() => {});
+      };
+      source.onerror = () => dispatch({ type: "connection", connected: false });
+      source.onmessage = (event) => dispatch(JSON.parse(event.data));
+    });
+    return () => {
+      clearTimeout(opening);
+      source?.close();
     };
-    source.onerror = () => dispatch({ type: "connection", connected: false });
-    source.onmessage = (event) => dispatch(JSON.parse(event.data));
-    return () => source.close();
   }, [projectId]);
 
-  const { project, cost } = state;
-  const { steps, current } = workflow(state);
-  const renderGroups = groupRenders(state.artifacts, state.inputs);
-  const openedGroup = opened ? renderGroups.find((g) => g.versions.some((v) => v.relPath === opened)) ?? null : null;
-  const previews = state.artifacts.filter((a) => a.kind === "preview");
-  const existing = project.startMode === "existing";
-  const spentShare = cost.budgetUsd > 0 ? Math.min(1, cost.spentUsd / cost.budgetUsd) : 1;
+  const { project, inputs, artifacts, jobs } = state;
+  const groups = useMemo(() => groupRenders(artifacts, inputs), [artifacts, inputs]);
+  const views = useMemo(() => inputs.filter((input) => input.kind === "snapshot"), [inputs]);
+  const references = useMemo(() => inputs.filter((input) => input.kind === "reference").length, [inputs]);
+  const previews = useMemo(() => artifacts.filter((artifact) => artifact.kind === "preview"), [artifacts]);
+  // Job progress arrives many times a second; the panel only needs to know which views are rendering.
+  const renderingKey = jobs
+    .filter((job) => job.type === "render.view" && (job.status === "running" || job.status === "queued"))
+    .map((job) => payloadText(job, "source"))
+    .join("\n");
+  const rows = useMemo(() => viewRows(views, groups, new Set(renderingKey.split("\n"))), [views, groups, renderingKey]);
+  const selected = views.some((view) => view.id === viewId) ? viewId : null;
+
+  const selectedGroup = groups.find((group) => group.source === views.find((view) => view.id === selected)?.relPath);
+  const compareGroup = selectedGroup ?? groups[0];
+
+  const openImage = useCallback((relPath: string) => setOpened({ relPath, mode: "render" }), []);
+  const toggleViews = useCallback(() => {
+    setViewsOpen((open) => {
+      rememberLayout("viewsOpen", !open);
+      return !open;
+    });
+  }, []);
+  const clearFailures = useCallback(() => setFailuresSince(Date.now()), []);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
+
+  const applyTool = useCallback(
+    (tool: Tool) => {
+      if (tool.kind === "mode") setMode(tool.id);
+      else if (tool.id === "assistant") {
+        setAssistantOpen((open) => {
+          rememberLayout("assistantOpen", !open);
+          return !open;
+        });
+      } else if (tool.id === "add-views") addViews.current?.choose();
+      else if (tool.id === "compare" && compareGroup) setOpened({ relPath: compareGroup.chosen.relPath, mode: "compare" });
+    },
+    [compareGroup],
+  );
+  const unavailable = useMemo((): Partial<Record<string, string>> => (compareGroup ? {} : { compare: NO_RENDER_YET }), [compareGroup]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || isTypingOrInDialog(event.target)) return;
+      const tool = toolForKey(phase, event.key);
+      if (!tool || unavailable[tool.id]) return;
+      event.preventDefault();
+      applyTool(tool);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phase, applyTool, unavailable]);
+
+  const empty = { model: inputs.length === 0, look: views.length === 0, render: groups.length === 0, deliver: groups.length === 0 }[phase];
+  const openedGroup = opened ? groups.find((group) => group.versions.some((version) => version.relPath === opened.relPath)) ?? null : null;
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line bg-surface px-4">
-        <Link href="/" aria-label="All projects" title="All projects" className="rounded-lg">
-          <Mark size={28} />
-        </Link>
-        <div className="min-w-0">
-          <h1 className="truncate text-[15px] font-semibold leading-tight">{project.title}</h1>
-          {project.buildingType && <p className="truncate text-xs leading-tight text-ink-faint">{project.buildingType}</p>}
-        </div>
+      <TopBar
+        project={project}
+        cost={state.cost}
+        jobs={jobs}
+        connected={state.connected}
+        phase={phase}
+        hrefFor={hrefFor}
+        failuresSince={failuresSince}
+        onClearFailures={clearFailures}
+        onOpenSettings={openSettings}
+      />
 
-        <ol className="mx-auto hidden h-full items-stretch gap-7 lg:flex" aria-label="Phases">
-          {steps.map((step, index) => (
-            <li key={step.key} className="relative flex items-center">
-              <span
-                aria-current={index === current ? "step" : undefined}
-                className={cx("text-[13px]", index === current ? "font-semibold text-ink" : index < current ? "text-ink-soft" : "text-ink-faint")}
-              >
-                {step.label}
-              </span>
-              {index === current && <span className="absolute inset-x-0 bottom-2 mx-auto size-1.5 rounded-full bg-accent" aria-hidden />}
-            </li>
-          ))}
-        </ol>
+      <div className="flex min-h-0 flex-1">
+        <ToolRail tools={phaseTools(phase)} mode={mode} assistantOpen={assistantOpen} unavailable={unavailable} onUse={applyTool} />
+        <ViewsPanel projectId={projectId} rows={rows} selected={selected} open={viewsOpen} onToggle={toggleViews} hrefFor={hrefFor} />
 
-        <div className="ml-auto flex items-center gap-3 lg:ml-0">
-          {!state.connected && <span className="text-xs text-warn">Reconnecting…</span>}
-          <div className="text-right" title="Spent so far on AI models, renders and video, out of this project's budget">
-            <p className="figures text-[13px] text-ink">
-              {money(cost.spentUsd)} <span className="text-ink-faint">of {money(cost.budgetUsd)}</span>
-            </p>
-            <div className="mt-1 h-1 w-28 overflow-hidden rounded-full bg-sunken">
-              <div className={cx("h-full rounded-full", spentShare > 0.9 ? "bg-bad" : spentShare > 0.7 ? "bg-warn" : "bg-accent")} style={{ width: `${spentShare * 100}%` }} />
-            </div>
-          </div>
-          <button onClick={() => setSettingsOpen(true)} aria-label="Project settings" className="rounded-md p-1.5 text-ink-soft hover:bg-sunken hover:text-ink">
-            <Settings2 className="size-4" />
-          </button>
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <main className="min-h-0 flex-1 space-y-8 overflow-y-auto p-6">
-          <UploadStep project={project} inputs={state.inputs} hasRenders={renderGroups.length > 0} agentRunning={state.agent.running} onOpenImage={setOpened} />
-          {(existing || renderGroups.length > 0 || project.briefScene || project.briefLook || project.briefViews) && (
-            <>
-              <Brief project={project} agentRunning={state.agent.running} />
-              <Renders projectId={projectId} groups={renderGroups} onOpen={setOpened} />
-            </>
+        <main className={cx("min-w-0 flex-1 overflow-y-auto px-6 py-5", empty && "drafting-grid")}>
+          <AddViews project={project} ref={addViews} />
+          {phase === "model" && <ModelCanvas project={project} inputs={inputs} previews={previews} onOpenImage={openImage} />}
+          {phase === "look" && (
+            <LookCanvas project={project} views={views} references={references} hasRenders={groups.length > 0} agentRunning={state.agent.running} hrefFor={hrefFor} />
           )}
-          {(previews.length > 0 || project.startMode === "scratch") && <Previews projectId={projectId} artifacts={previews} onOpen={setOpened} />}
-          <Activity jobs={state.jobs} />
+          {phase === "render" && <RenderCanvas projectId={projectId} groups={groups} onOpen={openImage} hrefFor={hrefFor} />}
+          {phase === "deliver" && <DeliverCanvas projectId={projectId} groups={groups} onOpen={openImage} hrefFor={hrefFor} />}
         </main>
-        <aside className="flex h-[55dvh] min-h-0 shrink-0 flex-col border-t border-line bg-surface lg:h-auto lg:w-[460px] lg:border-l lg:border-t-0">
-          <Chat state={state} onOpenImage={setOpened} />
+
+        {/* Hidden rather than removed, so a message being typed survives closing the column. */}
+        <aside aria-label="Assistant" hidden={!assistantOpen} className="flex w-[360px] shrink-0 flex-col border-l border-line bg-surface">
+          <Chat state={state} onOpenImage={openImage} />
         </aside>
       </div>
 
       <ProjectSettings key={`${project.updatedAt}-${settingsOpen}`} project={project} open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <Lightbox projectId={projectId} relPath={openedGroup ? null : opened} onClose={() => setOpened(null)} />
-      <RenderViewer projectId={projectId} group={openedGroup} initial={openedGroup ? opened : null} onClose={() => setOpened(null)} />
+      <Lightbox projectId={projectId} relPath={opened && !openedGroup ? opened.relPath : null} onClose={() => setOpened(null)} />
+      <RenderViewer
+        projectId={projectId}
+        group={openedGroup}
+        initial={openedGroup && opened ? opened.relPath : null}
+        initialMode={opened?.mode ?? "render"}
+        onClose={() => setOpened(null)}
+      />
     </div>
   );
 }

@@ -1,23 +1,20 @@
 "use client";
 
-import { ArrowLeftRight, FileBox, FileText, ImageUp, PencilRuler, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowLeftRight, FileBox, FileText, ImageUp, PencilRuler, Trash2, Upload } from "lucide-react";
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { InputFile, Project } from "@renderism/core";
-import { api, fileSize, fileUrl, isImageName, KIND_LABELS } from "@/lib/client";
-import { Button, cx, ErrorNote, Spinner } from "./ui";
+import { api, fileSize, fileUrl, isImageName, KIND_LABELS, uploadInputs } from "@/lib/client";
+import { cx, ErrorNote, Spinner } from "./ui";
 
 type Props = {
   project: Project;
   inputs: InputFile[];
-  hasRenders: boolean;
-  agentRunning: boolean;
   onOpenImage: (relPath: string) => void;
 };
 
-/** The first step: say how the project starts, then add the files for that path. */
-export function UploadStep({ project, inputs, hasRenders, agentRunning, onOpenImage }: Props) {
+/** What the user brings: say how the project starts, then add the files for that path. */
+export function UploadStep({ project, inputs, onOpenImage }: Props) {
   const [error, setError] = useState("");
-  const [starting, setStarting] = useState(false);
   const call = (run: () => Promise<unknown>) => run().catch((e) => setError((e as Error).message));
   const setMode = (startMode: "existing" | "scratch" | null) => call(() => api(`/api/projects/${project.id}`, { method: "PATCH", json: { startMode } }));
 
@@ -48,15 +45,6 @@ export function UploadStep({ project, inputs, hasRenders, agentRunning, onOpenIm
   const existing = project.startMode === "existing";
   const design = inputs.filter((i) => i.kind !== "reference");
   const references = inputs.filter((i) => i.kind === "reference");
-  const views = design.filter((i) => i.kind === "snapshot");
-
-  async function startRenders() {
-    setError("");
-    setStarting(true);
-    const text = `Make photoreal renders of ${views.length === 1 ? "my uploaded view" : `my ${views.length} uploaded views`}${references.length ? ", in the style of my reference images" : ""}.`;
-    await call(() => api(`/api/projects/${project.id}/chat`, { method: "POST", json: { text } }));
-    setStarting(false);
-  }
 
   return (
     <section aria-labelledby="upload-heading" className="space-y-3">
@@ -91,18 +79,6 @@ export function UploadStep({ project, inputs, hasRenders, agentRunning, onOpenIm
         onError={setError}
       />
 
-      {existing && views.length > 0 && !hasRenders && (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-accent/30 bg-accent-soft/60 px-4 py-3">
-          <p className="min-w-0 flex-1 text-[13px] text-ink">
-            {views.length === 1 ? "1 view" : `${views.length} views`}{references.length ? ` and ${references.length} style reference${references.length > 1 ? "s" : ""}` : ""} ready.
-            The agent studies them, writes a render brief and renders each view.
-          </p>
-          <Button variant="primary" busy={starting} disabled={agentRunning} onClick={startRenders}>
-            {!starting && <Sparkles className="size-4" aria-hidden />}
-            Create renders
-          </Button>
-        </div>
-      )}
       <ErrorNote>{error}</ErrorNote>
     </section>
   );
@@ -142,14 +118,9 @@ function Zone({ projectId, title, hint, note, kind, files, moveTo, onOpenImage, 
     onError("");
     setUploading(list.length);
     try {
-      for (const file of list) {
-        const form = new FormData();
-        form.append("file", file);
-        // In the scratch path only images and PDFs are plans; a dropped model file keeps its own kind.
-        if (kind && (kind === "reference" || isImageName(file.name) || /\.pdf$/i.test(file.name))) form.append("kind", kind);
-        await api(`/api/projects/${projectId}/inputs`, { method: "POST", body: form });
-        setUploading((n) => n - 1);
-      }
+      // In the scratch path only images and PDFs are plans; a dropped model file keeps its own kind.
+      const kindOf = (file: File) => (kind && (kind === "reference" || isImageName(file.name) || /\.pdf$/i.test(file.name)) ? kind : undefined);
+      await uploadInputs(projectId, list, kindOf, () => setUploading((n) => n - 1));
     } catch (e) {
       onError((e as Error).message);
     } finally {
