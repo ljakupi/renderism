@@ -1,0 +1,874 @@
+// Issue #59: the Render phase opens on all views side by side, one tile per view, each tile saying
+// where its view stands (Not rendered, Rendering, Rendered, Failed), with filters by state above the
+// grid. The states and the filters are decided by lib/render-states.ts (unit tests in
+// test/render-states.test.ts); these tests check the page.
+//
+// What these tests rely on in the page (the contract of the "All views" grid):
+// - the canvas is the page's main region, with the page title "Render" as a heading;
+// - the grid is a list in the canvas whose accessible name contains "views" (for example "All
+//   views"); each view of the project is exactly one of its list items, in the order of the views
+//   panel, and the item's text holds the view's name;
+// - a tile with a render shows the chosen version's image (an img named "Render: <name>", whose file
+//   is the chosen version's thumbnail), "Version n of m" and the state "Rendered"; a tile being
+//   rendered shows "Rendering", the view's original and a progressbar (role progressbar, or a
+//   <progress>) carrying the progress; a failed tile shows "Failed" and the reason in plain words;
+//   a tile without a render shows "Not rendered";
+// - each tile has a link or a button whose accessible name holds the view's name; choosing it opens
+//   the view (until #60, in the existing viewer, a dialog) and selects it (?view=<id>), and the
+//   views panel marks it;
+// - the filters are buttons or links in the canvas named "<state> <count>" ("All 4", "Rendered 2",
+//   "Not rendered 1"); the chosen one is marked with aria-pressed, aria-current or aria-selected,
+//   and the choice is kept in the address;
+// - a note on a render ("See notes", "Check geometry") sits on the image's corner; "4K ready" is a
+//   badge below the image;
+// - the rail's Download tool saves the chosen version of the selected view (the view in the address).
+import { createRequire } from "node:module";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import { expect, sampleViewPath, seedProject, test, waitForRenders } from "./support/harness.ts";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+// sharp is a dependency of @renderism/render; the web app does not depend on it directly.
+const sharp: any = createRequire(join(repoRoot, "packages/render/package.json"))("sharp");
+
+/** The plain-words reasons of failures (issue #56), loaded per test so a missing module fails the test, not the file. */
+const phases = () => import("../lib/phases.ts");
+
+type StateInput = { id: string; kind: string; filename: string; relPath: string; width?: number | null; height?: number | null };
+type StateArtifact = { id: string; projectId: string; kind: string; relPath: string; label: string; meta: Record<string, unknown>; jobId: string | null; createdAt: number };
+type StateJob = { id: string; type: string; status: string; error: string | null; payload: unknown; createdAt: number };
+type ProjectState = { inputs: StateInput[]; artifacts: StateArtifact[]; jobs: StateJob[]; agent: { running: boolean } };
+
+const STREET_BYTES = readFileSync(sampleViewPath("street-side.jpg"));
+const ABOVE_BYTES = readFileSync(sampleViewPath("from-above.jpg"));
+const STREET = /street.side/i;
+const ABOVE = /from.above/i;
+const BROKEN = /broken/i;
+const GARDEN = /garden.side/i;
+/** A view name of 60 characters, as modelling programs export them: no space to break at. */
+const LONG_NAME = "Strassenansicht_Nordwest_Hauptfassade_mit_Vordach_Vari_B.jpg";
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const version = (n: number, m: number) => new RegExp(`Version\\s+${n}\\s+of\\s+${m}\\b`);
+const projectFolder = (projectId: string) => join(process.env.RENDERISM_E2E_DIR ?? "", "data", "projects", projectId);
+
+const canvas = (page: Page) => page.getByRole("main");
+const grid = (page: Page) => canvas(page).getByRole("list", { name: /\bviews\b/i });
+const tiles = (page: Page) => grid(page).getByRole("listitem");
+const tile = (page: Page, name: RegExp) => tiles(page).filter({ hasText: name });
+const openControl = (scope: Locator, name: RegExp) => scope.getByRole("link", { name }).or(scope.getByRole("button", { name })).first();
+const filterName = (label: string, count: number) => new RegExp(`^${escape(label)}\\b\\D*\\b${count}\\b`);
+const filter = (page: Page, label: string, count: number) =>
+  canvas(page).getByRole("button", { name: filterName(label, count) }).or(canvas(page).getByRole("link", { name: filterName(label, count) }));
+const anyFilter = (page: Page, label: string) =>
+  canvas(page).getByRole("button", { name: new RegExp(`^${escape(label)}\\b\\D*\\d`) }).or(canvas(page).getByRole("link", { name: new RegExp(`^${escape(label)}\\b\\D*\\d`) }));
+const viewsPanel = (page: Page) => page.getByRole("region", { name: /^Views/ }).or(page.getByRole("complementary", { name: /^Views/ }));
+const viewItem = (page: Page, name: RegExp) => viewsPanel(page).getByRole("link", { name }).or(viewsPanel(page).getByRole("button", { name }));
+const messageBox = (page: Page) => page.getByRole("textbox", { name: "Message to the agent" });
+const rail = (page: Page) => page.getByRole("toolbar");
+
+async function isMarked(item: Locator): Promise<boolean> {
+  return item.evaluate((element) => {
+    const current = element.getAttribute("aria-current");
+    return (current !== null && current !== "false") || element.getAttribute("aria-selected") === "true" || element.getAttribute("aria-pressed") === "true";
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Seeding
+// ---------------------------------------------------------------------------------------------
+
+async function upload(request: APIRequestContext, projectId: string, name: string, buffer: Buffer): Promise<StateInput> {
+  const response = await request.post(`/api/projects/${projectId}/inputs`, { multipart: { file: { name, mimeType: "image/jpeg", buffer }, kind: "snapshot" } });
+  expect(response.status(), await response.text()).toBe(201);
+  return ((await response.json()) as { inputs: StateInput[] }).inputs[0]!;
+}
+
+async function stateOf(request: APIRequestContext, projectId: string): Promise<ProjectState> {
+  return (await (await request.get(`/api/projects/${projectId}/state`)).json()) as ProjectState;
+}
+
+const rendersOf = (state: ProjectState, view: StateInput) =>
+  state.artifacts.filter((a) => a.kind === "render" && a.meta.source === view.relPath).sort((a, b) => a.createdAt - b.createdAt);
+const inputNamed = (state: ProjectState, filename: string) => {
+  const input = state.inputs.find((i) => i.filename === filename);
+  if (!input) throw new Error(`no view named ${filename} in the project`);
+  return input;
+};
+/** The browser copy of a render, which its thumbnails are made from. */
+const webOf = (artifact: StateArtifact) => String(artifact.meta.web ?? artifact.relPath.replace(/\.png$/, ".web.jpg"));
+/** A file's path without its extension: what any of its thumbnails' addresses contain. */
+const stem = (relPath: string) => relPath.replace(/\.[^./]+$/, "");
+
+/** Ask the stand-in agent to render every view, and wait until its turn has ended with `renders` renders in the project. Failed renders are allowed. */
+async function renderAll(request: APIRequestContext, projectId: string, renders: number, timeoutMs = 90_000) {
+  const chat = await request.post(`/api/projects/${projectId}/chat`, { data: { text: "Make photoreal renders of my uploaded views." } });
+  expect(chat.status(), await chat.text()).toBe(202);
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const state = await stateOf(request, projectId);
+    const count = state.artifacts.filter((a) => a.kind === "render").length;
+    if (!state.agent.running) {
+      expect(count, "renders in the project when the stand-in agent finished").toBe(renders);
+      return state;
+    }
+    if (Date.now() > deadline) throw new Error(`The stand-in agent did not finish within ${timeoutMs / 1000} s (${count} renders so far).`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+/** The sample building with two versions of each view; the first version of the street side is the chosen one. */
+async function seedTwoVersions(request: APIRequestContext, title: string) {
+  const project = await seedProject(request, { title, views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  const chat = await request.post(`/api/projects/${project.id}/chat`, { data: { text: "Make photoreal renders of my uploaded views." } });
+  expect(chat.status(), await chat.text()).toBe(202);
+  await waitForRenders(request, project.id, 4);
+  let state = await stateOf(request, project.id);
+  const street = inputNamed(state, "street-side.jpg");
+  const [first] = rendersOf(state, street);
+  const chosen = await request.patch(`/api/projects/${project.id}/renders`, { data: { render: first!.relPath } });
+  expect(chosen.ok(), await chosen.text()).toBe(true);
+  state = await stateOf(request, project.id);
+  return { project, state, street, above: inputNamed(state, "from-above.jpg") };
+}
+
+/**
+ * Four views in every state there is at rest: the street side rendered, "broken.jpg" (not a
+ * readable image) whose render failed, the view from above rendered, and the garden side, added
+ * after the run, not rendered.
+ */
+async function seedMixed(request: APIRequestContext, title: string) {
+  const project = await seedProject(request, { title, views: ["street-side.jpg"] });
+  await upload(request, project.id, "broken.jpg", Buffer.from("this is not an image"));
+  await upload(request, project.id, "from-above.jpg", ABOVE_BYTES);
+  await renderAll(request, project.id, 2);
+  await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
+  const state = await stateOf(request, project.id);
+  const broken = inputNamed(state, "broken.jpg");
+  const failed = state.jobs.find((job) => job.type === "render.view" && job.status === "failed" && (job.payload as { source?: string }).source === broken.relPath);
+  expect(failed, "the render of broken.jpg failed").toBeDefined();
+  return { project, state, failed: failed! };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Page helpers
+// ---------------------------------------------------------------------------------------------
+
+/** Counts the EventSources the page creates, so a test can wait until the page is live and send it events. */
+async function trackEventStreams(page: Page) {
+  await page.addInitScript(() => {
+    const Original = window.EventSource;
+    const sources: EventSource[] = [];
+    (window as unknown as { __eventSources: EventSource[] }).__eventSources = sources;
+    window.EventSource = class extends Original {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        sources.push(this);
+      }
+    } as typeof EventSource;
+  });
+}
+/** The page has hydrated and its one event stream is connected. */
+async function ready(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => ((window as unknown as { __eventSources?: EventSource[] }).__eventSources ?? []).filter((s) => s.readyState === EventSource.OPEN).length), {
+      message: "the project's event stream is open",
+      timeout: 60_000,
+    })
+    .toBe(1);
+}
+async function openRender(page: Page, url: string, search = "") {
+  await trackEventStreams(page);
+  await page.goto(`${url}?phase=render${search}`);
+  await expect(canvas(page).getByRole("heading", { name: "Render", exact: true })).toBeVisible();
+  await ready(page);
+}
+const nextFrames = (page: Page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+async function imagesSettled(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => [...document.images].every((img) => img.complete)), { message: "every image on the page has loaded" })
+    .toBe(true);
+  await page.evaluate(() => document.fonts.ready);
+  await nextFrames(page);
+}
+/** The addresses of the files a tile's images show, decoded. */
+const imageFiles = (scope: Locator) => scope.evaluate((element) => [...element.querySelectorAll("img")].map((img) => decodeURIComponent(img.currentSrc || img.src)));
+
+async function trackLayoutShift(page: Page) {
+  await page.addInitScript(() => {
+    const shifts: number[] = [];
+    (window as unknown as { __shifts: number[] }).__shifts = shifts;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) {
+        if (!entry.hadRecentInput) shifts.push(entry.value);
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+}
+
+/** The progress a progressbar shows, from 0 to 1, whatever scale it uses. */
+const progressOf = (bar: Locator) =>
+  bar.evaluate((element) => {
+    if (element instanceof HTMLProgressElement) return element.value / element.max;
+    const now = Number(element.getAttribute("aria-valuenow") ?? Number.NaN);
+    const min = Number(element.getAttribute("aria-valuemin") ?? 0);
+    const max = Number(element.getAttribute("aria-valuemax") ?? 100);
+    return (now - min) / (max - min);
+  });
+
+/** Hand the page an event as if its event stream had delivered it. */
+async function deliver(page: Page, event: unknown) {
+  await page.evaluate((data) => {
+    const source = ((window as unknown as { __eventSources?: EventSource[] }).__eventSources ?? []).find((s) => s.readyState === EventSource.OPEN);
+    if (!source) throw new Error("the page has no open event stream");
+    source.dispatchEvent(new MessageEvent("message", { data }));
+  }, JSON.stringify(event));
+  await nextFrames(page);
+}
+
+/**
+ * A render counter, through the hook React offers its developer tools. After each commit it walks
+ * the committed tree the way React's developer tools do (a subtree whose children were not
+ * re-created did not render) and counts, per marked region of the page, the components that ran
+ * and the elements whose props were replaced inside it. Regions are marked with
+ * data-e2e-region="<name>" by the test.
+ */
+async function trackRenders(page: Page) {
+  await page.addInitScript(() => {
+    type Fiber = { tag: number; flags: number; child: Fiber | null; sibling: Fiber | null; alternate: Fiber | null; memoizedProps: unknown; stateNode: unknown };
+    const COMPONENT = new Set([0, 1, 11, 14, 15]); // function, class, forwardRef, memo, simple memo
+    const ELEMENT = new Set([5, 6]); // host element, text
+    const PERFORMED_WORK = 1;
+    const record = { counting: false, commits: 0, counts: {} as Record<string, number> };
+    (window as unknown as { __renders: typeof record }).__renders = record;
+
+    const regionOf = (node: unknown): HTMLElement | null => {
+      const element = node instanceof Element ? node : node instanceof Node ? node.parentElement : null;
+      return element?.closest<HTMLElement>("[data-e2e-region]") ?? null;
+    };
+    const count = (region: HTMLElement | null) => {
+      const name = region?.dataset.e2eRegion;
+      if (name) record.counts[name] = (record.counts[name] ?? 0) + 1;
+    };
+    /** The DOM nodes a component puts on the page at its top level. */
+    const nodesOf = (fiber: Fiber): unknown[] => {
+      const nodes: unknown[] = [];
+      const walk = (parent: Fiber) => {
+        for (let child = parent.child; child; child = child.sibling) {
+          if (ELEMENT.has(child.tag)) nodes.push(child.stateNode);
+          else walk(child);
+        }
+      };
+      walk(fiber);
+      return nodes;
+    };
+    const visit = (next: Fiber, previous: Fiber | null) => {
+      if (COMPONENT.has(next.tag) && (!previous || (next.flags & PERFORMED_WORK) === PERFORMED_WORK)) {
+        const regions = new Set(nodesOf(next).map(regionOf));
+        if (regions.size === 1) count([...regions][0] ?? null);
+      } else if (ELEMENT.has(next.tag) && (!previous || next.memoizedProps !== previous.memoizedProps)) {
+        const region = regionOf(next.stateNode);
+        // The region's own element belongs to whatever holds the region, not to the region.
+        if (region && region !== next.stateNode) count(region);
+      }
+      if (previous && next.child === previous.child) return;
+      for (let child = next.child; child; child = child.sibling) visit(child, child.alternate);
+    };
+
+    const renderers = new Map<number, unknown>();
+    (window as unknown as { __REACT_DEVTOOLS_GLOBAL_HOOK__: unknown }).__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      renderers,
+      supportsFiber: true,
+      isDisabled: false,
+      inject(renderer: unknown) {
+        const id = renderers.size + 1;
+        renderers.set(id, renderer);
+        return id;
+      },
+      checkDCE() {},
+      onScheduleFiberRoot() {},
+      onCommitFiberUnmount() {},
+      onPostCommitFiberRoot() {},
+      onCommitFiberRoot(_id: number, root: { current: Fiber }) {
+        if (!record.counting) return;
+        record.commits += 1;
+        visit(root.current, root.current.alternate);
+      },
+    };
+  });
+}
+async function markRegion(locator: Locator, name: string) {
+  await locator.evaluate((element, region) => element.setAttribute("data-e2e-region", region), name);
+}
+const startCounting = (page: Page) => page.evaluate(() => Object.assign((window as unknown as { __renders: { counting: boolean } }).__renders, { counting: true }));
+const stopCounting = (page: Page) =>
+  page.evaluate(() => {
+    const record = (window as unknown as { __renders: { counting: boolean; commits: number; counts: Record<string, number> } }).__renders;
+    record.counting = false;
+    return { commits: record.commits, counts: { ...record.counts } };
+  });
+
+type Box = { x: number; y: number; width: number; height: number };
+const sameBox = (a: Box, b: Box) => Math.abs(a.x - b.x) <= 0.5 && Math.abs(a.y - b.y) <= 0.5 && Math.abs(a.width - b.width) <= 0.5 && Math.abs(a.height - b.height) <= 0.5;
+const show = (box: Box | null) => (box ? `${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)} x ${Math.round(box.height)}` : "none");
+
+// ---------------------------------------------------------------------------------------------
+// Criterion: on the seeded sample building every view has exactly one tile, in the same order as
+// the views panel, with the chosen version's image, the name and "Version n of m".
+// ---------------------------------------------------------------------------------------------
+
+test('tiles: on the sample building every view has exactly one tile, in the order of the views panel, with the chosen version\'s image, its name and "Version n of m"', async ({ page, request }) => {
+  const { project, state, street, above } = await seedTwoVersions(request, "Sample building, two versions");
+  const [street1, street2] = rendersOf(state, street);
+  const [above1, above2] = rendersOf(state, above);
+  await openRender(page, project.url);
+
+  await expect(tiles(page)).toHaveCount(2);
+  await expect(tile(page, STREET)).toHaveCount(1);
+  await expect(tile(page, ABOVE)).toHaveCount(1);
+  // The order of the views panel: the street side was added first.
+  const panelOrder = [(await viewItem(page, STREET).boundingBox())!.y, (await viewItem(page, ABOVE).boundingBox())!.y];
+  expect(panelOrder[0]!, "the views panel lists the street side first").toBeLessThan(panelOrder[1]!);
+  await expect(tiles(page).nth(0)).toContainText(STREET);
+  await expect(tiles(page).nth(1)).toContainText(ABOVE);
+
+  // The street side's chosen version is its first; the view from above has none chosen, so its newest.
+  await expect(tile(page, STREET)).toContainText(version(1, 2));
+  await expect(tile(page, ABOVE)).toContainText(version(2, 2));
+  for (const name of [STREET, ABOVE]) await expect(tile(page, name)).toContainText("Rendered");
+
+  await expect
+    .poll(() => imageFiles(tile(page, STREET)), { message: "the street side's tile shows its chosen (first) version" })
+    .toEqual(expect.arrayContaining([expect.stringContaining(`${stem(webOf(street1!))}.`)]));
+  expect((await imageFiles(tile(page, STREET))).filter((file) => file.includes(`${stem(webOf(street2!))}.`)), "the version that is not chosen is not shown").toEqual([]);
+  await expect
+    .poll(() => imageFiles(tile(page, ABOVE)), { message: "the view from above shows its newest version" })
+    .toEqual(expect.arrayContaining([expect.stringContaining(`${stem(webOf(above2!))}.`)]));
+  expect((await imageFiles(tile(page, ABOVE))).filter((file) => file.includes(`${stem(webOf(above1!))}.`))).toEqual([]);
+
+  for (const name of [STREET, ABOVE]) {
+    const image = tile(page, name).getByRole("img", { name: /^Render: / });
+    await expect(image).toHaveCount(1);
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { message: "the tile's image loads" }).toBe(true);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Scope: a view with no render shows a quiet placeholder and "Not rendered"; with views and no
+// look yet, a way to Look; with no views, a way to Model. No control that does nothing.
+// ---------------------------------------------------------------------------------------------
+
+test('tiles: views without a render each have their tile with "Not rendered", and with no look yet the canvas leads to Look', async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Views, no look yet", views: ["street-side.jpg", "from-above.jpg"] });
+  await openRender(page, project.url);
+
+  await expect(tiles(page)).toHaveCount(2);
+  await expect(tiles(page).nth(0)).toContainText(STREET);
+  await expect(tiles(page).nth(1)).toContainText(ABOVE);
+  for (const name of [STREET, ABOVE]) {
+    await expect(tile(page, name)).toContainText("Not rendered");
+    await expect(tile(page, name)).not.toContainText(/Version\s+\d/);
+    await expect(tile(page, name).getByRole("img", { name: /^Render: / })).toHaveCount(0);
+  }
+  await expect(canvas(page).locator("button:disabled, [aria-disabled='true']"), "controls that cannot be used").toHaveCount(0);
+
+  const toLook = canvas(page).getByRole("link", { name: /look/i }).or(canvas(page).getByRole("button", { name: /look/i }));
+  await expect(toLook).toHaveCount(1);
+  await toLook.click();
+  await expect(page).toHaveURL(/[?&]phase=look(&|$)/);
+  await expect(canvas(page).getByRole("heading", { name: "Look", exact: true })).toBeVisible();
+});
+
+test("tiles: with no views the Render canvas has no tiles and leads to Model", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "No views yet" });
+  await openRender(page, project.url);
+  await expect(canvas(page).getByRole("listitem")).toHaveCount(0);
+  const toModel = canvas(page).getByRole("link", { name: /model|add views/i }).or(canvas(page).getByRole("button", { name: /model|add views/i }));
+  await expect(toModel).toHaveCount(1);
+  await toModel.click();
+  await expect(page).toHaveURL(/[?&]phase=model(&|$)/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Criterion: while a render runs (image model stubbed), that view's tile shows "Rendering" and
+// progress; when it finishes the tile shows the new version without a reload, and the tile's box
+// did not change size. During this, the chat and the other tiles did not re-render.
+// ---------------------------------------------------------------------------------------------
+
+test('progress: while a render runs its tile shows "Rendering" and its progress; when it finishes the tile shows the new version without a reload, in the same box; the chat and the other tiles do not re-render', async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Progress", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
+  const state = await stateOf(request, project.id);
+  const street = inputNamed(state, "street-side.jpg");
+  const [first] = rendersOf(state, street);
+  // The stubbed image model answers at once, so the render is played to the page as the events the
+  // server sends for one: the job waiting, running at 30 % and 60 %, the new version, the job done.
+  // The new version's files are copies of the first, under their own names, so they can be served.
+  const stamp = Date.now().toString(36);
+  const nextPath = `renders/e2e-${stamp}-street-side-2.png`;
+  const nextWeb = nextPath.replace(/\.png$/, ".web.jpg");
+  const folder = projectFolder(project.id);
+  copyFileSync(join(folder, first!.relPath), join(folder, nextPath));
+  copyFileSync(join(folder, webOf(first!)), join(folder, nextWeb));
+
+  await trackRenders(page);
+  await openRender(page, project.url);
+  const streetTile = tile(page, STREET);
+  const aboveTile = tile(page, ABOVE);
+  const gardenTile = tile(page, GARDEN);
+  await expect(streetTile).toContainText(version(1, 1));
+  await expect(streetTile).not.toContainText("Rendering");
+  await imagesSettled(page);
+  const chat = page.locator("aside, [role=complementary], [role=region]").filter({ has: messageBox(page) }).last();
+  await expect(chat, "the assistant column is open").toBeVisible();
+  await markRegion(streetTile, "the rendering tile");
+  await markRegion(aboveTile, "another tile");
+  await markRegion(gardenTile, "a tile without a render");
+  await markRegion(chat, "the chat");
+  const before = { street: await streetTile.boundingBox(), above: await aboveTile.boundingBox(), garden: await gardenTile.boundingBox() };
+  await page.evaluate(() => Object.assign(window, { __notReloaded: true }));
+  await startCounting(page);
+
+  const at = Date.now();
+  const job = {
+    id: `job-e2e-${stamp}`, projectId: project.id, type: "render.view", payload: { source: street.relPath, label: "street-side" },
+    result: null, error: null, createdAt: at, message: "",
+  };
+  await deliver(page, { type: "job.updated", job: { ...job, status: "queued", progress: 0, startedAt: null, finishedAt: null } });
+  await expect(streetTile).toContainText("Rendering");
+
+  await deliver(page, { type: "job.updated", job: { ...job, status: "running", progress: 0.3, message: "Rendering", startedAt: at, finishedAt: null } });
+  const bar = streetTile.getByRole("progressbar");
+  await expect.poll(() => progressOf(bar), { message: "the tile shows the render's progress" }).toBeCloseTo(0.3, 2);
+  await expect
+    .poll(() => imageFiles(streetTile), { message: "while rendering the tile shows the view's original" })
+    .toEqual(expect.arrayContaining([expect.stringContaining(`${stem(street.relPath)}.`)]));
+  await imagesSettled(page);
+  const during = await streetTile.boundingBox();
+
+  await deliver(page, { type: "job.updated", job: { ...job, status: "running", progress: 0.6, message: "Rendering", startedAt: at, finishedAt: null } });
+  await expect.poll(() => progressOf(bar), { message: "the progress moves on" }).toBeCloseTo(0.6, 2);
+
+  const { final: _final, ...meta } = first!.meta;
+  const newVersion = { ...first!, id: `render-e2e-${stamp}`, relPath: nextPath, jobId: job.id, createdAt: at + 1_000, meta: { ...meta, web: nextWeb, attempt: 2 } };
+  await deliver(page, { type: "artifact.created", artifact: newVersion });
+  await deliver(page, { type: "job.updated", job: { ...job, status: "succeeded", progress: 1, message: "Rendering", startedAt: at, finishedAt: at + 1_000, result: { relPath: nextPath } } });
+
+  await expect(streetTile).toContainText(version(2, 2));
+  await expect(streetTile).not.toContainText("Rendering");
+  await expect(streetTile.getByRole("progressbar")).toHaveCount(0);
+  await expect
+    .poll(() => imageFiles(streetTile), { message: "the tile shows the new version" })
+    .toEqual(expect.arrayContaining([expect.stringContaining(`${stem(nextWeb)}.`)]));
+  await expect.poll(async () => (await imageFiles(streetTile)).filter((file) => file.includes(`${stem(webOf(first!))}.`)), { message: "the old version is no longer shown" }).toEqual([]);
+  await imagesSettled(page);
+  const after = { street: await streetTile.boundingBox(), above: await aboveTile.boundingBox(), garden: await gardenTile.boundingBox() };
+  const renders = await stopCounting(page);
+
+  expect(await page.evaluate(() => (window as unknown as { __notReloaded?: boolean }).__notReloaded), "the page was not reloaded").toBe(true);
+  expect(sameBox(during!, before.street!), `the tile's box while rendering: ${show(during)}, before: ${show(before.street)}`).toBe(true);
+  expect(sameBox(after.street!, before.street!), `the tile's box after: ${show(after.street)}, before: ${show(before.street)}`).toBe(true);
+  expect(sameBox(after.above!, before.above!), "the other tile did not move").toBe(true);
+  expect(sameBox(after.garden!, before.garden!), "the tile without a render did not move").toBe(true);
+
+  expect(renders.commits, "the render counter saw React commit the page's updates").toBeGreaterThanOrEqual(5);
+  // The other tiles and the chat are still the same elements, so their renders were counted under their names.
+  await expect(aboveTile).toHaveAttribute("data-e2e-region", "another tile");
+  await expect(gardenTile).toHaveAttribute("data-e2e-region", "a tile without a render");
+  await expect(chat).toHaveAttribute("data-e2e-region", "the chat");
+  expect(renders.counts["another tile"] ?? 0, "renders inside the other tile").toBe(0);
+  expect(renders.counts["a tile without a render"] ?? 0, "renders inside the tile without a render").toBe(0);
+  expect(renders.counts["the chat"] ?? 0, "renders inside the chat").toBe(0);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Criteria with a failed render on the page. "broken.jpg" is not a readable image, so its render
+// fails with the program's own message, and its thumbnail is refused with a 404 by design (#56):
+// that request is the only console error allowed.
+// ---------------------------------------------------------------------------------------------
+
+test.describe("a project with a failed render", () => {
+  test.use({ allowedConsoleErrors: [/Failed to load resource.*404.*\/thumbs\//] });
+
+  // Criterion: a failed render shows its reason on its tile in a sentence a person can act on.
+  test("failed: a failed render shows on its tile that it failed, with its reason in a sentence a person can act on", async ({ page, request }) => {
+    const { failureReason } = await phases();
+    const { project, failed } = await seedMixed(request, "A failed render");
+    await openRender(page, project.url);
+    const brokenTile = tile(page, BROKEN);
+    await expect(brokenTile).toHaveCount(1);
+    await expect(brokenTile).toContainText("Failed");
+    const reason = failureReason(failed.error);
+    expect(reason, "the reason the app gives for this failure is a sentence").toMatch(/^[A-Z].*[.!?]$/);
+    await expect(brokenTile).toContainText(reason);
+    await expect(brokenTile).not.toContainText(failed.error ?? "(no stored error)");
+    await expect(brokenTile).not.toContainText(/render\.view|inputs\/|unsupported image format|job/i);
+    // The rendered views beside it are not touched by the failure.
+    await expect(tile(page, STREET)).not.toContainText("Failed");
+    await expect(tile(page, ABOVE)).not.toContainText("Failed");
+  });
+
+  test("tiles: views in every state keep the order of the views panel, each with its own state", async ({ page, request }) => {
+    const { project } = await seedMixed(request, "Every state in order");
+    await openRender(page, project.url);
+    await expect(tiles(page)).toHaveCount(4);
+    const expected: [RegExp, string][] = [[STREET, "Rendered"], [BROKEN, "Failed"], [ABOVE, "Rendered"], [GARDEN, "Not rendered"]];
+    for (const [index, [name, state]] of expected.entries()) {
+      await expect(tiles(page).nth(index)).toContainText(name);
+      await expect(tiles(page).nth(index)).toContainText(state);
+    }
+    const panel = [];
+    for (const [name] of expected) panel.push((await viewItem(page, name).boundingBox())!.y);
+    expect(panel, "the views panel lists them in the same order").toEqual([...panel].sort((a, b) => a - b));
+  });
+
+  // Criterion: choosing a filter changes the address and shows only matching tiles; a reload keeps
+  // it; a state with no views has no filter.
+  test("filters: choosing a filter changes the address and shows only matching tiles; a reload keeps it; a state with no views has no filter", async ({ page, request }) => {
+    const { project } = await seedMixed(request, "Filters");
+    await openRender(page, project.url);
+    await expect(filter(page, "All", 4)).toHaveCount(1);
+    await expect(filter(page, "Rendered", 2)).toHaveCount(1);
+    await expect(filter(page, "Failed", 1)).toHaveCount(1);
+    await expect(filter(page, "Not rendered", 1)).toHaveCount(1);
+    await expect(anyFilter(page, "Rendering"), "no view is rendering, so there is no Rendering filter").toHaveCount(0);
+    expect(await isMarked(filter(page, "All", 4)), "All is chosen when the phase opens").toBe(true);
+    await expect(tiles(page)).toHaveCount(4);
+
+    const before = page.url();
+    await filter(page, "Failed", 1).click();
+    await expect(page).not.toHaveURL(before);
+    await expect(tiles(page)).toHaveCount(1);
+    await expect(tiles(page).first()).toContainText(BROKEN);
+    expect(await isMarked(filter(page, "Failed", 1))).toBe(true);
+    expect(await isMarked(filter(page, "All", 4))).toBe(false);
+    const filtered = page.url();
+
+    await page.reload();
+    await expect(canvas(page).getByRole("heading", { name: "Render", exact: true })).toBeVisible();
+    expect(page.url(), "the reload keeps the address").toBe(filtered);
+    await expect(tiles(page)).toHaveCount(1);
+    await expect(tiles(page).first()).toContainText(BROKEN);
+    await expect.poll(() => isMarked(filter(page, "Failed", 1)), { message: "the filter is still chosen after the reload" }).toBe(true);
+
+    await filter(page, "Rendered", 2).click();
+    await expect(tiles(page)).toHaveCount(2);
+    await expect(tiles(page).nth(0)).toContainText(STREET);
+    await expect(tiles(page).nth(1)).toContainText(ABOVE);
+
+    await filter(page, "Not rendered", 1).click();
+    await expect(tiles(page)).toHaveCount(1);
+    await expect(tiles(page).first()).toContainText(GARDEN);
+
+    await filter(page, "All", 4).click();
+    await expect(tiles(page)).toHaveCount(4);
+  });
+
+  // Criterion: no section headed "Renders" or "Activity" remains, and nothing on the page mentions outside or inside.
+  test('page: no section is headed "Renders" or "Activity", and nothing on the Render page mentions outside or inside', async ({ page, request }) => {
+    const { project } = await seedMixed(request, "No old sections");
+    for (const phase of ["model", "look", "render", "deliver"]) {
+      await page.goto(`${project.url}?phase=${phase}`);
+      await expect(canvas(page).getByRole("heading").first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: /^renders$/i }), `${phase}: a "Renders" heading`).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: /^activity$/i }), `${phase}: an "Activity" heading`).toHaveCount(0);
+    }
+    await openRender(page, project.url);
+    await expect(tiles(page)).toHaveCount(4);
+    const words = await page.evaluate(() => {
+      const labels = [...document.body.querySelectorAll("[aria-label], [title], [alt], [placeholder]")].flatMap((element) =>
+        ["aria-label", "title", "alt", "placeholder"].map((name) => element.getAttribute(name) ?? ""),
+      );
+      return [document.body.innerText, ...labels].join("\n");
+    });
+    expect(words).not.toMatch(/\b(outside|inside|exterior|interior)\b/i);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Criterion: choosing a tile opens that view; the views panel marks the same view.
+// ---------------------------------------------------------------------------------------------
+
+test("open: choosing a tile opens that view, and the views panel marks the same view", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Open a tile", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  const above = inputNamed(await stateOf(request, project.id), "from-above.jpg");
+  await openRender(page, project.url);
+
+  await openControl(tile(page, ABOVE), ABOVE).click();
+  // Until #60 the view opens in the existing viewer.
+  const viewer = page.getByRole("dialog");
+  await expect(viewer).toBeVisible();
+  await expect(viewer).toContainText(ABOVE);
+  await expect(viewer).not.toContainText(STREET);
+  await expect(page).toHaveURL(new RegExp(`[?&]view=${above.id}(&|$)`));
+  await expect.poll(() => isMarked(viewItem(page, ABOVE)), { message: "the views panel marks the view that was opened" }).toBe(true);
+  expect(await isMarked(viewItem(page, STREET)), "the other view is not marked").toBe(false);
+});
+
+test("open: in Render, choosing a view in the views panel opens that view", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Open from the panel", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  await openRender(page, project.url);
+  await viewItem(page, ABOVE).click();
+  const viewer = page.getByRole("dialog");
+  await expect(viewer).toBeVisible();
+  await expect(viewer).toContainText(ABOVE);
+  await expect.poll(() => isMarked(viewItem(page, ABOVE))).toBe(true);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Scope: the warnings become a small note on the image's corner; "4K ready" stays as a badge.
+// ---------------------------------------------------------------------------------------------
+
+test('notes: "See notes" and "Check geometry" sit on the corner of the render; "4K ready" is a badge below it', async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Notes", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  const state = await stateOf(request, project.id);
+  const street = inputNamed(state, "street-side.jpg");
+  const above = inputNamed(state, "from-above.jpg");
+  // The stand-in model's renders have no notes and a good structure score, and no 4K version: the
+  // page is given them in its state, as the agent's notes, the automatic check and a 4K download store them.
+  await page.route(`**/api/projects/${project.id}/state`, async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as ProjectState;
+    for (const artifact of json.artifacts) {
+      if (artifact.meta.source === street.relPath) {
+        artifact.meta.caveats = "The gate on the left is missing.";
+        artifact.meta.hires = { relPath: artifact.relPath.replace(/\.png$/, ".4k.png"), size: "4K", width: 5704, height: 2852 };
+      }
+      if (artifact.meta.source === above.relPath) artifact.meta.structure = 0.2;
+    }
+    await route.fulfill({ response, json });
+  });
+  await openRender(page, project.url);
+  await imagesSettled(page);
+
+  for (const [name, note] of [[STREET, "See notes"], [ABOVE, "Check geometry"]] as const) {
+    const image = tile(page, name).getByRole("img", { name: /^Render: / });
+    const chip = tile(page, name).getByText(note, { exact: true });
+    await expect(chip).toBeVisible();
+    const [imageBox, chipBox] = [await image.boundingBox(), await chip.boundingBox()];
+    const inside = imageBox && chipBox && chipBox.x >= imageBox.x - 0.5 && chipBox.y >= imageBox.y - 0.5 && chipBox.x + chipBox.width <= imageBox.x + imageBox.width + 0.5 && chipBox.y + chipBox.height <= imageBox.y + imageBox.height + 0.5;
+    expect(inside, `"${note}" (${show(chipBox)}) sits on the image (${show(imageBox)})`).toBe(true);
+  }
+  const badge = tile(page, STREET).getByText("4K ready", { exact: true });
+  await expect(badge).toBeVisible();
+  const [imageBox, badgeBox] = [await tile(page, STREET).getByRole("img", { name: /^Render: / }).boundingBox(), await badge.boundingBox()];
+  expect(badgeBox!.y, `"4K ready" (${show(badgeBox)}) is below the image (${show(imageBox)}), not on it`).toBeGreaterThanOrEqual(imageBox!.y + imageBox!.height - 0.5);
+  await expect(tile(page, ABOVE).getByText("4K ready", { exact: true })).toHaveCount(0);
+  await expect(tile(page, ABOVE).getByText("See notes", { exact: true })).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Scope: the rail's Download tool saves the chosen version of the selected view.
+// ---------------------------------------------------------------------------------------------
+
+test("rail: Download saves the chosen version of the selected view, at working size", async ({ page, request }) => {
+  const { project, state, street } = await seedTwoVersions(request, "Download from the rail");
+  const [chosen, other] = rendersOf(state, street);
+  // The stand-in model makes the same picture twice; the chosen version is given its own pixels so
+  // the file that arrives shows which version it is.
+  const marked: Buffer = await sharp({ create: { width: 1426, height: 713, channels: 3, background: "#5a6b7c" } }).png().toBuffer();
+  writeFileSync(join(projectFolder(project.id), chosen!.relPath), marked);
+  await openRender(page, project.url, `&view=${street.id}`);
+  await expect.poll(() => isMarked(viewItem(page, STREET)), { message: "the view in the address is selected" }).toBe(true);
+
+  const download = page.waitForEvent("download");
+  await rail(page).getByRole("button", { name: /^Download\b/ }).click();
+  const file = readFileSync(await (await download).path());
+  expect(file.equals(marked), "the file is the chosen version of the selected view").toBe(true);
+  expect(file.equals(readFileSync(join(projectFolder(project.id), other!.relPath))), "not the other version").toBe(false);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Criterion: with 20 views (until the heavy project of #55 exists), no image file loaded for a tile
+// is wider than twice the tile, and loading shifts nothing (layout shift under 0.02). Scope: three
+// tiles across at 1440 px.
+// ---------------------------------------------------------------------------------------------
+
+/** Width in pixels of an image file as fetched, read from its own header (orientation applied). */
+async function fileWidth(bytes: Buffer): Promise<number> {
+  const meta = (await sharp(bytes).metadata()) as { width?: number; height?: number; orientation?: number };
+  const width = (meta.orientation ?? 1) >= 5 ? meta.height : meta.width;
+  if (!width) throw new Error("the fetched file is not a readable image");
+  return width;
+}
+const solidJpeg = (width: number, height: number, background: string): Promise<Buffer> => sharp({ create: { width, height, channels: 3, background } }).jpeg().toBuffer();
+
+test("heavy: with 20 views, three across at 1440 px, loading moves nothing (layout shift under 0.02) and no image file loaded for a tile is wider than twice the tile", async ({ page, request }) => {
+  test.setTimeout(360_000);
+  const project = await seedProject(request, { title: "Twenty views" });
+  // Eighteen views rendered, among them a portrait and a panorama; then two more without a render.
+  for (let index = 1; index <= 16; index++) await upload(request, project.id, `view-${String(index).padStart(2, "0")}.jpg`, index % 2 ? STREET_BYTES : ABOVE_BYTES);
+  await upload(request, project.id, "view-17-portrait.jpg", await solidJpeg(800, 1200, "#7a8a72"));
+  await upload(request, project.id, "view-18-panorama.jpg", await solidJpeg(3000, 600, "#72808a"));
+  await renderAll(request, project.id, 18, 300_000);
+  await upload(request, project.id, "view-19.jpg", STREET_BYTES);
+  await upload(request, project.id, "view-20-portrait.jpg", await solidJpeg(800, 1200, "#8a7f72"));
+
+  const fetched = new Map<string, Promise<Buffer>>();
+  page.on("response", (response) => {
+    if (response.request().resourceType() === "image" && response.ok()) fetched.set(response.url(), response.body());
+  });
+  await trackLayoutShift(page);
+  await openRender(page, project.url);
+  await expect(tiles(page)).toHaveCount(20);
+
+  const first = await Promise.all([0, 1, 2, 3].map(async (index) => (await tiles(page).nth(index).boundingBox())!));
+  expect(Math.abs(first[0]!.y - first[1]!.y) <= 1 && Math.abs(first[0]!.y - first[2]!.y) <= 1, `the first three tiles are in one row: ${first.map(show).join("; ")}`).toBe(true);
+  expect(first[0]!.x < first[1]!.x && first[1]!.x < first[2]!.x, "side by side, in order").toBe(true);
+  expect(first[3]!.y, "the fourth tile starts the next row").toBeGreaterThan(first[0]!.y + first[0]!.height / 2);
+
+  // Scroll through the whole canvas so every tile's image loads.
+  const scrollHeight = await canvas(page).evaluate((element) => element.scrollHeight);
+  for (let top = 0; top <= scrollHeight; top += 300) {
+    await canvas(page).evaluate((element, y) => element.scrollTo(0, y), top);
+    await nextFrames(page);
+  }
+  await expect
+    .poll(() => grid(page).evaluate((list) => [...list.querySelectorAll("img")].filter((img) => !(img.complete && img.naturalWidth > 0)).length), {
+      message: "every tile's image has loaded",
+    })
+    .toBe(0);
+
+  const shift = await page.evaluate(() => (window as unknown as { __shifts: number[] }).__shifts.reduce((sum, value) => sum + value, 0));
+  expect(shift, "layout shift while the grid loads").toBeLessThan(0.02);
+
+  const shown = await grid(page).evaluate((list) =>
+    [...list.querySelectorAll("img")].map((img) => ({ url: img.currentSrc, tile: (img.closest("li, [role=listitem]") ?? img).getBoundingClientRect().width })),
+  );
+  expect(shown.length, "the rendered tiles show their renders").toBeGreaterThanOrEqual(18);
+  for (const { url, tile: width } of shown) {
+    const body = fetched.get(url);
+    expect(body, `the file shown in a tile (${url}) was fetched by this page`).toBeDefined();
+    const fileW = await fileWidth(await body!);
+    expect(fileW, `${url}: a ${fileW} px wide file for a ${Math.round(width)} px wide tile`).toBeLessThanOrEqual(2 * width);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Criterion: at 1280 px and 1024 px nothing overlaps or is cut off. Everything works from the keyboard.
+// ---------------------------------------------------------------------------------------------
+
+for (const width of [1280, 1024]) {
+  test(`layout: at ${width} px nothing in the Render canvas overlaps or is cut off; a 60-character view name is shortened with its full name available`, async ({ page, request }) => {
+    const project = await seedProject(request, { title: `Render layout ${width}` });
+    await upload(request, project.id, LONG_NAME, STREET_BYTES);
+    await upload(request, project.id, "portrait.jpg", await solidJpeg(800, 1200, "#7a8a72"));
+    await upload(request, project.id, "panorama.jpg", await solidJpeg(3000, 600, "#72808a"));
+    await upload(request, project.id, "from-above.jpg", ABOVE_BYTES);
+    await renderAll(request, project.id, 4);
+    await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
+    await page.setViewportSize({ width, height: 800 });
+    await openRender(page, project.url);
+    await expect(tiles(page)).toHaveCount(5);
+    for (const image of await grid(page).locator("img").all()) {
+      await image.scrollIntoViewIfNeeded();
+      await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+    }
+    await canvas(page).evaluate((element) => element.scrollTo(0, 0));
+
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), "the page scrolls sideways").toBeLessThanOrEqual(width);
+    const main = await canvas(page).evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
+    expect(main.scrollWidth, `the canvas is wider than its column (${main.scrollWidth} against ${main.clientWidth})`).toBeLessThanOrEqual(main.clientWidth + 1);
+
+    const parts: [string, Locator][] = [
+      ["the page title", canvas(page).getByRole("heading", { name: "Render", exact: true })],
+      ['the filter "All"', filter(page, "All", 5)],
+      ['the filter "Rendered"', filter(page, "Rendered", 4)],
+      ['the filter "Not rendered"', filter(page, "Not rendered", 1)],
+    ];
+    for (let index = 0; index < 5; index++) parts.push([`tile ${index + 1}`, tiles(page).nth(index)]);
+    const column = (await canvas(page).boundingBox())!;
+    const boxes: [string, Box][] = [];
+    for (const [name, locator] of parts) {
+      const box = await locator.boundingBox();
+      expect(box, `${name} is on the page`).not.toBeNull();
+      expect(box!.x, `${name} is cut off on the left`).toBeGreaterThanOrEqual(column.x - 0.5);
+      expect(box!.x + box!.width, `${name} is cut off on the right`).toBeLessThanOrEqual(column.x + column.width + 0.5);
+      boxes.push([name, box!]);
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const [nameA, a] = boxes[i]!;
+        const [nameB, b] = boxes[j]!;
+        const overlap = a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
+        expect(overlap, `${nameA} (${show(a)}) and ${nameB} (${show(b)}) overlap`).toBe(false);
+      }
+    }
+    const outside = await grid(page).evaluate((list) => {
+      const found: string[] = [];
+      for (const [index, item] of [...list.querySelectorAll(":scope > li, :scope > [role=listitem]")].entries()) {
+        const box = item.getBoundingClientRect();
+        // Text is checked below, with the long name; a clipped run of text may extend past its box unseen.
+        for (const inner of item.querySelectorAll("img, svg, button, a, [role=progressbar], progress")) {
+          const part = inner.getBoundingClientRect();
+          if (part.width === 0 || part.height === 0) continue;
+          if (part.left < box.left - 0.5 || part.right > box.right + 0.5 || part.top < box.top - 0.5 || part.bottom > box.bottom + 0.5) {
+            found.push(`tile ${index + 1}: a ${inner.tagName.toLowerCase()} reaches outside the tile`);
+          }
+        }
+      }
+      return found;
+    });
+    expect(outside).toEqual([]);
+
+    const longTile = tile(page, new RegExp(escape(LONG_NAME.slice(0, 24))));
+    await expect(longTile).toHaveCount(1);
+    const naming = await longTile.evaluate((item, full) => {
+      const names = [full, full.replace(/\.[^.]+$/, "")];
+      const elements = [item, ...item.querySelectorAll("*")];
+      const available = elements.some((element) => names.some((name) => element.getAttribute("title") === name || (element.getAttribute("aria-label") ?? "").includes(name)));
+      const shortened = elements.some((element) => {
+        if (!names.some((name) => element.textContent?.includes(name))) return false;
+        const style = getComputedStyle(element);
+        const clamp = style.getPropertyValue("-webkit-line-clamp");
+        return (style.textOverflow === "ellipsis" && element.scrollWidth > element.clientWidth + 1) || (clamp !== "" && clamp !== "none" && element.scrollHeight > element.clientHeight + 1);
+      });
+      return { available, shortened };
+    }, LONG_NAME);
+    expect(naming.shortened, "the 60-character name is shortened on its tile").toBe(true);
+    expect(naming.available, "the full name is available (as a tooltip or in the tile's accessible name)").toBe(true);
+  });
+}
+
+test("keyboard: the filters and the tiles are reached with Tab, show a focus ring, and work with Enter; the opened view closes with Escape and gives the focus back", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Keyboard", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
+  await openRender(page, project.url);
+
+  const tabTo = async (target: Locator, what: string) => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    let reached = false;
+    for (let presses = 0; presses < 80 && !reached; presses++) {
+      await page.keyboard.press("Tab");
+      reached = await target.evaluate((element) => element === document.activeElement);
+    }
+    expect(reached, `Tab reaches ${what}`).toBe(true);
+    const ring = await target.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return element.matches(":focus-visible") && ((style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== "none");
+    });
+    expect(ring, `${what} shows a focus ring`).toBe(true);
+  };
+
+  const notRendered = filter(page, "Not rendered", 1);
+  await tabTo(notRendered, 'the filter "Not rendered"');
+  await page.keyboard.press("Enter");
+  await expect(tiles(page)).toHaveCount(1);
+  await expect.poll(() => isMarked(notRendered)).toBe(true);
+  const all = filter(page, "All", 3);
+  await all.focus();
+  await page.keyboard.press("Enter");
+  await expect(tiles(page)).toHaveCount(3);
+
+  const open = openControl(tile(page, ABOVE), ABOVE);
+  await tabTo(open, "the tile of the view from above");
+  await page.keyboard.press("Enter");
+  const viewer = page.getByRole("dialog");
+  await expect(viewer).toBeVisible();
+  await expect(viewer).toContainText(ABOVE);
+  await page.keyboard.press("Escape");
+  await expect(viewer).toHaveCount(0);
+  await expect.poll(() => tile(page, ABOVE).evaluate((item) => item.contains(document.activeElement)), { message: "the focus is back on the tile" }).toBe(true);
+});
