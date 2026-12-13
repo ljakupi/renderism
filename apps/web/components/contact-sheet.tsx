@@ -88,15 +88,17 @@ function useTileImageWidth(list: RefObject<HTMLUListElement | null>): number {
 
 /**
  * Where the focus goes once a tile is removed: to what takes its place, the next tile or the drop
- * tile. Taken before the removal, since the page may drop the tile before the removal answers.
+ * tile; or, when the last view went and the canvas shows how to start, to its first control.
+ * Taken before the removal, since the page may drop the tile before the removal answers.
  */
 function placeOf(item: HTMLLIElement | null): () => void {
   const list = item?.parentElement;
-  if (!item || !list) return () => {};
+  const canvas = item?.closest("main");
+  if (!item || !list || !canvas) return () => {};
   const index = [...list.children].indexOf(item);
   return () =>
     requestAnimationFrame(() => {
-      const next = list.children[index] ?? list.lastElementChild;
+      const next = list.isConnected ? (list.children[index] ?? list.lastElementChild) : canvas;
       next?.querySelector<HTMLElement>("button")?.focus();
     });
 }
