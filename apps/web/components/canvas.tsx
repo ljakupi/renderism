@@ -6,11 +6,10 @@ import type { InputFile, Project } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
 import { api } from "@/lib/client";
 import { ReferencePhotos } from "./references";
-import { Renders, type RenderGroup } from "./renders";
 import { Button, ErrorNote } from "./ui";
 
-/** The page title of a phase, with one line on what the phase is for. */
-export function PhaseHeader({ title, lead, aside }: { title: string; lead: string; aside?: ReactNode }) {
+/** The page title of a phase, with one line on what the phase is for; `aside` is a figure beside it, `actions` its controls. */
+export function PhaseHeader({ title, lead, aside, actions }: { title: string; lead: string; aside?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex items-end justify-between gap-4">
       <div className="min-w-0">
@@ -18,6 +17,7 @@ export function PhaseHeader({ title, lead, aside }: { title: string; lead: strin
         <p className="mt-2 text-[13px] text-ink-soft">{lead}</p>
       </div>
       {aside && <div className="figures shrink-0 text-[13px] text-ink-soft">{aside}</div>}
+      {actions && <div className="shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -103,26 +103,6 @@ export const LookCanvas = memo(function LookCanvas({ project, views, references,
       <div className="mt-8 max-w-[80ch]">
         <ReferencePhotos projectId={project.id} references={references} onOpenImage={onOpenImage} />
       </div>
-    </>
-  );
-});
-
-type RenderProps = { projectId: string; groups: RenderGroup[]; onOpen: (relPath: string) => void; hrefFor: (to: Destination) => string };
-
-/** Render: every view's chosen render. */
-export const RenderCanvas = memo(function RenderCanvas({ projectId, groups, onOpen, hrefFor }: RenderProps) {
-  return (
-    <>
-      <PhaseHeader title="Render" lead="Every view's render, with its earlier attempts kept as versions." aside={groups.length > 0 ? count(groups.length, "view", "views") : undefined} />
-      {groups.length === 0 ? (
-        <EmptyPhase
-          holds="No renders yet. Each view gets one render here, with its earlier attempts kept as versions."
-          next="Start the first renders in Look."
-          action={<PhaseLink href={hrefFor({ phase: "look" })}>Go to Look</PhaseLink>}
-        />
-      ) : (
-        <Renders projectId={projectId} groups={groups} onOpen={onOpen} />
-      )}
     </>
   );
 });

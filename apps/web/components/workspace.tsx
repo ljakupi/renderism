@@ -1,22 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import type { InputFile } from "@renderism/core";
-import { useAddress } from "@/lib/address";
-import { api } from "@/lib/client";
+import type { Artifact, InputFile } from "@renderism/core";
+import { selectView, useAddress } from "@/lib/address";
+import { api, fileUrl, saveFile } from "@/lib/client";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
 import { payloadText, phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
 import type { ProjectState } from "@/lib/state";
 import { reduce, type ViewState } from "@/lib/store";
 import { createUploads } from "@/lib/uploads";
-import { LookCanvas, RenderCanvas } from "./canvas";
-import { Chat } from "./chat";
+import { LookCanvas } from "./canvas";
+import { Chat, type ChatState } from "./chat";
 import { DeliverCanvas } from "./deliver";
 import { DropTarget } from "./drop-target";
 import { FileChoosers, type FileChoosersHandle } from "./file-choosers";
 import { isModelFile, ModelCanvas, type ModelActions } from "./model-canvas";
 import { Lightbox } from "./previews";
 import { ProjectSettings } from "./project-form";
+import { RenderCanvas } from "./render-canvas";
 import { groupRenders, RenderViewer, type ViewerMode } from "./renders";
 import { ToolRail } from "./tool-rail";
 import { TopBar } from "./top-bar";
@@ -24,6 +25,7 @@ import { cx } from "./ui";
 import { viewRows, ViewsPanel } from "./views-panel";
 
 const NO_RENDER_YET = "Available once a view has a render.";
+const NO_SELECTED_RENDER = "Select a view that has a render first.";
 
 /** Keys typed into a field, or pressed while a dialog is open, are not shortcuts. */
 function isTypingOrInDialog(target: EventTarget | null) {
@@ -102,11 +104,35 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     .join("\n");
   const rows = useMemo(() => viewRows(views, groups, new Set(renderingKey.split("\n"))), [views, groups, renderingKey]);
   const selected = views.some((view) => view.id === viewId) ? viewId : null;
+  const { messages, approvals, streaming, agent, cost } = state;
+  const jobMessage = agent.running ? (jobs.find((job) => job.status === "running")?.message ?? "") : "";
+  const chatState = useMemo(
+    (): ChatState => ({ project, messages, approvals, streaming, agent, cost, jobMessage }),
+    [project, messages, approvals, streaming, agent, cost, jobMessage],
+  );
 
-  const selectedGroup = groups.find((group) => group.source === views.find((view) => view.id === selected)?.relPath);
+  const selectedView = views.find((view) => view.id === selected);
+  const selectedGroup = groups.find((group) => group.source === selectedView?.relPath);
   const compareGroup = selectedGroup ?? groups[0];
 
   const openImage = useCallback((relPath: string) => setOpened({ relPath, mode: "render" }), []);
+  /** Opens a view on its own and selects it: until "One view" exists (#60), in the viewer, or the original without a render. */
+  const openView = useCallback((view: InputFile, render: Artifact | null) => {
+    selectView(view.id);
+    setOpened({ relPath: render?.relPath ?? view.relPath, mode: "render" });
+  }, []);
+  const chosenOf = useCallback((view: InputFile) => groups.find((group) => group.source === view.relPath)?.chosen ?? null, [groups]);
+  const openOneView = useCallback(() => {
+    const view = selectedView ?? views[0];
+    if (view) openView(view, chosenOf(view));
+  }, [selectedView, views, openView, chosenOf]);
+  const chooseInPanel = useMemo(() => {
+    if (phase !== "render") return undefined;
+    return (viewId: string) => {
+      const view = views.find((candidate) => candidate.id === viewId);
+      if (view) openView(view, chosenOf(view));
+    };
+  }, [phase, views, openView, chosenOf]);
   const toggleViews = useCallback(() => {
     setViewsOpen((open) => {
       rememberLayout("viewsOpen", !open);
@@ -127,10 +153,14 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
       } else if (tool.id === "add-views") choosers.current?.chooseViews();
       else if (tool.id === "add-model-file") choosers.current?.chooseModelFile();
       else if (tool.id === "compare" && compareGroup) setOpened({ relPath: compareGroup.chosen.relPath, mode: "compare" });
+      else if (tool.id === "download" && selectedGroup) saveFile(fileUrl(projectId, selectedGroup.chosen.relPath));
     },
-    [compareGroup],
+    [compareGroup, selectedGroup, projectId],
   );
-  const unavailable = useMemo((): Partial<Record<string, string>> => (compareGroup ? {} : { compare: NO_RENDER_YET }), [compareGroup]);
+  const unavailable = useMemo((): Partial<Record<string, string>> => ({
+    ...(compareGroup ? {} : { compare: NO_RENDER_YET }),
+    ...(selectedGroup ? {} : { download: NO_SELECTED_RENDER }),
+  }), [compareGroup, selectedGroup]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -174,7 +204,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   }, [openImage]);
 
   const nothingBrought = !adding && !inputs.some((input) => input.kind === "snapshot" || isModelFile(input));
-  const empty = { model: nothingBrought, look: views.length === 0, render: groups.length === 0, deliver: groups.length === 0 }[phase];
+  const empty = { model: nothingBrought, look: views.length === 0, render: views.length === 0, deliver: groups.length === 0 }[phase];
   const openedGroup = opened ? groups.find((group) => group.versions.some((version) => version.relPath === opened.relPath)) ?? null : null;
 
   return (
@@ -193,7 +223,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
 
       <div className="flex min-h-0 flex-1">
         <ToolRail tools={phaseTools(phase)} mode={mode} assistantOpen={assistantOpen} unavailable={unavailable} onUse={applyTool} />
-        <ViewsPanel projectId={projectId} rows={rows} selected={selected} open={viewsOpen} onToggle={toggleViews} hrefFor={hrefFor} />
+        <ViewsPanel projectId={projectId} rows={rows} selected={selected} open={viewsOpen} onToggle={toggleViews} hrefFor={hrefFor} onChoose={chooseInPanel} />
 
         <div className="relative flex min-w-0 flex-1">
           <main className={cx("min-w-0 flex-1 overflow-y-auto px-6 py-5", empty && "drafting-grid")}>
@@ -209,7 +239,18 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
                 onOpenImage={openImage}
               />
             )}
-            {phase === "render" && <RenderCanvas projectId={projectId} groups={groups} onOpen={openImage} hrefFor={hrefFor} />}
+            {phase === "render" && (
+              <RenderCanvas
+                projectId={projectId}
+                views={views}
+                artifacts={artifacts}
+                jobs={jobs}
+                groups={groups}
+                onOpen={openView}
+                onOneView={openOneView}
+                hrefFor={hrefFor}
+              />
+            )}
             {phase === "deliver" && <DeliverCanvas projectId={projectId} groups={groups} onOpen={openImage} hrefFor={hrefFor} />}
           </main>
           {phase === "model" && <DropTarget onFiles={uploads.add} />}
@@ -218,7 +259,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
 
         {/* Hidden rather than removed, so a message being typed survives closing the column. */}
         <aside aria-label="Assistant" hidden={!assistantOpen} className="flex w-[360px] shrink-0 flex-col border-l border-line bg-surface">
-          <Chat state={state} onOpenImage={openImage} />
+          <Chat state={chatState} onOpenImage={openImage} />
         </aside>
       </div>
 

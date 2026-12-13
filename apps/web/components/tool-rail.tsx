@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, MessageSquare, MousePointer2, SquareSplitHorizontal, Upload, type LucideIcon } from "lucide-react";
+import { Box, Download, MessageSquare, MousePointer2, SquareSplitHorizontal, Upload, type LucideIcon } from "lucide-react";
 import { ASSISTANT_TOOL, type Tool } from "@/lib/phases";
 import { cx } from "./ui";
 
@@ -10,6 +10,7 @@ const ICONS: Record<string, LucideIcon> = {
   "add-views": Upload,
   "add-model-file": Box,
   compare: SquareSplitHorizontal,
+  download: Download,
   assistant: MessageSquare,
 };
 

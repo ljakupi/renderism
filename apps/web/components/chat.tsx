@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUp, Check, ChevronRight, Square, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { memo, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import type { Approval, ChatMessage } from "@renderism/core";
 import { api, displayPath, fileUrl, money } from "@/lib/client";
@@ -32,7 +32,13 @@ const INTROS: Record<string, Intro> = {
   },
 };
 
-export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (relPath: string) => void }) {
+/**
+ * What the assistant's column shows. Jobs are not part of it: a render's progress must not
+ * re-render the chat, so it gets only what the running job says, and only while the agent works.
+ */
+export type ChatState = Pick<ViewState, "project" | "messages" | "approvals" | "streaming" | "agent" | "cost"> & { jobMessage: string };
+
+export const Chat = memo(function Chat({ state, onOpenImage }: { state: ChatState; onOpenImage: (relPath: string) => void }) {
   const projectId = state.project.id;
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
@@ -46,8 +52,7 @@ export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (r
   // While a tool runs, its own row shows the spinner; the line below it then says what the
   // running job is doing (or nothing), not the tool's name a second time.
   const toolRunning = state.messages.some((m) => m.kind === "tool" && m.data.status === "running");
-  const activeJob = state.jobs.find((j) => j.status === "running");
-  const status = toolRunning ? activeJob?.message || "" : state.agent.activity ?? "Working";
+  const status = toolRunning ? state.jobMessage : state.agent.activity ?? "Working";
 
   // Follow new content unless the user has scrolled up to read. Watching the content's
   // size also covers images that finish loading after their row was added.
@@ -169,7 +174,7 @@ export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (r
       </form>
     </>
   );
-}
+});
 
 function Row({ message, approvals, projectId, onOpenImage, onError }: { message: ChatMessage; approvals: Approval[]; projectId: string; onOpenImage: (relPath: string) => void; onError: (text: string) => void }) {
   const { data } = message;
