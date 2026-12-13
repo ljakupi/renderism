@@ -234,6 +234,29 @@ test('views panel: each view has one line of state, "Not rendered" before its re
   await expect(viewItem(page, STREET)).not.toContainText("Not rendered");
 });
 
+test('views panel: a view whose render is running says "Rendering"', async ({ page, request }) => {
+  const project = await seedProject(request, { views: ["street-side.jpg", "from-above.jpg"] });
+  const street = (await inputsOf(request, project.id)).find((input) => input.filename === "street-side.jpg")!;
+  // The stubbed image model answers at once, so the page is given, when it loads the project's
+  // state, one render of the street-side view still running.
+  await page.route(`**/api/projects/${project.id}/state`, async (route) => {
+    const response = await route.fetch();
+    const state = (await response.json()) as { jobs: StateJob[] };
+    const at = Date.now();
+    state.jobs = [{
+      id: "job-running", projectId: project.id, type: "render.view", status: "running", progress: 0.3, message: "",
+      payload: { source: street.relPath, label: "street-side" }, result: null, error: null, createdAt: at, startedAt: at, finishedAt: null,
+    }, ...state.jobs];
+    await route.fulfill({ response, json: state });
+  });
+  await trackEventStreams(page);
+  await page.goto(project.url);
+  await ready(page);
+  await expect(viewItem(page, STREET)).toContainText("Rendering");
+  await expect(viewItem(page, STREET)).not.toContainText("Not rendered");
+  await expect(viewItem(page, ABOVE)).toContainText("Not rendered");
+});
+
 test("views panel: choosing a view marks it and puts it in the address; it stays marked after changing phase and after a reload", async ({ page, request }) => {
   const project = await seedProject(request, { views: ["street-side.jpg", "from-above.jpg"] });
   const street = (await inputsOf(request, project.id)).find((input) => input.filename === "street-side.jpg")!;
@@ -349,8 +372,10 @@ test("thumbnails: served from their own address as a small JPEG with long-lived 
   const upload = await request.post(`/api/projects/${project.id}/inputs`, {
     multipart: { file: { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("this is not an image") }, kind: "snapshot" },
   });
-  const { input: broken } = (await upload.json()) as { input: StateInput };
-  expect((await request.get(url("panel", broken.relPath))).status(), "a file that is not a readable image").toBe(404);
+  expect(upload.status(), await upload.text()).toBe(201);
+  const { inputs: [broken] } = (await upload.json()) as { inputs: StateInput[] };
+  expect(broken, "the upload answers with the view it saved").toBeDefined();
+  expect((await request.get(url("panel", broken!.relPath))).status(), "a file that is not a readable image").toBe(404);
 
   const removed = await request.delete(`/api/inputs/${street!.id}`);
   expect(removed.ok(), await removed.text()).toBe(true);
