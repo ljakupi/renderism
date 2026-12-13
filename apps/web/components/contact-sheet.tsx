@@ -4,6 +4,7 @@ import { ArrowLeftRight, Images, Trash2, Upload } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { InputFile } from "@renderism/core";
 import { thumbUrl } from "@/lib/client";
+import { placeOf } from "@/lib/focus";
 import type { Uploads } from "@/lib/uploads";
 import { PendingTiles, TILE, UNKNOWN_RATIO } from "./pending-tiles";
 import { IconButton } from "./ui";
@@ -86,23 +87,6 @@ function useTileImageWidth(list: RefObject<HTMLUListElement | null>): number | n
     return () => observer.disconnect();
   }, [list]);
   return width;
-}
-
-/**
- * Where the focus goes once a tile is removed: to what takes its place, the next tile or the drop
- * tile; or, when the last view went and the canvas shows how to start, to its first control.
- * Taken before the removal, since the page may drop the tile before the removal answers.
- */
-export function placeOf(item: HTMLLIElement | null): () => void {
-  const list = item?.parentElement;
-  const canvas = item?.closest("main");
-  if (!item || !list || !canvas) return () => {};
-  const index = [...list.children].indexOf(item);
-  return () =>
-    requestAnimationFrame(() => {
-      const next = list.isConnected ? (list.children[index] ?? list.lastElementChild) : canvas;
-      next?.querySelector<HTMLElement>("button")?.focus();
-    });
 }
 
 /** The tile thumbnails, each at most twice the width of the narrowest tile image it may be used for (THUMBNAIL_SIZES). */

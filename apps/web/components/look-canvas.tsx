@@ -4,16 +4,14 @@ import { Sparkles } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { InputFile, Project } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
-import { api, fileUrl, money, thumbUrl } from "@/lib/client";
-import { FIRST_RENDERS_USD_PER_VIEW, lookSummary, rendersToJudge } from "@/lib/look";
+import { api, count, fileUrl, money, thumbUrl } from "@/lib/client";
+import { FIRST_RENDERS_USD_PER_VIEW, lookSummary, rendersToJudge, type RenderedView } from "@/lib/look";
 import type { Uploads } from "@/lib/uploads";
 import { BriefDialog } from "./brief-dialog";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { ReferencePhotos, type ReferenceActions } from "./references";
 import { webOf, type RenderGroup } from "./renders";
 import { Button, ErrorNote } from "./ui";
-
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 type Props = {
   project: Project;
@@ -35,6 +33,8 @@ type Props = {
  */
 export const LookCanvas = memo(function LookCanvas({ project, views, references, groups, uploads, actions, error, agentRunning, hrefFor }: Props) {
   const hasBrief = Boolean(project.briefLook || project.briefScene || project.briefViews);
+  // Every view that has a render; renders of a view that was removed or turned into a reference photo are left out.
+  const rendered = useMemo(() => rendersToJudge(views, groups, Infinity), [views, groups]);
   return (
     <>
       <PhaseHeader title="Look" lead="How the renders look: the light, the materials and the mood, the same in every view." />
@@ -52,10 +52,10 @@ export const LookCanvas = memo(function LookCanvas({ project, views, references,
                 next="Add the views of your design in Model first, then start the first renders here."
                 action={<PhaseLink href={hrefFor({ phase: "model" })}>Add views in Model</PhaseLink>}
               />
-            ) : groups.length === 0 ? (
+            ) : rendered.length === 0 ? (
               <StartRenders projectId={project.id} views={views.length} references={references.length} agentRunning={agentRunning} />
             ) : (
-              <RendersToJudge projectId={project.id} views={views} groups={groups} hrefFor={hrefFor} />
+              <RendersToJudge projectId={project.id} rendered={rendered} hrefFor={hrefFor} />
             )}
           </div>
         </div>
@@ -67,7 +67,10 @@ export const LookCanvas = memo(function LookCanvas({ project, views, references,
 /** The look in one or two sentences, and the whole brief in a dialog. */
 function LookInALine({ project, agentRunning }: { project: Project; agentRunning: boolean }) {
   const [open, setOpen] = useState(false);
-  const summary = lookSummary(project.briefLook);
+  // A saved brief is shown at once; the stored one takes over when its event arrives.
+  const [saved, setSaved] = useState<Project | null>(null);
+  const shown = saved && saved.updatedAt > project.updatedAt ? saved : project;
+  const summary = lookSummary(shown.briefLook);
   return (
     <section>
       <h3 className="text-[15px] font-semibold">The look</h3>
@@ -75,7 +78,7 @@ function LookInALine({ project, agentRunning }: { project: Project; agentRunning
       <button type="button" onClick={() => setOpen(true)} className="mt-1.5 rounded-lg text-[13px] font-medium text-accent hover:text-accent-deep">
         Read the brief
       </button>
-      <BriefDialog project={project} agentRunning={agentRunning} open={open} onClose={() => setOpen(false)} />
+      <BriefDialog project={shown} agentRunning={agentRunning} open={open} onClose={() => setOpen(false)} onSaved={setSaved} />
     </section>
   );
 }
@@ -115,11 +118,14 @@ function StartRenders({ projectId, views, references, agentRunning }: StartProps
   );
 }
 
-type JudgeProps = { projectId: string; views: InputFile[]; groups: RenderGroup[]; hrefFor: (to: Destination) => string };
+/** How many renders the look is judged on. */
+const TO_JUDGE = 2;
+
+type JudgeProps = { projectId: string; rendered: RenderedView<InputFile, RenderGroup>[]; hrefFor: (to: Destination) => string };
 
 /** The first two views that have a render, each with its chosen version; one opens that view in Render. */
-function RendersToJudge({ projectId, views, groups, hrefFor }: JudgeProps) {
-  const picked = useMemo(() => rendersToJudge(views, groups), [views, groups]);
+function RendersToJudge({ projectId, rendered, hrefFor }: JudgeProps) {
+  const picked = rendered.slice(0, TO_JUDGE);
   const list = useRef<HTMLUListElement>(null);
   const imageWidth = useImageWidth(list);
   return (
@@ -135,9 +141,9 @@ function RendersToJudge({ projectId, views, groups, hrefFor }: JudgeProps) {
           </li>
         ))}
       </ul>
-      {groups.length > picked.length && (
+      {rendered.length > picked.length && (
         <p className="mt-3">
-          <PhaseLink href={hrefFor({ phase: "render" })}>All {count(groups.length, "render", "renders")} in Render</PhaseLink>
+          <PhaseLink href={hrefFor({ phase: "render" })}>All {count(rendered.length, "rendered view", "rendered views")} in Render</PhaseLink>
         </p>
       )}
     </section>

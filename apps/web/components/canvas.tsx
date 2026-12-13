@@ -3,6 +3,7 @@
 import { ArrowRight } from "lucide-react";
 import { memo, type ReactNode } from "react";
 import { followInPlace, type Destination } from "@/lib/address";
+import { count } from "@/lib/client";
 import { Renders, type RenderGroup } from "./renders";
 
 /** The page title of a phase, with one line on what the phase is for. */
@@ -40,8 +41,6 @@ export function EmptyPhase({ holds, next, action }: { holds: string; next: strin
     </p>
   );
 }
-
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 type RenderProps = { projectId: string; groups: RenderGroup[]; onOpen: (relPath: string) => void; hrefFor: (to: Destination) => string };
 

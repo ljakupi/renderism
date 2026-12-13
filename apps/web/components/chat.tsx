@@ -11,7 +11,7 @@ import { Button, cx, ErrorNote, Spinner, Textarea } from "./ui";
 type Intro = { text: string; starters: string[] };
 const INTROS: Record<string, Intro> = {
   existing: {
-    text: "Add the views of your design in Model. The assistant studies them, writes a render brief and makes a photoreal render of each view, keeping your geometry and camera.",
+    text: "Add the views of your design in Model. The assistant studies them, settles one look for all of them and makes a photoreal render of each view, keeping your geometry and camera.",
     starters: [
       "Make photoreal renders of my views.",
       "Look at my views and tell me which materials and what kind of light you would use.",

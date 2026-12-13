@@ -21,6 +21,9 @@ export const thumbUrl = (projectId: string, size: "panel" | "tile" | "tile-large
 export const displayPath = (relPath: string) => (/^renders\/[\w.\-]+\.png$/.test(relPath) ? relPath.replace(/\.png$/, ".web.jpg") : relPath);
 export const isImageName = (name: string) => /\.(png|jpe?g|webp|avif|gif)$/i.test(name);
 
+/** A number with its noun: "1 view", "3 views". */
+export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 export const money = (usd: number) => (usd > 0 && usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`);
 
 export function fileSize(bytes: number) {

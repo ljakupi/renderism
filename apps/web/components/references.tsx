@@ -1,11 +1,11 @@
 "use client";
 
-import { Images, Trash2, Upload } from "lucide-react";
+import { ImagePlus, Images, Trash2 } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import type { InputFile } from "@renderism/core";
 import { thumbUrl } from "@/lib/client";
+import { placeOf } from "@/lib/focus";
 import type { Uploads } from "@/lib/uploads";
-import { placeOf } from "./contact-sheet";
 import { PendingTiles, TILE } from "./pending-tiles";
 import { IconButton } from "./ui";
 
@@ -42,7 +42,7 @@ export const ReferencePhotos = memo(function ReferencePhotos({ projectId, refere
             onClick={actions.choose}
             className="flex size-full min-h-[110px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-concrete px-4 text-center text-[13px] text-ink-soft transition-colors hover:border-ink-faint hover:text-ink"
           >
-            <Upload className="size-4" aria-hidden />
+            <ImagePlus className="size-4" aria-hidden />
             Add a photo
           </button>
         </li>

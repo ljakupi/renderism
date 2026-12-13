@@ -107,8 +107,11 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
       onError: setModelError,
     }),
   );
+  // Whether files are on their way (or refused and not yet dismissed): views and model files, and reference photos.
   const addingDesign = () => uploads.snapshot().some((file) => file.becomes !== "reference");
+  const addingReferences = () => uploads.snapshot().some((file) => file.becomes === "reference");
   const adding = useSyncExternalStore(uploads.subscribe, addingDesign, () => false);
+  const referencesAdding = useSyncExternalStore(uploads.subscribe, addingReferences, () => false);
   const addReferences = useCallback((files: File[]) => uploads.add(files, "reference"), [uploads]);
   const groups = useMemo(() => groupRenders(artifacts, inputs), [artifacts, inputs]);
   const views = useMemo(() => inputs.filter((input) => input.kind === "snapshot"), [inputs]);
@@ -191,7 +194,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
 
   const nothingBrought = !adding && !inputs.some((input) => input.kind === "snapshot" || isModelFile(input));
   // Look shows the reference photos whether or not there are views; the grid is never behind a photo.
-  const empty = { model: nothingBrought, look: views.length === 0 && references.length === 0, render: groups.length === 0, deliver: groups.length === 0 }[phase];
+  const empty = { model: nothingBrought, look: views.length === 0 && references.length === 0 && !referencesAdding, render: groups.length === 0, deliver: groups.length === 0 }[phase];
   const openedGroup = opened ? groups.find((group) => group.versions.some((version) => version.relPath === opened.relPath)) ?? null : null;
 
   return (
