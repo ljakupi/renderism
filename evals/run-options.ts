@@ -1,4 +1,5 @@
 // Command-line options of the benchmark runner, the views a run renders, and what it is estimated to cost.
+import { AGENT_USD_PER_VIEW } from "@renderism/core/estimates";
 import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/render";
 import { groupOf, loadBenchmark, type BenchmarkView } from "./benchmark.ts";
 import { readFixture } from "./seed.ts";
@@ -17,11 +18,8 @@ export type RunOptions = {
   agent: boolean;
 };
 
-/**
- * About what a full agent run costs per view of the fixture (brief, renders and checks, renders included):
- * $1.20 for two views. An estimate until #21 has measured it.
- */
-export const AGENT_USD_PER_VIEW = 0.6;
+/** About what a full agent run costs per view of the fixture; the app states the same figure. */
+export { AGENT_USD_PER_VIEW };
 /** More repeats than this is a mistake on the command line, not a benchmark. */
 export const MAX_REPEAT = 20;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/;

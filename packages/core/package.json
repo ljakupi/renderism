@@ -2,7 +2,7 @@
   "name": "@renderism/core",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./stages": "./src/stages.ts", "./files": "./src/files.ts" },
+  "exports": { ".": "./src/index.ts", "./stages": "./src/stages.ts", "./files": "./src/files.ts", "./estimates": "./src/estimates.ts" },
   "scripts": {
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc -p tsconfig.json"
