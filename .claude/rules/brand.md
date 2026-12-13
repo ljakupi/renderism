@@ -58,14 +58,16 @@ One family, **Archivo**, loaded once in `app/layout.tsx` with its width axis. Th
 - Depth comes from hairlines. One shadow exists, `shadow-float`, for things that float over the canvas: the tool rail, floating panels, menus, tooltips. Never on an image, never on a card that sits in the page.
 
 ## Layout of a project screen
-The picture at the top of `/brand` is the target. It is built by issue #56; until then the existing screens keep their structure and only use these tokens.
+The picture at the top of `/brand` is the target, built by issue #56. A project is a set of views: the phases across the top are what you do, the views down the left are what you do it to.
 
-- **Top bar** (56 px, `surface`): the mark (leads to all projects), the project's name, the **phases** in the middle, then what has been spent of the budget and the project's settings.
-- **Phases** are text, with a blueprint dot under the current one: **Model** (what the user brings: views, the model file, its materials), **Look** (the brief, references, sample renders, approving the look), **Render** (views, versions, comparing, marking, approving), **Deliver** (approved renders and their downloads). Video and Tour will follow to the right; a phase that does not work yet is not shown.
-- A phase is a place, not a gate: every phase can be opened at any time, and an empty one says what it will hold and what to do next. Exterior and interior are groups inside Look and Render, never phases, and neither waits for the other.
-- **Tool rail** (left, floating, `surface`, `shadow-float`): the tools of the current phase as icon buttons, at most about eight, the selected one in blueprint. Every tool has a name and a keyboard shortcut in its tooltip. The assistant's button sits at the foot of the rail.
-- **Canvas** (`paper`): the phase's content. The `drafting-grid` background appears only where the canvas is empty, never behind an image.
-- **Floating panels** (right): the list of views on canary paper (`trace-soft`, `trace-line` border), with a thumbnail, a name, a one-word state and an eye for included or left out. The assistant opens as a column on `surface`.
+- **Top bar** (56 px, `surface`): the mark (leads to all projects), the project's name, the **phases** in the middle, then the running indicator, what has been spent of the budget and the project's settings.
+- **Phases** are text, with a blueprint dot under the current one: **Model** (what the user brings: views, the model file, its materials), **Look** (references, sample renders, approving the look), **Render** (views, versions, comparing, marking, approving), **Deliver** (the chosen renders and their downloads). The current phase is kept in the address, so a reload or a shared link opens the same phase. Video and Tour will follow to the right; a phase that does not work yet is not shown.
+- A phase is a place, not a gate: every phase can be opened at any time, and an empty one says in one sentence what it will hold and in one what to do next. Exterior and interior are groups inside Look and Render, never phases, and neither waits for the other.
+- **Running indicator** (top bar, after the phases): present only while something is running or waiting, as "Rendering 1 of 2". It opens a small list of what runs, what waits and what failed since the screen was opened, each failure with its reason in plain words; when only failures are left it says how many failed until they are cleared. There is no activity list on the page.
+- **Tool rail** (left, floating, `surface`, `shadow-float`): the tools of the current phase that work today as icon buttons, at most about eight, the selected one in blueprint. Every tool has a name and a single-key shortcut in its tooltip; keys do nothing while the user is typing. The assistant's button sits at the foot of the rail in every phase.
+- **Views panel** (left, beside the tool rail, floating, canary paper: `trace-soft`, `trace-line` border, `shadow-float`): every view of the project with a thumbnail, its name and one line of state, a count in its heading and "Add views" at its foot. It stays in the same place and order in every phase. The selected view is outlined in blueprint and kept in the address. The panel can be collapsed, and the browser remembers it.
+- **Canvas** (`paper`): the phase's content under a page title in `display` at 30 px. The `drafting-grid` background appears only where the canvas is empty, never behind an image.
+- **Assistant** (right, a column on `surface`, not canary): the chat and nothing else. It opens and closes from the foot of the rail and with its key, and the browser remembers whether it is open.
 
 ## Drawing devices
 Used where they carry information, not as decoration:
