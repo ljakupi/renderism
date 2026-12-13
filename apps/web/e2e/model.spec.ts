@@ -437,36 +437,62 @@ async function trackLayoutShift(page: Page) {
   });
 }
 
-test("contact sheet: with 20 views it loads without any image moving another (layout shift under 0.02), and no image file loaded for a tile is wider than twice the tile", async ({ page, request }) => {
-  const project = await seedProject(request, { title: "Twenty views" });
-  for (let index = 1; index <= 20; index++) {
-    await upload(request, project.id, jpeg(`view-${String(index).padStart(2, "0")}.jpg`, index % 2 ? STREET : ABOVE), "snapshot");
-  }
-  await trackLayoutShift(page);
-  await openModel(page, project.url);
-  const tiles = sheet(page).getByRole("listitem").filter({ has: page.locator("img") });
-  await expect(tiles).toHaveCount(20);
+/** Width in pixels of an image file as fetched, read from its own header (orientation applied). */
+async function fileWidth(bytes: Buffer): Promise<number> {
+  const meta = (await sharp(bytes).metadata()) as { width?: number; height?: number; orientation?: number };
+  const width = (meta.orientation ?? 1) >= 5 ? meta.height : meta.width;
+  if (!width) throw new Error("the fetched file is not a readable image");
+  return width;
+}
 
-  // Scroll through the whole canvas so every tile's image loads.
-  const scrollHeight = await canvas(page).evaluate((element) => element.scrollHeight);
-  for (let top = 0; top <= scrollHeight; top += 300) {
-    await canvas(page).evaluate((element, y) => element.scrollTo(0, y), top);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  }
-  await expect
-    .poll(() => sheet(page).evaluate((list) => [...list.querySelectorAll("img")].filter((img) => !(img.complete && img.naturalWidth > 0)).length), {
-      message: "every tile's image has loaded",
-    })
-    .toBe(0);
+// `naturalWidth` is divided by the density a srcset candidate claims, so it cannot tell which file was
+// fetched. The check reads the pixel width of the file the browser actually fetched for each tile
+// (its currentSrc), and compares it with twice the tile's width in CSS pixels, on ordinary and on
+// sharp (2x) screens.
+for (const deviceScaleFactor of [1, 2]) {
+  test.describe(`at device scale factor ${deviceScaleFactor}`, () => {
+    test.use({ deviceScaleFactor });
 
-  const shift = await page.evaluate(() => (window as unknown as { __shifts: number[] }).__shifts.reduce((sum, value) => sum + value, 0));
-  expect(shift, "layout shift while the contact sheet loads").toBeLessThan(0.02);
+    test(`contact sheet: with 20 views it loads without any image moving another (layout shift under 0.02), and no image file loaded for a tile is wider than twice the tile (device scale factor ${deviceScaleFactor})`, async ({ page, request }) => {
+      const project = await seedProject(request, { title: `Twenty views at ${deviceScaleFactor}x` });
+      for (let index = 1; index <= 20; index++) {
+        await upload(request, project.id, jpeg(`view-${String(index).padStart(2, "0")}.jpg`, index % 2 ? STREET : ABOVE), "snapshot");
+      }
+      const fetched = new Map<string, Promise<Buffer>>();
+      page.on("response", (response) => {
+        if (response.request().resourceType() === "image" && response.ok()) fetched.set(response.url(), response.body());
+      });
+      await trackLayoutShift(page);
+      await openModel(page, project.url);
+      const tiles = sheet(page).getByRole("listitem").filter({ has: page.locator("img") });
+      await expect(tiles).toHaveCount(20);
 
-  const sizes = await sheet(page).evaluate((list) =>
-    [...list.querySelectorAll("img")].map((img) => ({ src: img.getAttribute("src") ?? "", natural: img.naturalWidth, box: img.clientWidth })));
-  expect(sizes.length).toBeGreaterThanOrEqual(20);
-  for (const size of sizes) expect(size.natural, `${size.src}: a ${size.natural} px wide file for a ${size.box} px wide tile`).toBeLessThanOrEqual(2 * size.box);
-});
+      // Scroll through the whole canvas so every tile's image loads.
+      const scrollHeight = await canvas(page).evaluate((element) => element.scrollHeight);
+      for (let top = 0; top <= scrollHeight; top += 300) {
+        await canvas(page).evaluate((element, y) => element.scrollTo(0, y), top);
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      }
+      await expect
+        .poll(() => sheet(page).evaluate((list) => [...list.querySelectorAll("img")].filter((img) => !(img.complete && img.naturalWidth > 0)).length), {
+          message: "every tile's image has loaded",
+        })
+        .toBe(0);
+
+      const shift = await page.evaluate(() => (window as unknown as { __shifts: number[] }).__shifts.reduce((sum, value) => sum + value, 0));
+      expect(shift, "layout shift while the contact sheet loads").toBeLessThan(0.02);
+
+      const shown = await sheet(page).evaluate((list) => [...list.querySelectorAll("img")].map((img) => ({ url: img.currentSrc, box: img.getBoundingClientRect().width })));
+      expect(shown.length).toBeGreaterThanOrEqual(20);
+      for (const { url, box } of shown) {
+        const body = fetched.get(url);
+        expect(body, `the file shown in a tile (${url}) was fetched by this page`).toBeDefined();
+        const width = await fileWidth(await body!);
+        expect(width, `${url}: a ${width} px wide file for a ${Math.round(box)} px wide tile`).toBeLessThanOrEqual(2 * box);
+      }
+    });
+  });
+}
 
 // ---------------------------------------------------------------------------------------------
 // Keyboard
@@ -510,6 +536,32 @@ test("keyboard: the drop tile has an accessible name; adding files, opening a vi
   await page.keyboard.press("Enter");
   await expect(canvas(page).getByText(SKP_NAME, { exact: true })).toHaveCount(0);
 });
+
+/** Where the keyboard focus is: on the page itself (lost), or on an element, and whether that element is on the canvas. */
+const focusNow = (page: Page) =>
+  page.evaluate(() => {
+    const active = document.activeElement;
+    const lost = !active || active === document.body || active === document.documentElement;
+    return { lost, onCanvas: !lost && Boolean(document.querySelector("main")?.contains(active)), visible: !lost && (active as Element).checkVisibility() };
+  });
+
+for (const withModelFile of [false, true]) {
+  test(`keyboard: after a view is removed with the keyboard the focus stays on the canvas, also when the last view goes (${withModelFile ? "with" : "without"} a model file)`, async ({ page, request }) => {
+    const project = await seedProject(request, { title: "Keyboard focus", views: ["street-side.jpg", "from-above.jpg"] });
+    if (withModelFile) await upload(request, project.id, { name: SKP_NAME, mimeType: "application/octet-stream", buffer: readFileSync(SKP_PATH) });
+    await openModel(page, project.url);
+
+    for (const name of ["street-side.jpg", "from-above.jpg"]) {
+      const remove = removeButton(tile(page, name), name);
+      await tabTo(page, remove);
+      await page.keyboard.press("Enter");
+      await expect(tile(page, name)).toHaveCount(0);
+      await expect
+        .poll(() => focusNow(page), { message: `after removing ${name}, the focus is on a visible control of the canvas, not lost to the page` })
+        .toEqual({ lost: false, onCanvas: true, visible: true });
+    }
+  });
+}
 
 test('keyboard: on an empty project, "Images of your design" is reached with Tab and opens the file chooser with Enter', async ({ page, request }) => {
   const project = await seedProject(request, { title: "Keyboard start" });
