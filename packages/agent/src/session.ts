@@ -3,10 +3,11 @@ import { registerBlenderJobs } from "@renderism/blender";
 import { registerRenderJobs } from "@renderism/render";
 import {
   addCost, addMessage, clearAgentSession, costSummary, emitEvent, ensureProjectDirs, getAgentSessionId,
-  newId, requireProject, setAgentSessionId, touchProject, updateMessage,
+  newId, requireProject, setAgentSessionId, stubSwitchedOn, touchProject, updateMessage,
 } from "@renderism/core";
 import { projectHooks } from "./hooks.ts";
 import { MODEL, SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
+import { runScriptedTurn } from "./scripted-agent.ts";
 import { SERVER_NAME, TOOL_NAMES, createProjectTools, qualified } from "./tools.ts";
 
 /** Most one chat turn may spend on the model, on top of the project budget check. */
@@ -71,7 +72,9 @@ export function startAgentTurn(projectId: string, userText: string): { done: Pro
   if (!text) throw new Error("empty message");
   requireProject(projectId);
   if (running.has(projectId)) throw new Error("the agent is already working on this project");
-  if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set. Add it to .env.local and restart the app.");
+  // The browser test's stand-in for the agent; refused (by throwing) while a real key is set.
+  const scripted = stubSwitchedOn("RENDERISM_STUB_AGENT");
+  if (!scripted && !process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set. Add it to .env.local and restart the app.");
   if (costSummary(projectId).remainingUsd <= 0) throw new Error("The project budget is used up. Raise it in the project settings to continue.");
 
   registerBlenderJobs();
@@ -80,7 +83,7 @@ export function startAgentTurn(projectId: string, userText: string): { done: Pro
   touchProject(projectId);
 
   const abort = new AbortController();
-  const done = runTurn(projectId, text, abort)
+  const done = (scripted ? runScriptedTurn(projectId, abort.signal) : runTurn(projectId, text, abort))
     .catch((error) => {
       if (!abort.signal.aborted) {
         addMessage({ projectId, role: "system", kind: "error", data: { text: error instanceof Error ? error.message : String(error) } });

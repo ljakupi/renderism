@@ -1,4 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
+import { stubSwitchedOn } from "@renderism/core";
+import { stubImage } from "./image-model-stub.ts";
 import type { EncodedImage } from "./images.ts";
 
 export const IMAGE_MODEL = "gemini-nano-banana-3";
@@ -43,7 +45,12 @@ async function create(body: Record<string, unknown>, signal?: AbortSignal): Prom
 }
 
 /** Text and images in, one image out. With no aspect ratio given, the output follows the first input image. */
-export function generateImage(parts: Part[], opts: { size?: ImageSize; signal?: AbortSignal } = {}): Promise<Generated> {
+export async function generateImage(parts: Part[], opts: { size?: ImageSize; signal?: AbortSignal } = {}): Promise<Generated> {
+  if (stubSwitchedOn("RENDERISM_STUB_IMAGE_MODEL")) {
+    const first = parts.find((part) => "image" in part);
+    if (!first) throw new Error("The image model stand-in copies the first image of a request, and this request has none.");
+    return stubImage(first.image, { size: opts.size ?? WORKING_SIZE, tint: true, signal: opts.signal });
+  }
   const input = parts.map((part) =>
     "text" in part ? { type: "text", text: part.text } : { type: "image", mime_type: part.image.mimeType, data: part.image.data },
   );
@@ -51,7 +58,8 @@ export function generateImage(parts: Part[], opts: { size?: ImageSize; signal?: 
 }
 
 /** Enlarge an image without changing its content. */
-export function upscaleImage(image: EncodedImage, opts: { size: ImageSize; signal?: AbortSignal }): Promise<Generated> {
+export async function upscaleImage(image: EncodedImage, opts: { size: ImageSize; signal?: AbortSignal }): Promise<Generated> {
+  if (stubSwitchedOn("RENDERISM_STUB_IMAGE_MODEL")) return stubImage(image, { size: opts.size, tint: false, signal: opts.signal });
   return create({
     model: IMAGE_MODEL,
     input: [{ type: "image", mime_type: image.mimeType, data: image.data }],

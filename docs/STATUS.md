@@ -121,8 +121,40 @@ At the owner's request the images, results and records of the earlier trial runs
 - **Nothing about render quality, consistency, time or cost is verified at present.** `evals/calibration/` is empty until #21 has been run.
 - Commits before this date still contain the removed files; the owner chose not to rewrite history.
 
-## Next
-Groundwork that is still open (the reference photographs, the live cost check; the benchmark runner is built, see below, and waits for its first paid run), then the realism judge and baseline (Q1, Q2) and the SketchUp reader decision (S1). The order is in `PLAN.md`, section 6.
+## Browser test of the whole flow (#45) — done (2026-12-13)
+
+What exists:
+- **`corepack pnpm --filter @renderism/web test:e2e`** (Playwright, Chromium): starts the app on port 3245 with a temporary data folder and no API keys; every connection the app's Node code tries to open to another host is refused and logged (connections made by native code, such as Turbopack's, are outside that guard), then runs the whole flow (new project, "I already have a design", upload the two views of the sample-building fixture, "Create renders", the brief, one render per view in the gallery, the viewer, the compare slider, "Download 4K" and a PNG of at least 5000 px) and one example test per screen. `apps/web/e2e/support/harness.ts` has `seedProject`, so a new interface criterion is a test of a few lines. `CLAUDE.md` says to run it before every pull request that touches `apps/web`.
+- **Image model stand-in** (`RENDERISM_STUB_IMAGE_MODEL=1`, `packages/render/src/image-model-stub.ts`): `generateImage` returns a warm-tinted copy of the first image of the request at the measured working size (1426 px on the long side, the source's proportions); `upscaleImage` returns the same picture at 5704 px. No network.
+- **Scripted agent** (`RENDERISM_STUB_AGENT=1`, `packages/agent/src/scripted-agent.ts`): `startAgentTurn` runs `set_brief` and then `render_view` once per uploaded view through the project's real tool handlers (`projectTools` in `tools.ts`), with transcript rows like the real agent's. No model call.
+- **Before the first run on a machine**: `corepack pnpm --filter @renderism/web exec playwright install chromium` (Playwright 1.55.1, pinned in `apps/web/package.json`).
+- **Archivo served from the app** (`next/font/local` in `app/layout.tsx`), no longer fetched from Google by `next/font/google`, which on a cold `.next` made the dev server connect to fonts.googleapis.com and fonts.gstatic.com from native code the guard cannot see. The file is `files/archivo-latin-wdth-normal.woff2` from the npm package `@fontsource-variable/archivo` 5.3.1 (tarball sha1 aa2c9bc25035c27a91a917248190ff6ea145990d; file sha256 e3a28eade21a900c7155a247757f4b2834c07bb7ef07ad7efa55cebaac1e8f5e, 90 KB): the Latin subset with both axes, weight 100 to 900 and width 62 % to 125 %, the same axes as before. Since review, the Latin Extended file from the same package is served too (`files/archivo-latin-ext-wdth-normal.woff2`, file sha256 5717f37059660ca5c899bad6c48ee22c3ac55cb3c484055241689d0f905a1a86, 86 KB), on its own unicode range and not preloaded, so names such as Dvořák, Łódź or Şişli are drawn in Archivo throughout; the browser fetches it only for a page that uses one of its letters (as Google's subsets did). Vietnamese is not included. Its SIL Open Font License is `app/fonts/OFL.txt`. The package is not a dependency; only the file is committed.
+- **Refused next to real keys** (`stubSwitchedOn` in `packages/core/src/stubs.ts`): either stand-in throws, naming itself and the key, when `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set to a non-empty value. Any value but empty or `0` switches a stand-in on, so a misspelt value cannot fall through to a paid call.
+
+Measured: 8 browser tests (with the font check added in review) pass in about 12 to 25 seconds on this Mac with a cold `.next` (an earlier run, still loading the font from Google, took about 3 minutes); the guard's log showed no connection to Anthropic or Google. On that cold run, with no keys in the environment, every TCP socket of the processes running in `apps/web` was sampled ten times a second with `netstat -anv` (178 samples, 1673 socket rows): all were to 127.0.0.1, none to an outside address.
+- **Stand-in agent's closing message** counts what succeeded: when a render call fails it says how many of the views were rendered and names the ones that were not. Long file names are shortened to the 80-character render label.
+
+Known limits:
+- The stand-in render is a tinted copy, so the test proves the flow and the screens, not anything about the image.
+- Renders made by the stand-in still write the estimated price to the cost ledger, as real renders do; only the temporary test database sees them.
+- It cannot run while another `next dev` runs in the same folder (Next.js allows one dev server per folder).
+- The guard sees the app's Node-level connections only. Next's dev server also tries registry.npmjs.org once per run (refused, harmless); native code is not covered, which is why the fonts are now local and a unit test (`apps/web/test/no-google-fonts.test.ts`) keeps them so.
+
+## Reader for SketchUp files (S1, #29) — decided (2026-12-12)
+
+Decision and evidence: `docs/skp-reader.md`. Chosen: OpenSKP 1.8.0, its TypeScript package, run in a separate Node process. Fallback: skppy 0.10.0 in its own Python environment. Trimble's SDK not needed.
+
+Measured on the Modern House fixture (free, `spikes/skp/run.sh`):
+- OpenSKP (TypeScript and Python packages) and skppy agree on 365 definitions, 630 instance records (1439 placements, nesting depth 8), 32,683 faces, 27 materials (16 textured), 4 tags, and one scene, "Scene 1", with the same camera.
+- The `.glb` opens in Blender 5.3.1 with its textures (20 textured materials, 15 images) at true size (13.4 x 20.4 x 7.0 m). Rendered from Scene 1's camera it lines up with the thumbnail stored in the file; the best match is exactly the file's 35° angle with no shift.
+- OpenSKP also keeps back-side paint, SketchUp's own "hide", and instancing (8.4 MB instanced `.glb`, 1440 nodes). Parse and export take a few seconds; peak memory 620 to 720 MB.
+
+Known limits:
+- OpenSKP does not read the sun and shadow settings (date, time) or whether the angle is vertical; the light stays a decision of the brief, the angle is taken as vertical. skppy reads both, if ever needed.
+- Its `.glb` carries no tags; the tags come from its scene tree and have to be applied by the import (#32). Faces with their own tag inside a shared mesh (3 definitions here) cannot be hidden per tag.
+- Colorized textures (3 materials here) need an image codec or separate tinting.
+- Files saved before SketchUp 2021 are untested.
+- The spike's code lives in `spikes/skp/`; its environments (`.venv`, `node/node_modules`), the vendored third-party sources (`vendor/`) and its output (`work/`) are not in git.
 
 ## Benchmark runner (#5, 2026-12-13)
 
@@ -146,3 +178,6 @@ Known limits:
 - In agent mode the request of a chosen render is rebuilt from its job with the brief as it stood at the end of the run; if the agent changed the brief after that render, the recorded text differs from what was sent.
 - The comparison uses the first render of each view; runs made with `--repeat` have more, which it does not show.
 - The agent-mode estimate is a round figure for two views, not a measurement.
+
+## Next
+Groundwork that is still open (the reference photographs, the live cost check; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.

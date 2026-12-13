@@ -65,14 +65,13 @@ Measured on `evals/fixtures/modern-house/modern-house-furnished.skp` (SketchUp 2
 - Materials and textures can therefore be read without any SketchUp software. Geometry and scene cameras need a reader for `model.dat`.
 - The fixture appears to hold a single saved scene ("Scene 1") and settings from the V-Ray renderer (sun, sky, camera). A file with one scene cannot supply a set of views, so the tool also has to propose cameras in the model (S9).
 
-Readers, from web research (none has been run here yet; issue S1 does that):
+Readers, tried on the fixture in S1 (decision and evidence in `docs/skp-reader.md`):
 
 | Route | Notes |
 |---|---|
-| **OpenSKP** (`iamahsanmehmood/openskp`), first choice | MIT licence, Python and TypeScript packages, reads 2021+ and older files: geometry, UVs, nested components, tags, materials with textures. Converts `.skp` to `.glb`. Scene camera fields are not documented. |
-| **skppy** (`dantedex/skppy`), cross-check | MIT licence, pure Python, runs in Blender 5.3's Python 3.13. Documents scenes, cameras and sun data. Self-described beta. |
-| **Trimble's SketchUp C SDK**, fallback | The official reader. Needs a developer registration; licence terms and the Apple Silicon build of the current version are unconfirmed. |
-| Importers compiled against the SDK | No trustworthy build for Blender 5.3 on Apple Silicon found. Not pursued. |
+| **OpenSKP** 1.8.0, TypeScript package, chosen | MIT. Reads geometry, nesting, both sides' materials, textures at real size, tags, hidden flags, saved scenes with their cameras; writes a textured `.glb` (instancing optional). Does not read the sun and shadow settings. Runs in a separate Node process. |
+| **skppy** 0.10.0, fallback | MIT, pure Python, an independent implementation. Reads the same geometry and scenes plus the sun and shadow settings; one material per face, no hidden flags, no `.glb` writer. Runs in its own Python environment, not in Blender's. |
+| **Trimble's SketchUp C SDK**, last resort | Not needed for the fixture; not registered for. |
 
 If no reader handles a file, the user can still upload screenshots together with the `.skp`: views from the images, materials from the file (S8).
 

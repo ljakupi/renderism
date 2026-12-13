@@ -37,21 +37,24 @@ function changedSince(from) {
 
 /** Every package folder that has a `test` script, with the test files in it. */
 function testPackages() {
-  const found = [];
+  // Package folders, relative to the worktree: everything under packages/ and apps/, plus top-level evals/.
+  const rels = ["evals"];
   for (const group of ["packages", "apps"]) {
     const base = join(worktree, group);
     if (!existsSync(base)) continue;
-    for (const name of readdirSync(base)) {
-      const dir = join(base, name);
-      const manifest = join(dir, "package.json");
-      if (!existsSync(manifest)) continue;
-      const script = JSON.parse(readFileSync(manifest, "utf8")).scripts?.test;
-      const testDir = join(dir, "test");
-      if (!script || !existsSync(testDir)) continue;
-      const timeout = /--test-timeout=\d+/.exec(script)?.[0];
-      const files = readdirSync(testDir).filter((f) => /\.test\.[cm]?[jt]s$/.test(f)).map((f) => `${group}/${name}/test/${f}`);
-      found.push({ dir, timeout, files });
-    }
+    for (const name of readdirSync(base)) rels.push(`${group}/${name}`);
+  }
+  const found = [];
+  for (const rel of rels) {
+    const dir = join(worktree, rel);
+    const manifest = join(dir, "package.json");
+    if (!existsSync(manifest)) continue;
+    const script = JSON.parse(readFileSync(manifest, "utf8")).scripts?.test;
+    const testDir = join(dir, "test");
+    if (!script || !existsSync(testDir)) continue;
+    const timeout = /--test-timeout=\d+/.exec(script)?.[0];
+    const files = readdirSync(testDir).filter((f) => /\.test\.[cm]?[jt]s$/.test(f)).map((f) => `${rel}/test/${f}`);
+    found.push({ dir, timeout, files });
   }
   return found;
 }

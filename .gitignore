@@ -22,3 +22,7 @@ next-env.d.ts
 # (database, full-size PNG renders) is not
 evals/results/*/data/
 evals/results/**/*.png
+
+# Issue 29 spike: third-party readers, their environment and the parsed fixture
+spikes/skp/vendor/
+spikes/skp/work/
