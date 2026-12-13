@@ -9,7 +9,7 @@
 // The shot list's functions (listViews, updateView) are @renderism/core's; their contract is in
 // packages/core/test/shot-list.test.ts. The image model is replaced by a stub that counts its calls.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -93,4 +93,55 @@ test("excluded view: included again, the view renders", async () => {
   shot.updateView(view.id, { included: true });
   await renderView(projectId, { source: above.relPath });
   assert.equal(rendersOf(projectId, above.relPath).length, 1);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Added after the code review: the refusal cannot be got round by naming the same image another
+// way. The image model is asked nothing and nothing is charged, whether the left-out view is asked
+// for by another spelling of its file's path, or through one of its own earlier renders used as the
+// source. (Refused with any message: naming the view as left out, or refusing the spelling itself.)
+// ---------------------------------------------------------------------------------------------
+
+async function assertRefusedFree(projectId: string, source: string, what: string) {
+  const before = calls;
+  const spent = core.costSummary(projectId).spentUsd;
+  const renders = core.listArtifacts(projectId, 1000).filter((a) => a.kind === "render").length;
+  await assert.rejects(renderView(projectId, { source }), `${what} (${source}) is refused`);
+  assert.equal(calls, before, `${what}: the image model was not asked`);
+  assert.equal(core.costSummary(projectId).spentUsd, spent, `${what}: nothing was charged`);
+  assert.equal(core.listArtifacts(projectId, 1000).filter((a) => a.kind === "render").length, renders, `${what}: no render was stored`);
+}
+
+test("excluded view: asked for by another spelling of its path, with ./ or a detour through its folder, the view left out is still refused, free", async () => {
+  const { projectId, above, viewOf } = await projectWithTwoViews();
+  shot.updateView(viewOf(above.id).id, { included: false });
+  const file = above.relPath.replace(/^inputs\//, "");
+  for (const [what, source] of [
+    ["with ./", `inputs/./${file}`],
+    ["with ./ in front", `./inputs/${file}`],
+    ["with a doubled slash", `inputs//${file}`],
+    ["through its folder", `inputs/../inputs/${file}`],
+  ] as const) {
+    await assertRefusedFree(projectId, source, what);
+  }
+});
+
+test("excluded view: asked for with its path in other capitals, on a disk that ignores case, the view left out is still refused, free", async (t) => {
+  const { projectId, above, viewOf } = await projectWithTwoViews();
+  const variant = above.relPath.replace("from-above", "From-Above");
+  if (!existsSync(core.resolveInProject(projectId, variant))) {
+    t.skip("this disk tells capitals apart, so the other spelling names no file");
+    return;
+  }
+  shot.updateView(viewOf(above.id).id, { included: false });
+  await assertRefusedFree(projectId, variant, "in other capitals");
+  await assertRefusedFree(projectId, above.relPath.toUpperCase().replace(/^INPUTS\//, "inputs/"), "the file name in capitals");
+});
+
+test("excluded view: one of its own earlier renders given as the source is refused, free, while the view is left out", async () => {
+  const { projectId, above, viewOf } = await projectWithTwoViews();
+  const earlier = await renderView(projectId, { source: above.relPath });
+  shot.updateView(viewOf(above.id).id, { included: false });
+  await assertRefusedFree(projectId, earlier.relPath, "an earlier render of the view");
+  await assertRefusedFree(projectId, earlier.webPath, "the browser copy of an earlier render of the view");
 });
