@@ -33,6 +33,7 @@ export type Tool = { id: string; name: string; shortcut: string; kind: "mode" | 
 const SELECT: Tool = { id: "select", name: "Select", shortcut: "V", kind: "mode" };
 const ADD_VIEWS: Tool = { id: "add-views", name: "Add views", shortcut: "U", kind: "action" };
 const ADD_MODEL_FILE: Tool = { id: "add-model-file", name: "Add a model file", shortcut: "M", kind: "action" };
+const ADD_REFERENCE: Tool = { id: "add-reference", name: "Add a reference photo", shortcut: "U", kind: "action" };
 const COMPARE: Tool = { id: "compare", name: "Compare with the original", shortcut: "C", kind: "action" };
 
 /** The assistant's button, at the foot of the rail in every phase. */
@@ -41,7 +42,7 @@ export const ASSISTANT_TOOL: Tool = { id: "assistant", name: "Assistant", shortc
 // Only tools that work today. Marking a region (#42), approving (#41) and zooming come with their issues.
 const TOOLS: Record<PhaseKey, readonly Tool[]> = {
   model: [SELECT, ADD_VIEWS, ADD_MODEL_FILE],
-  look: [SELECT],
+  look: [SELECT, ADD_REFERENCE],
   render: [SELECT, COMPARE],
   deliver: [SELECT],
 };

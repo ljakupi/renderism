@@ -1,13 +1,13 @@
 // Files being added to a project, each reporting on its own tile. Kept outside React state so that
 // upload progress, which arrives many times a second, re-renders only the tiles that show it.
 import type { InputFile } from "@renderism/core";
-import { planFiles, type FileSection } from "./model-files";
+import { planFiles, planReferences, type FileSection } from "./model-files";
 
 /** A file being added, or one that could not be added and waits to be dismissed. */
 export type PendingFile = {
   key: string;
   name: string;
-  /** Where its tile is shown: among the views, or with the model file. */
+  /** Where its tile is shown: among the views, with the model file, or among the reference photos. */
   becomes: FileSection;
   /** How much of the file has been sent, 0 to 100. */
   percent: number;
@@ -16,8 +16,11 @@ export type PendingFile = {
 };
 
 export type Uploads = {
-  /** Plan the files, show a tile for each at once, and send the good ones one after another. */
-  add: (files: File[]) => void;
+  /**
+   * Plan the files, show a tile for each at once, and send the good ones one after another. Files
+   * added in Model become views or the model file; files added as references become reference photos.
+   */
+  add: (files: File[], as?: "reference") => void;
   dismiss: (key: string) => void;
   subscribe: (listener: () => void) => () => void;
   snapshot: () => readonly PendingFile[];
@@ -26,6 +29,9 @@ export type Uploads = {
 const INTERRUPTED = "The upload was interrupted. Check that the app is still running, then add the file again.";
 const START_FAILED = "The project could not be set to start from your design. Reload the page, and add the files again if any are missing.";
 const SERVER_FAILED = "The file could not be added. Add it again; if that fails too, restart the app.";
+
+/** The kind each section's files are stored as; a model file's kind follows its type. */
+const KIND: Record<FileSection, string | undefined> = { view: "snapshot", "model-file": undefined, reference: "reference" };
 
 const isInputFile = (value: unknown): value is InputFile => {
   if (typeof value !== "object" || value === null) return false;
@@ -68,7 +74,7 @@ let counter = 0;
 type Handlers = {
   /** Receives each saved file as soon as the server answers, so its tile becomes the view without waiting for the event stream. */
   onAdded: (input: InputFile) => void;
-  /** Runs before the first file is sent, and again before the next one until it succeeds. */
+  /** Runs before the first view or model file is sent, and again before the next one until it succeeds. */
   beforeFirst: () => Promise<void>;
   /** Hears what went wrong in `beforeFirst`, in one sentence. The files are sent all the same. */
   onError: (message: string) => void;
@@ -89,7 +95,8 @@ export function createUploads(projectId: string, handlers: Handlers): Uploads {
 
   async function upload(key: string, file: File, becomes: PendingFile["becomes"]) {
     try {
-      if (!started) {
+      // A reference photo says nothing about how the project starts.
+      if (!started && becomes !== "reference") {
         try {
           await handlers.beforeFirst();
           started = true;
@@ -97,7 +104,7 @@ export function createUploads(projectId: string, handlers: Handlers): Uploads {
           handlers.onError(START_FAILED);
         }
       }
-      const saved = await sendFile(projectId, file, becomes === "view" ? "snapshot" : undefined, (sent) => {
+      const saved = await sendFile(projectId, file, KIND[becomes], (sent) => {
         const percent = Math.round(sent * 100);
         if (pending.find((entry) => entry.key === key)?.percent !== percent) update(key, { percent });
       });
@@ -109,8 +116,8 @@ export function createUploads(projectId: string, handlers: Handlers): Uploads {
   }
 
   return {
-    add(files) {
-      const plan = planFiles(files).map((entry) => ({ ...entry, key: `upload-${++counter}` }));
+    add(files, as) {
+      const plan = (as === "reference" ? planReferences(files) : planFiles(files)).map((entry) => ({ ...entry, key: `upload-${++counter}` }));
       set([
         ...pending,
         ...plan.map((entry): PendingFile => ({
