@@ -222,7 +222,8 @@ function ToolRow({ data, projectId, onOpenImage }: { data: Record<string, any>; 
         </div>
       )}
       {images.map((relPath) => (
-        <button key={relPath} onClick={() => onOpenImage(relPath)} className="ml-8 mt-1.5 block overflow-hidden rounded-xl border border-line">
+        // The button is given its width, so the image's box stands before the image has loaded.
+        <button key={relPath} onClick={() => onOpenImage(relPath)} className="ml-8 mt-1.5 block w-[calc(100%-2rem)] max-w-[360px] overflow-hidden rounded-xl border border-line">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={fileUrl(projectId, displayPath(relPath))} alt={data.summary} className="block aspect-[16/9] w-full max-w-[360px] bg-sunken object-cover" />
         </button>
