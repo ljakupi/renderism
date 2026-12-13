@@ -63,6 +63,23 @@ export async function writeWebCopy(path: string, outPath: string, maxEdge = 2048
   await open(path).resize({ width: maxEdge, height: maxEdge, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88 }).toFile(outPath);
 }
 
+/**
+ * A small JPEG of an image, cropped to the shape of a `width` x `height` box and filling it. A
+ * source smaller than the box is not enlarged: the result is then as large as the source allows.
+ * Throws when the file is not a readable image.
+ */
+export async function thumbnailJpeg(path: string, width: number, height: number): Promise<Buffer> {
+  const source = await imageSize(path);
+  // sharp's own withoutEnlargement leaves a source that is smaller than the box in one direction
+  // only at its full size, wider or taller than the box; scaling here keeps the result inside it.
+  const scale = Math.min(1, Math.max(width / source.width, height / source.height));
+  const out = {
+    width: Math.max(1, Math.min(width, Math.round(source.width * scale))),
+    height: Math.max(1, Math.min(height, Math.round(source.height * scale))),
+  };
+  return open(path).resize({ ...out, fit: "cover" }).flatten({ background: "#ffffff" }).jpeg({ quality: 80 }).toBuffer();
+}
+
 // ---------------------------------------------------------------------------------------------
 // Structure check: does a render still show the building of its source image?
 // ---------------------------------------------------------------------------------------------

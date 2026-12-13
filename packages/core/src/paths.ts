@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 
 /** Repo root: the nearest ancestor of the working directory that holds pnpm-workspace.yaml. */
@@ -44,4 +44,17 @@ export function resolveInProject(projectId: string, relPath: string): string {
   const full = resolve(base, relPath);
   if (full !== base && !full.startsWith(base + sep)) throw new Error("path escapes the project folder");
   return full;
+}
+
+/**
+ * Where the thumbnail of a project image is kept: `thumbs/<size>/<the image's path>.jpg`. An image
+ * never changes under its path, so its thumbnail never has to be remade.
+ */
+export const thumbnailRelPath = (size: string, relPath: string) => `thumbs/${size}/${relPath}.jpg`;
+
+/** Remove the thumbnails of a project image, in every size that has been made. */
+export function removeThumbnails(projectId: string, relPath: string) {
+  const thumbs = resolveInProject(projectId, "thumbs");
+  if (!existsSync(thumbs)) return;
+  for (const size of readdirSync(thumbs)) rmSync(resolveInProject(projectId, thumbnailRelPath(size, relPath)), { force: true });
 }

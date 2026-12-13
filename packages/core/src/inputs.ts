@@ -4,7 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import { db, schema } from "./db/client.ts";
 import { emitEvent } from "./events.ts";
 import { newId, now } from "./ids.ts";
-import { ensureProjectDirs, resolveInProject } from "./paths.ts";
+import { ensureProjectDirs, removeThumbnails, resolveInProject } from "./paths.ts";
 import { requireProject, touchProject } from "./projects.ts";
 import type { InputFile } from "./types.ts";
 
@@ -60,6 +60,7 @@ export function deleteInput(inputId: string) {
   const input = db().select().from(schema.inputs).where(eq(schema.inputs.id, inputId)).get();
   if (!input) return;
   rmSync(resolveInProject(input.projectId, input.relPath), { force: true });
+  removeThumbnails(input.projectId, input.relPath);
   db().delete(schema.inputs).where(eq(schema.inputs.id, inputId)).run();
   emitEvent(input.projectId, { type: "input.deleted", inputId });
 }
