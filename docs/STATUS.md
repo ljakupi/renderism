@@ -135,7 +135,8 @@ What exists:
 - **`node evals/compare.ts <run A> <run B>`** (folders, or run names under either results folder): a page in a new temporary folder with the first render of each view of both runs side by side, sides shuffled per view, run names absent from the page and its image paths; click the preferred render per view, and after the last choice the runs are named and a result line is given to paste into a pull request.
 - `registerRenderJobs` takes an optional image model client, which is how the tests stub it.
 - View ids are lower-case letters, digits and dashes, in the lists and in a `run.json` read by the comparison: an id names files, so one like `../x` is refused rather than written outside the page folder.
-- 36 unit tests (`evals/test`), all with the image model and the agent stubbed.
+- Whose images a view shows is decided by where its fixture is: the committed list may not name a fixture that exists only in the owner's local folder (its run would land in the committed `evals/results/`), and a fixture name found both in `evals/fixtures` and in the local folder is refused, by the benchmark and by `seed.ts`.
+- 39 unit tests (`evals/test`), all with the image model and the agent stubbed.
 
 Checked, free: `node evals/run.ts --dry --views sample-street-side,sample-from-above` writes both requests and makes no call; with a placeholder key the cost question appears ("Spend about $0.06? [y/N]") and "n" ends the run with nothing written. Two runs with a stand-in image model, in temporary folders, opened in headless Chrome: contact sheet with source and renders side by side; comparison page with names hidden until the second choice, then named, and the result line correct for the sides shown.
 

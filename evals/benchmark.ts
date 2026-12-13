@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { fixtureDir, localDir } from "./seed.ts";
+import { fixtureDir, isLocalFixture, localDir } from "./seed.ts";
 
 export const evalsDir = dirname(fileURLToPath(import.meta.url));
 
@@ -85,6 +85,10 @@ function readList(folder: string, local: boolean): BenchmarkView[] {
     briefs.set(briefPath, brief);
     const forView = brief.views[entry.id];
     if (!forView) throw new Error(`${briefPath} has no notes for the view "${entry.id}"`);
+    // Where the images are decides whose they are: a committed view's run is committed, so it may not show a real design.
+    if (!local && isLocalFixture(entry.fixture)) {
+      throw new Error(`${file}: the view "${entry.id}" names "${entry.fixture}", which is one of the owner's local fixtures; list it in evals/local/benchmark.json instead`);
+    }
     const dir = fixtureDir(entry.fixture);
     for (const path of [entry.source, ...brief.styleReferences]) {
       if (!existsSync(inside(dir, path))) throw new Error(`${entry.id}: the fixture "${entry.fixture}" has no file ${path}`);
@@ -96,10 +100,13 @@ function readList(folder: string, local: boolean): BenchmarkView[] {
   });
 }
 
-/** Reads and checks the benchmark views of both lists (the owner's list only where it exists), each with its frozen brief. */
-export function loadBenchmark(): BenchmarkView[] {
+/**
+ * Reads and checks the benchmark views of both lists (the owner's list only where it exists), each with its
+ * frozen brief. `committedDir` holds the committed list and its briefs/ (default evals/).
+ */
+export function loadBenchmark(options: { committedDir?: string } = {}): BenchmarkView[] {
   const local = localDir();
-  const views = [...readList(evalsDir, false), ...(existsSync(resolve(local, "benchmark.json")) ? readList(local, true) : [])];
+  const views = [...readList(options.committedDir ?? evalsDir, false), ...(existsSync(resolve(local, "benchmark.json")) ? readList(local, true) : [])];
   const where = "the benchmark lists (evals/benchmark.json and the owner's evals/local/benchmark.json)";
   const ids = new Set<string>();
   for (const view of views) {
