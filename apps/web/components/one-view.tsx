@@ -1,7 +1,7 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { useCallback, useEffect, useState, type Ref } from "react";
+import { memo, useCallback, useEffect, useState, type Ref } from "react";
 import type { Artifact, InputFile } from "@renderism/core";
 import { navigate } from "@/lib/address";
 import { api, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
@@ -76,7 +76,7 @@ function notRenderedLine(state: RenderState): string {
  * Render, one view: the view's render as large as the canvas allows, the original beside it under
  * a divider while comparing, its versions in a strip underneath, and its downloads.
  */
-export function OneView({ projectId, entry, version, compare, controls, onMoveView }: Props) {
+export const OneView = memo(function OneView({ projectId, entry, version, compare, controls, onMoveView }: Props) {
   const { view, renders, chosen, state } = entry;
   const render = shownRender(entry, version);
   const number = render ? renders.indexOf(render) + 1 : 0;
@@ -103,7 +103,7 @@ export function OneView({ projectId, entry, version, compare, controls, onMoveVi
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isTypingOrInDialog(event.target)) return;
-      // The arrow keys keep their own meaning in the assistant's column and the views panel.
+      // The arrow keys keep their own meaning in the assistant's column (its transcript scrolls with them).
       if (event.target instanceof Element && event.target.closest("[data-own-arrow-keys]")) return;
       const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[event.key];
       if (step === undefined) return;
@@ -163,7 +163,7 @@ export function OneView({ projectId, entry, version, compare, controls, onMoveVi
       )}
     </div>
   );
-}
+});
 
 /** The agent's notes on a render, or else a doubtful automatic check, as a note beside it. */
 function noteOf(render: Artifact): { title: string; text: string } | null {

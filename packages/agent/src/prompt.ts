@@ -162,7 +162,7 @@ export function viewContextBlock(about: OnScreen | null | undefined): string {
 
 /**
  * A value from outside (a view's file name is the name the user's file had) as one line of plain
- * text: angle brackets become look-alikes and control characters spaces, so a name cannot close
+ * text: angle brackets become look-alikes, and control characters and line separators spaces, so a name cannot close
  * the block, open another or start a new line in it.
  */
-const asText = (value: string) => value.replace(/</g, "‹").replace(/>/g, "›").replace(/[\u0000-\u001f\u007f]/g, " ");
+const asText = (value: string) => value.replace(/</g, "‹").replace(/>/g, "›").replace(/[\p{Cc}\u2028\u2029]/gu, " ");
