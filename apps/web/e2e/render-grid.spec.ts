@@ -1358,3 +1358,94 @@ for (const width of [1440, 1024]) {
     }
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Final round, at the coordinator's request (the owner's decision): on a flat tile (a 4:1
+// panorama) the failure's reason stays inside the tile's image box: not above the tile's top, not
+// over the caption, not clipped; and the tile's box does not change when the failure arrives.
+// ---------------------------------------------------------------------------------------------
+
+const WIDE_RENDERED = /wide.garden.front/i;
+const WIDE_UNRENDERED = /wide.street.front/i;
+
+for (const width of [1440, 1024]) {
+  test(`failed: at ${width} px on a 4:1 panorama, with an earlier version and with none, the whole reason stays inside the tile's image box, unclipped, and the tile does not change size`, async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const { failureReason } = await phases();
+    const project = await seedProject(request, { title: `Panorama reason at ${width}` });
+    await upload(request, project.id, "wide-garden-front.jpg", await solidJpeg(2800, 700, "#72808a"));
+    await renderAll(request, project.id, 1);
+    await upload(request, project.id, "wide-street-front.jpg", await solidJpeg(2800, 700, "#7a8a72"));
+    const state = await stateOf(request, project.id);
+    const rendered = inputNamed(state, "wide-garden-front.jpg");
+    const unrendered = inputNamed(state, "wide-street-front.jpg");
+    await page.setViewportSize({ width, height: 900 });
+    await openRender(page, project.url);
+    await expect(tile(page, WIDE_RENDERED)).toContainText(version(1, 1));
+    await expect(tile(page, WIDE_UNRENDERED)).toContainText("Not rendered");
+    await imagesSettled(page);
+    const before = await tileBoxes(page);
+
+    const at = Date.now();
+    for (const view of [rendered, unrendered]) {
+      await deliver(page, { type: "job.updated", job: renderJob(project.id, view.relPath, `job-wide-${view.id}`, { status: "failed", progress: 0, error: LONG_REASON, startedAt: at, finishedAt: at + 500, createdAt: at }) });
+    }
+    for (const name of [WIDE_RENDERED, WIDE_UNRENDERED]) await expect(tile(page, name)).toContainText("Failed");
+    await imagesSettled(page);
+    const reason = failureReason(LONG_REASON);
+
+    // Soft checks, so a failure reports both tiles and the tiles' sizes, not only the first.
+    for (const [name, filename] of [[WIDE_RENDERED, "wide-garden-front"], [WIDE_UNRENDERED, "wide-street-front"]] as const) {
+      const found = await tile(page, name).evaluate((item, { sentence, viewName }) => {
+        const flat = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
+        const all = [...item.querySelectorAll<HTMLElement>("*")];
+        const innermost = (test: (text: string) => boolean) => {
+          const holders = all.filter((element) => test(flat(element.textContent)));
+          return holders.find((element) => ![...element.children].some((child) => test(flat(child.textContent)))) ?? null;
+        };
+        const holder = innermost((text) => text.includes(sentence));
+        if (!holder) return { visible: false, problems: ["the reason is not text on the tile"] };
+        const problems: string[] = [];
+        const box = holder.getBoundingClientRect();
+        const show = (r: DOMRect) => `${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)} x ${Math.round(r.height)}`;
+        if (holder.scrollWidth > holder.clientWidth + 1) problems.push(`cut off on the side (${holder.scrollWidth} px of text in ${holder.clientWidth} px)`);
+        if (holder.scrollHeight > holder.clientHeight + 1) problems.push(`cut off below (${holder.scrollHeight} px of text in ${holder.clientHeight} px)`);
+        for (let parent = holder.parentElement; parent && item.contains(parent); parent = parent.parentElement) {
+          const style = getComputedStyle(parent);
+          if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+          const clip = parent.getBoundingClientRect();
+          if (box.left < clip.left - 0.5 || box.right > clip.right + 0.5 || box.top < clip.top - 0.5 || box.bottom > clip.bottom + 0.5) problems.push(`hidden by a <${parent.tagName.toLowerCase()}> that clips it`);
+        }
+
+        // The image box: the tile's picture where it has one, else the part of the tile above its caption.
+        const tileBox = item.getBoundingClientRect();
+        const nameHolder = innermost((text) => text.includes(viewName) && !text.includes(sentence));
+        const captionTop = nameHolder ? nameHolder.getBoundingClientRect().top : tileBox.bottom;
+        const picture = [...item.querySelectorAll("img")].map((img) => img.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).sort((a, b) => b.width * b.height - a.width * a.height)[0];
+        const imageBox = picture ?? new DOMRect(tileBox.left, tileBox.top, tileBox.width, captionTop - tileBox.top);
+        if (box.top < tileBox.top - 0.5) problems.push(`the reason (${show(box)}) reaches above the tile (${show(tileBox)})`);
+        if (box.left < imageBox.left - 0.5 || box.right > imageBox.right + 0.5 || box.top < imageBox.top - 0.5 || box.bottom > imageBox.bottom + 0.5) {
+          problems.push(`the reason (${show(box)}) is not inside the image box (${show(imageBox)})`);
+        }
+        // Nothing of the caption is covered: the name, the state, the version line.
+        for (const element of all) {
+          if (element === holder || element.contains(holder) || holder.contains(element) || element.children.length > 0) continue;
+          const text = flat(element.textContent);
+          if (!text || !(text.includes(viewName) || /^(Failed|Rendered|Rendering|Not rendered)$/.test(text) || /Version\s+\d/.test(text))) continue;
+          const part = element.getBoundingClientRect();
+          if (box.left < part.right - 0.5 && part.left < box.right - 0.5 && box.top < part.bottom - 0.5 && part.top < box.bottom - 0.5) problems.push(`the reason covers "${text}" in the caption`);
+        }
+        const style = getComputedStyle(holder);
+        const shown = style.visibility !== "hidden" && style.display !== "none" && box.width > 0 && box.height > 0 && flat((item as HTMLElement).innerText).includes(sentence);
+        return { visible: shown, problems };
+      }, { sentence: reason, viewName: filename });
+      expect.soft(found.visible, `${name}: the whole reason is visible text on the tile`).toBe(true);
+      expect.soft(found.problems, `${name}: the reason is readable in full, inside the image box`).toEqual([]);
+    }
+
+    const after = await tileBoxes(page);
+    for (const [index, box] of before.entries()) {
+      expect.soft(sameBox(after[index]!, box), `tile ${index + 1}: ${show(after[index]!)} after the failure, ${show(box)} before`).toBe(true);
+    }
+  });
+}
