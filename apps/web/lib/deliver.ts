@@ -1,33 +1,50 @@
 // The decisions behind Deliver that need no browser (test/deliver.test.ts): the names its
 // downloads are saved under, and its rows.
-import type { Artifact, InputFile } from "@renderism/core";
+import type { Artifact, InputFile, Job } from "@renderism/core";
+import { payloadText } from "./phases.ts";
 import type { RenderGroup } from "@/components/renders";
 
-/** Long enough for any view name worth keeping whole; file systems allow 255 bytes. */
-const MAX_NAME = 80;
+/**
+ * The most bytes (UTF-8) of a view's name kept in a file name. File systems allow 255 bytes; this
+ * leaves room for a number and the version: 200 Latin letters, or 66 Japanese characters.
+ */
+const MAX_NAME_BYTES = 200;
 /** The name of a file whose view has no usable characters in its name. */
 const FALLBACK = "view";
 
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+/** As much of `word` as fits in `limit` bytes, cut between characters, never inside one. */
+function cut(word: string, limit: number): string {
+  let kept = "";
+  for (const character of word) {
+    if (bytes(kept + character) > limit) break;
+    kept += character;
+  }
+  return kept;
+}
+
 /**
- * A view's name as the start of a file name: lower case, letters and digits of any script joined
- * by single hyphens, accents dropped, never empty. Characters a file system refuses are not
- * letters or digits, so none survive.
+ * A view's name as the start of a file name: lower case, letters (with their marks) and digits of
+ * any script joined by single hyphens, never empty. Accents are dropped from Latin letters only
+ * ("Süd" gives "sud"); the marks of other scripts are part of their letters and stay. Characters a
+ * file system refuses are not letters or digits, so none survive.
  */
 function fileWords(title: string): string {
   const words = title
     .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
     .normalize("NFC")
     .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word));
   let name = "";
   for (const word of words) {
     const next = name ? `${name}-${word}` : word;
-    if (next.length > MAX_NAME) break;
+    if (bytes(next) > MAX_NAME_BYTES) break;
     name = next;
   }
-  return name || words[0]?.slice(0, MAX_NAME) || FALLBACK;
+  return name || cut(words[0] ?? "", MAX_NAME_BYTES) || FALLBACK;
 }
 
 /**
@@ -75,17 +92,37 @@ export function fourKOf(render: Artifact): FourK | null {
   return typeof relPath === "string" && positive(width) && positive(height) ? { relPath, width, height } : null;
 }
 
-/** One row of Deliver: a view's chosen render, its version number and the name it is downloaded under. */
-export type DeliveryRow = { group: RenderGroup; view: InputFile | undefined; version: number; name: string };
+/**
+ * The name Deliver gives a view: its file's name as the views panel shows it, without the
+ * extension ("street-side.jpg" is "street-side").
+ */
+export const viewName = (filename: string) => filename.replace(/\.[^.]+$/, "") || filename;
 
-/** The rows of Deliver, one per view with a render, in the order the views were first rendered. */
+/**
+ * One row of Deliver: a view's chosen render, the name the row shows, its version number and the
+ * name it is downloaded under.
+ */
+export type DeliveryRow = { group: RenderGroup; view: InputFile | undefined; title: string; version: number; name: string };
+
+/**
+ * The rows of Deliver, one per view with a render, in the order the views were first rendered. A
+ * row is named after its view's file, so it reads as in the views panel; a render whose view is
+ * gone keeps the render's own name.
+ */
 export function deliveryRows(groups: readonly RenderGroup[], views: readonly InputFile[]): DeliveryRow[] {
-  const versions = groups.map((group) => group.versions.indexOf(group.chosen) + 1);
-  const names = downloadNames(groups.map((group, i) => ({ title: group.title, version: versions[i] ?? 1 })));
-  return groups.map((group, i) => ({
-    group,
-    view: views.find((view) => view.relPath === group.source),
-    version: versions[i] ?? 1,
-    name: names[i] ?? `${FALLBACK}.jpg`,
-  }));
+  const rows = groups.map((group) => {
+    const view = views.find((candidate) => candidate.relPath === group.source);
+    return { group, view, title: view ? viewName(view.filename) : group.title, version: group.versions.indexOf(group.chosen) + 1 };
+  });
+  const names = downloadNames(rows);
+  return rows.map((row, i) => ({ ...row, name: names[i] ?? `${FALLBACK}-v${row.version}.jpg` }));
+}
+
+/** The renders whose 4K file is being made or waits its turn, by path: from the project's jobs. */
+export function fourKInProgress(jobs: readonly Job[]): string[] {
+  return jobs
+    .filter((job) => job.type === "render.upscale" && (job.status === "running" || job.status === "queued"))
+    .map((job) => payloadText(job, "render"))
+    .filter(Boolean)
+    .sort();
 }

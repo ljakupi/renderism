@@ -73,14 +73,14 @@ export type RunningIndicator = {
 
 const NO_REASON = "It stopped without giving a reason. Try again, or ask the assistant what happened.";
 
+/** The reason given when an image file could not be decoded. */
+export const UNREADABLE_IMAGE = "The image could not be read. Export the view again as JPEG or PNG, add it in Model and try again.";
+
 /**
  * Failures the render and job code stores in its own words, each with what it means for the user
  * and what to do. The patterns follow the messages in packages/render/src/jobs.ts,
  * packages/core/src/jobs.ts, packages/core/src/db/client.ts and sharp's decoding errors.
  */
-/** The reason given when an image file could not be decoded. */
-export const UNREADABLE_IMAGE = "The image could not be read. Export the view again as JPEG or PNG, add it in Model and try again.";
-
 const KNOWN_FAILURES: Array<[RegExp, string]> = [
   [/unsupported image format|not a readable image|corrupt|premature end|vips|bad seek|jpeg.*error|png.*error/i, UNREADABLE_IMAGE],
   [/is not an image in |does not exist in this project/i,
