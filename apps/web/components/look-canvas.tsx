@@ -124,7 +124,7 @@ function StartRenders({ projectId, views, references, agentRunning }: StartProps
           {views === 1 ? "The assistant studies it, settles its look and renders it." : "The assistant studies them, settles one look for all of them and renders each view."}
         </p>
         {agentRunning ? (
-          <p className="mt-3 text-[13px] text-ink">The assistant is working. The first renders appear here as they are made.</p>
+          <p className="mt-3 text-[13px] text-ink">The assistant is working. Once it has finished, the first renders can be started here.</p>
         ) : (
           <Button variant="primary" className="mt-3" busy={starting} onClick={start}>
             <span>
@@ -156,7 +156,8 @@ function RendersToJudge({ projectId, rendered, hrefFor }: JudgeProps) {
       </div>
       <ul ref={list} aria-labelledby="look-renders-heading" className="space-y-3">
         {picked.map(({ view, group, version }) => (
-          <li key={view.id}>
+          // Keyed by the version shown, so a new version starts again from a fresh attempt to load it.
+          <li key={group.chosen.relPath}>
             <RenderCard projectId={projectId} group={group} version={version} href={hrefFor({ phase: "render", view: view.id })} imageWidth={imageWidth} />
           </li>
         ))}

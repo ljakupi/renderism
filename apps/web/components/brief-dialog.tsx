@@ -74,7 +74,7 @@ function BriefForm({ draft, changed, onChange, agentRunning, busy, error, onCanc
         <Textarea rows={7} value={draft.scene} onChange={(e) => onChange({ ...draft, scene: e.target.value })} />
       </Field>
       <Field label="Look" hint="Light, sky, colours, mood.">
-        <Textarea rows={5} value={draft.look} onChange={(e) => onChange({ ...draft, look: e.target.value })} autoFocus />
+        <Textarea rows={5} value={draft.look} onChange={(e) => onChange({ ...draft, look: e.target.value })} autoFocus data-autofocus />
       </Field>
       <Field label="Views and shared elements" hint="Where each camera stands and what the views have in common, so that what they share appears the same in every view.">
         <Textarea rows={5} value={draft.views} onChange={(e) => onChange({ ...draft, views: e.target.value })} />

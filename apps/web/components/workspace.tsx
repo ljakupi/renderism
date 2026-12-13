@@ -7,7 +7,7 @@ import { api } from "@/lib/client";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
 import { payloadText, phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
 import type { ProjectState } from "@/lib/state";
-import { reduce, type ViewState } from "@/lib/store";
+import { reduce, type Action, type ViewState } from "@/lib/store";
 import { createUploads } from "@/lib/uploads";
 import { RenderCanvas } from "./canvas";
 import { Chat } from "./chat";
@@ -77,12 +77,27 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     const opening = setTimeout(() => {
       source = new EventSource(`/api/projects/${projectId}/events`);
       // Events sent while the stream was down are gone, so every (re)connect reloads the full state.
+      // Events that arrive while it loads may be newer than what it returns: they are held and
+      // applied after it, so an older state never overwrites them (such as the assistant starting).
+      let held: Action[] | null = null;
       source.onopen = () => {
         dispatch({ type: "connection", connected: true });
-        api<ProjectState>(`/api/projects/${projectId}/state`).then((fresh) => dispatch({ type: "reset", state: fresh })).catch(() => {});
+        const waiting: Action[] = [];
+        held = waiting;
+        api<ProjectState>(`/api/projects/${projectId}/state`)
+          .then((fresh) => dispatch({ type: "reset", state: fresh }))
+          .catch(() => {})
+          .finally(() => {
+            if (held === waiting) held = null;
+            for (const action of waiting) dispatch(action);
+          });
       };
       source.onerror = () => dispatch({ type: "connection", connected: false });
-      source.onmessage = (event) => dispatch(JSON.parse(event.data));
+      source.onmessage = (event) => {
+        const action = JSON.parse(event.data) as Action;
+        if (held) held.push(action);
+        else dispatch(action);
+      };
     });
     return () => {
       clearTimeout(opening);
