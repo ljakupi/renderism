@@ -1189,3 +1189,105 @@ test("layout: at 1024 px with the views panel and the assistant open, the canvas
   });
   expect(squeezed, "text above the grid set at fewer than two words a line").toEqual([]);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Added after the review fixes, at the coordinator's request.
+// ---------------------------------------------------------------------------------------------
+
+test.describe("a failed render followed by many others", () => {
+  test.use({ allowedConsoleErrors: [/Failed to load resource.*404.*\/thumbs\//] });
+
+  test('kept jobs: a view whose latest render failed still says "Failed" after more than 30 newer renders of other views, live and after a reload', async ({ page, request }) => {
+    test.setTimeout(360_000);
+    const project = await seedProject(request, { title: "Failure under many renders" });
+    // broken.jpg first, so the stand-in agent renders it (and fails) before the 31 other views.
+    await upload(request, project.id, "broken.jpg", Buffer.from("this is not an image"));
+    for (let index = 1; index <= 31; index++) await upload(request, project.id, `view-${String(index).padStart(2, "0")}.jpg`, index % 2 ? STREET_BYTES : ABOVE_BYTES);
+    await openRender(page, project.url);
+    await expect(tiles(page)).toHaveCount(32);
+
+    const state = await renderAll(request, project.id, 31, 300_000);
+    const broken = inputNamed(state, "broken.jpg");
+    const all = (await stateOf(request, project.id)).jobs;
+    const failedAt = all.find((job) => job.status === "failed" && (job.payload as { source?: string }).source === broken.relPath)?.createdAt;
+    expect(failedAt, "the page's state still holds the failed render").toBeDefined();
+
+    // Live: the page followed the 31 renders through its event stream.
+    await expect(tile(page, BROKEN)).toContainText("Failed");
+    await expect(tile(page, BROKEN)).not.toContainText("Not rendered");
+    // Opened again: the state the page first receives.
+    await page.reload();
+    await expect(canvas(page).getByRole("heading", { name: "Render", exact: true })).toBeVisible();
+    await expect(tile(page, BROKEN)).toContainText("Failed");
+    await expect(tile(page, BROKEN)).not.toContainText("Not rendered");
+    await expect(filter(page, "Failed", 1)).toHaveCount(1);
+  });
+});
+
+// Scope: "the time left when it is known". The render's own status line states how long its step
+// takes ("Rendering (about 20 seconds)", packages/render/src/jobs.ts), so the time is known early.
+test("progress: a running render whose status line states a time shows the time left even at low progress, and it counts down without new events", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Stated time", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  const street = inputNamed(await stateOf(request, project.id), "street-side.jpg");
+  await openRender(page, project.url);
+  await deliver(page, {
+    type: "job.updated",
+    job: renderJob(project.id, street.relPath, "job-stated", { status: "running", progress: 0.15, message: "Rendering (about 20 seconds)", startedAt: Date.now(), finishedAt: null }),
+  });
+  const LEFT = /(\d+)\s*(s|sec|seconds?|min|minutes?)\b[^.]*?\bleft/i;
+  const secondsShown = async () => {
+    const match = LEFT.exec(await tile(page, STREET).innerText());
+    return match ? Number(match[1]) * (/^m/i.test(match[2]!) ? 60 : 1) : null;
+  };
+  await expect(tile(page, STREET)).toContainText("Rendering");
+  await expect.poll(secondsShown, { message: "at 15 % the tile already shows the time left the status line states" }).not.toBeNull();
+  const first = (await secondsShown())!;
+  expect(first, `${first} s left for a step stated as about 20 seconds`).toBeGreaterThanOrEqual(10);
+  expect(first).toBeLessThanOrEqual(30);
+  await expect.poll(async () => (await secondsShown()) ?? Number.POSITIVE_INFINITY, { message: "the time left goes down with no new event", timeout: 15_000 }).toBeLessThan(first);
+});
+
+// Scope: "A new version replaces the image ... after the new file is decoded." Until the new
+// picture can show, the tile does not already claim the new version over the old picture.
+test("progress: while the new version's picture cannot load yet, the tile keeps saying Rendering; once it loads it shows the new version", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Decode first", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  const state = await stateOf(request, project.id);
+  const street = inputNamed(state, "street-side.jpg");
+  const [first] = rendersOf(state, street);
+  const stamp = Date.now().toString(36);
+  const nextPath = `renders/e2e-${stamp}-street-side-2.png`;
+  const nextWeb = nextPath.replace(/\.png$/, ".web.jpg");
+  const folder = projectFolder(project.id);
+  copyFileSync(join(folder, first!.relPath), join(folder, nextPath));
+  copyFileSync(join(folder, webOf(first!)), join(folder, nextWeb));
+
+  // Every request for the new version's picture is held until the test lets it through.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route((url) => decodeURIComponent(url.pathname).includes(`e2e-${stamp}-street-side-2.`), async (route) => {
+    await held;
+    await route.continue().catch(() => {});
+  });
+  await openRender(page, project.url);
+  await imagesSettled(page);
+
+  const at = Date.now();
+  const job = renderJob(project.id, street.relPath, `job-decode-${stamp}`, { startedAt: at, finishedAt: null });
+  try {
+    await deliver(page, { type: "job.updated", job: { ...job, status: "running", progress: 0.9, message: "Checking the result against the source" } });
+    await expect(tile(page, STREET)).toContainText("Rendering");
+    const { final: _final, ...meta } = first!.meta;
+    await deliver(page, { type: "artifact.created", artifact: { ...first!, id: `render-e2e-${stamp}`, relPath: nextPath, jobId: job.id, createdAt: at + 1_000, meta: { ...meta, web: nextWeb, attempt: 2 } } });
+    await deliver(page, { type: "job.updated", job: { ...job, status: "succeeded", progress: 1, finishedAt: at + 1_000 } });
+    await page.waitForTimeout(1_500);
+    await expect(tile(page, STREET), "the new version is not claimed before its picture shows").not.toContainText(version(2, 2));
+    await expect(tile(page, STREET)).toContainText("Rendering");
+  } finally {
+    release();
+  }
+  await expect(tile(page, STREET)).toContainText(version(2, 2));
+  await expect(tile(page, STREET)).not.toContainText("Rendering");
+  await expect
+    .poll(() => imageFiles(tile(page, STREET)), { message: "the tile shows the new version" })
+    .toEqual(expect.arrayContaining([expect.stringContaining(`${stem(nextWeb)}.`)]));
+});

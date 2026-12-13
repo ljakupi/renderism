@@ -394,3 +394,41 @@ test("time left: the phrase is plain words for architects, with no decimals and 
     assert.doesNotMatch(phrase, /\d\.\d|eta|job|NaN|Infinity|-\d/i, `"${phrase}"`);
   }
 });
+
+// ---------------------------------------------------------------------------------------------
+// Added after review: the page keeps only the newest jobs (keepJobs in lib/render-states.ts, used
+// by the store and the state the page first receives). A view whose latest render failed must
+// still say so however many newer jobs other views have.
+//
+//   keepJobs(jobs: Job[]): Job[]   jobs newest first, as the page holds them
+// ---------------------------------------------------------------------------------------------
+
+test('kept jobs: a view whose latest render failed is still "Failed" after 35 newer render jobs of other views', async () => {
+  const { keepJobs, viewRenderState } = await states;
+  const { failureReason } = await phases;
+  const [street, above, garden] = threeViews();
+  const failed = job(street, "failed", { error: "Input buffer contains unsupported image format" });
+  const newer = Array.from({ length: 35 }, (_, index) => job(index % 2 ? above : garden, "succeeded"));
+  const kept = keepJobs(newestFirst([failed, ...newer]));
+  assert.ok(kept.some((j) => j.id === failed.id), "the failed render is kept");
+  assert.deepEqual(viewRenderState(street, [], kept), { key: "failed", label: "Failed", reason: failureReason(failed.error) });
+});
+
+test('kept jobs: a view whose latest render failed after an older version is still "Failed", not that old version, after 35 newer jobs of other kinds', async () => {
+  const { keepJobs, viewRenderState } = await states;
+  const [street, above] = threeViews();
+  const old = render(street);
+  const failed = job(street, "failed");
+  const newer = Array.from({ length: 35 }, (_, index) =>
+    index % 2 ? job(above, "succeeded", { type: "blender.preview", payload: {} }) : job(above, "succeeded"));
+  const state = viewRenderState(street, [old], keepJobs(newestFirst([failed, ...newer])));
+  assert.equal(state.key, "failed");
+});
+
+test("kept jobs: a view's running render is kept however many newer jobs there are", async () => {
+  const { keepJobs, viewRenderState } = await states;
+  const [street, above] = threeViews();
+  const running = job(street, "running");
+  const newer = Array.from({ length: 35 }, () => job(above, "succeeded"));
+  assert.equal(viewRenderState(street, [render(street)], keepJobs(newestFirst([running, ...newer]))).key, "rendering");
+});
