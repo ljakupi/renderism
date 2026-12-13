@@ -32,7 +32,7 @@ export const webOf = (artifact: Artifact) => String(artifact.meta.web ?? display
 /** Every view's chosen render, as a grid; a render opens in the viewer. */
 export const Renders = memo(function Renders({ projectId, groups, onOpen }: { projectId: string; groups: RenderGroup[]; onOpen: (relPath: string) => void }) {
   return (
-    <ul className="grid gap-4 xl:grid-cols-2">
+    <ul className="grid grid-cols-1 gap-4 xl:grid-cols-2">
       {groups.map((group) => {
         const structure = structureOf(group.chosen);
         return (

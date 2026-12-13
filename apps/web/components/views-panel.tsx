@@ -73,7 +73,7 @@ export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, 
             onClick={onToggle}
             aria-label="List of views"
             aria-expanded
-            aria-controls="views-list"
+            aria-controls={rows.length > 0 ? "views-list" : undefined}
             title="Hide the list of views"
             className="rounded-lg p-1 text-ink-soft hover:bg-surface hover:text-ink"
           >

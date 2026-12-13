@@ -65,6 +65,34 @@ export type RunningIndicator = {
 
 const NO_REASON = "It stopped without giving a reason. Try again, or ask the assistant what happened.";
 
+/**
+ * Failures the render and job code stores in its own words, each with what it means for the user
+ * and what to do. The patterns follow the messages in packages/render/src/jobs.ts,
+ * packages/core/src/jobs.ts, packages/core/src/db/client.ts and sharp's decoding errors.
+ */
+const KNOWN_FAILURES: Array<[RegExp, string]> = [
+  [/unsupported image format|not a readable image|corrupt|premature end|vips|bad seek|jpeg.*error|png.*error/i,
+    "The image could not be read. Export the view again as JPEG or PNG, add it in Model and try again."],
+  [/is not an image in |does not exist in this project/i,
+    "An image this needed is no longer in the project. Add the view again in Model, then try again."],
+  [/is not a render of this project/i,
+    "The render this needed is no longer in the project. Choose another version in Render, then try again."],
+  [/no handler registered/i, "The app could not start this task. Restart the app and try again."],
+  [/interrupted: the app was restarted/i, "It stopped because the app was restarted. Start it again, or ask the assistant to."],
+];
+
+/** Text that reads as the program's, not a person's: file paths, ids, or not a sentence. */
+const PROGRAM_TEXT = /\b(inputs|renders|previews|panoramas|scene|passes)\/|\b[0-9a-f]{8}-|^[^A-Z]|[^.!?)"]$/;
+
+/** A failure's reason in plain words: the stored text when it was written for people, else what it means. */
+export function failureReason(error: string | null): string {
+  const text = error?.trim() ?? "";
+  if (!text) return NO_REASON;
+  const known = KNOWN_FAILURES.find(([pattern]) => pattern.test(text));
+  if (known) return known[1];
+  return PROGRAM_TEXT.test(text) ? NO_REASON : text;
+}
+
 /** What is running, what is waiting and what failed since `openedAt` (ms), and the line that sums it up. */
 export function runningIndicator(jobs: Job[], openedAt: number): RunningIndicator {
   const running = jobs.filter((job) => job.status === "running");
@@ -72,7 +100,7 @@ export function runningIndicator(jobs: Job[], openedAt: number): RunningIndicato
   const failed = jobs
     .filter((job) => job.status === "failed" && (job.finishedAt ?? job.createdAt) >= openedAt)
     .sort((a, b) => (b.finishedAt ?? b.createdAt) - (a.finishedAt ?? a.createdAt))
-    .map((job) => ({ job, reason: job.error?.trim() || NO_REASON }));
+    .map((job) => ({ job, reason: failureReason(job.error) }));
   const active = running.length + waiting.length;
   const verb = [...running, ...waiting].every((job) => job.type.startsWith("render.")) ? "Rendering" : "Working";
   return { text: active > 0 ? `${verb} ${running.length} of ${active}` : null, running, waiting, failed };

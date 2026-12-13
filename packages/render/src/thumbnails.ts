@@ -46,8 +46,8 @@ export async function ensureThumbnail(projectId: string, relPath: string, size: 
   let bytes: Buffer;
   try {
     bytes = await thumbnailJpeg(source, width, height);
-  } catch {
-    throw new ThumbnailRefused(`${inProject} is not a readable image.`);
+  } catch (error) {
+    throw new ThumbnailRefused(`${inProject} has no thumbnail: ${error instanceof Error ? error.message : String(error)}.`);
   }
   // Two requests for the same missing thumbnail can arrive at once: each writes its own file and
   // renames it into place, so the thumbnail is never seen half-written.

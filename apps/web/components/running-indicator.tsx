@@ -30,7 +30,15 @@ export function RunningIndicator({ jobs, since, onClear }: { jobs: Job[]; since:
     };
   }, [open]);
 
-  if (!text && failed.length === 0) return null;
+  const visible = Boolean(text) || failed.length > 0;
+  // The list starts closed each time the indicator comes back.
+  useEffect(() => {
+    if (!visible) setOpen(false);
+  }, [visible]);
+
+  if (!visible) return null;
+  const allRenders = failed.every(({ job }) => job.type.startsWith("render."));
+  const failedLabel = `${failed.length} ${allRenders ? "render" : "task"}${failed.length === 1 ? "" : "s"} failed`;
   const stop = (job: Job) => api(`/api/jobs/${job.id}`, { method: "DELETE" }).catch((e) => setError((e as Error).message));
 
   return (
@@ -40,12 +48,12 @@ export function RunningIndicator({ jobs, since, onClear }: { jobs: Job[]; since:
         aria-expanded={open}
         aria-controls={listId}
         className={cx(
-          "flex h-7 items-center gap-2 rounded-full border bg-paper pl-2 pr-2.5 text-xs whitespace-nowrap",
+          "flex h-7 items-center gap-2 rounded-lg border bg-paper pl-2 pr-2.5 text-xs whitespace-nowrap",
           text ? "border-line text-ink-soft" : "border-bad-soft text-bad",
         )}
       >
-        {text ? <Loader2 className="size-3.5 animate-spin text-accent" aria-hidden /> : <CircleAlert className="size-3.5" aria-hidden />}
-        <span className="figures">{text ?? `${failed.length} failed`}</span>
+        {text ? <Loader2 className="size-3.5 text-ink-faint motion-safe:animate-spin" aria-hidden /> : <CircleAlert className="size-3.5" aria-hidden />}
+        <span className="figures">{text ?? failedLabel}</span>
       </button>
 
       {open && (
@@ -85,7 +93,7 @@ function Row({ title, detail, onStop }: { title: string; detail: string; onStop:
         <span className="block truncate font-medium text-ink">{title}</span>
         <span className="block truncate text-ink-soft">{detail}</span>
       </span>
-      <button onClick={onStop} className="shrink-0 text-xs text-ink-faint hover:text-bad">Stop</button>
+      <button onClick={onStop} aria-label={`Stop ${title}`} className="shrink-0 text-xs text-ink-faint hover:text-bad">Stop</button>
     </li>
   );
 }

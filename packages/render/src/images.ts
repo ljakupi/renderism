@@ -63,13 +63,21 @@ export async function writeWebCopy(path: string, outPath: string, maxEdge = 2048
   await open(path).resize({ width: maxEdge, height: maxEdge, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88 }).toFile(outPath);
 }
 
+/** The largest source, in pixels, a thumbnail is made from (50 megapixels). */
+export const THUMBNAIL_MAX_PIXELS = 50_000_000;
+
 /**
  * A small JPEG of an image, cropped to the shape of a `width` x `height` box and filling it. A
  * source smaller than the box is not enlarged: the result is then as large as the source allows.
- * Throws when the file is not a readable image.
+ * Throws when the file is not a readable image, or is larger than THUMBNAIL_MAX_PIXELS.
  */
 export async function thumbnailJpeg(path: string, width: number, height: number): Promise<Buffer> {
   const source = await imageSize(path);
+  // The views panel asks for a dozen thumbnails at once; a source this large would hold that much
+  // memory for each. Views and renders are a few megapixels; larger is refused before decoding.
+  if (source.width * source.height > THUMBNAIL_MAX_PIXELS) {
+    throw new Error(`${source.width} x ${source.height} px is larger than the ${THUMBNAIL_MAX_PIXELS / 1e6} megapixels a thumbnail is made from`);
+  }
   // sharp's own withoutEnlargement leaves a source that is smaller than the box in one direction
   // only at its full size, wider or taller than the box; scaling here keeps the result inside it.
   const scale = Math.min(1, Math.max(width / source.width, height / source.height));
