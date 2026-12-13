@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleAlert, Images } from "lucide-react";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
 import type { Artifact, InputFile, Job } from "@renderism/core";
 import { isImageName, thumbUrl } from "@/lib/client";
 import { secondsLeft, statedSeconds, timeLeft, type RenderState } from "@/lib/render-states";
@@ -96,6 +96,7 @@ export const RenderTile = memo(
     const picture = pictureOf(entry);
     const note = !rendering && chosen ? noteOf(chosen) : null;
     const failed = state.key === "failed" ? state.reason : null;
+    const reasonId = useId();
     const detail = rendering
       ? `Version ${versions + 1}`
       : version > 0 ? `Version ${version} of ${versions}` : "No version yet";
@@ -103,21 +104,20 @@ export const RenderTile = memo(
     return (
       <li className={`${TILE} border-line`}>
         <div className="relative">
-          <button type="button" onClick={() => onOpen(view, chosen)} aria-label={`Open ${view.filename}`} className="block w-full rounded-md">
+          <button
+            type="button"
+            onClick={() => onOpen(view, chosen)}
+            aria-label={`Open ${view.filename}`}
+            aria-describedby={failed ? reasonId : undefined}
+            className="block w-full rounded-md"
+          >
             {picture ? (
               <TileImage projectId={projectId} picture={picture} ratio={ratio} contain={contain} eager={eager} imageWidth={imageWidth} />
             ) : (
-              // A failure without a render says why in the box its render would fill, so the tile keeps its size.
-              <span className="flex w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-md bg-sunken px-4 text-center" style={{ aspectRatio: ratio }}>
-                {failed && (
-                  <>
-                    <CircleAlert className="size-4 shrink-0 text-bad" aria-hidden />
-                    <span className="line-clamp-4 text-xs leading-snug text-ink-soft" title={failed}>{failed}</span>
-                  </>
-                )}
-              </span>
+              <span className="block w-full rounded-md bg-sunken" style={{ aspectRatio: ratio }} />
             )}
           </button>
+          {failed && <Reason id={reasonId} reason={failed} overRender={picture !== null} />}
           {note && (
             <span className="pointer-events-none absolute left-2 top-2 rounded-full border border-trace-line bg-trace-soft px-2 py-px text-xs text-ink">{note}</span>
           )}
@@ -127,12 +127,7 @@ export const RenderTile = memo(
         <div className="flex items-center gap-2 pb-1 pl-1.5 pr-1 pt-2">
           <div className="min-w-0 flex-1 leading-tight">
             <p className="truncate text-[13px] font-medium" title={view.filename}>{view.filename}</p>{" "}
-            {failed && picture ? (
-              // With an earlier version shown, the reason takes the version's line; its tooltip holds all of it.
-              <p className="mt-0.5 truncate text-xs text-bad" title={failed}>{failed}</p>
-            ) : (
-              <p className="figures mt-0.5 truncate text-xs text-ink-faint">{detail}</p>
-            )}
+            <p className="figures mt-0.5 truncate text-xs text-ink-faint">{detail}</p>
           </div>{" "}
           {!rendering && Boolean(chosen?.meta.hires) && <><Badge tone="good">4K ready</Badge>{" "}</>}
           <Badge tone={STATE_TONE[state.key]}>{state.label}</Badge>
@@ -142,6 +137,27 @@ export const RenderTile = memo(
   },
   (a, b) => a.projectId === b.projectId && a.eager === b.eager && a.imageWidth === b.imageWidth && a.onOpen === b.onOpen && sameEntry(a.entry, b.entry),
 );
+
+/**
+ * Why a render failed, whole, inside the image box so the tile keeps its size: on the empty box of
+ * a view without a render, or as a note on paper over the bottom of the earlier version it shows.
+ */
+function Reason({ id, reason, overRender }: { id: string; reason: string; overRender: boolean }) {
+  return (
+    <p
+      id={id}
+      className={cx(
+        "pointer-events-none absolute px-2.5 py-1.5 text-xs leading-snug text-ink",
+        overRender ? "inset-x-0 bottom-0 rounded-b-md border-t border-line bg-surface" : "inset-0 flex items-center justify-center text-center",
+      )}
+    >
+      <span>
+        <CircleAlert className="mr-1 inline size-3.5 align-[-2px] text-bad" aria-hidden />
+        {reason}
+      </span>
+    </p>
+  );
+}
 
 /**
  * The time left of a running render: what its own status line says the current step takes,
