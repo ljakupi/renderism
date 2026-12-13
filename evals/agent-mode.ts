@@ -90,7 +90,7 @@ export async function agentMode(
   for (let repeat = 1; repeat <= ctx.repeat; repeat++) {
     for (const fixture of fixtures) {
       const chosen = views.filter((v) => v.fixture === fixture);
-      const projectId = seedFixture(fixture);
+      const projectId = await seedFixture(fixture);
       const sources = new Map<string, string>(); // view id -> input path
       for (const input of listInputs(projectId).filter((i) => i.kind === "snapshot")) {
         const view = chosen.find((v) => basename(v.source) === input.filename);

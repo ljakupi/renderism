@@ -30,8 +30,8 @@ const atWorkingSize = (generate: GenerateImage): GenerateImage => (parts, opts =
 };
 
 /** A project per group, seeded from its fixture, with the group's frozen brief. */
-function seedGroup(view: BenchmarkView) {
-  const projectId = seedFixture(view.fixture);
+async function seedGroup(view: BenchmarkView) {
+  const projectId = await seedFixture(view.fixture);
   updateProject(projectId, { briefScene: view.brief.scene, briefLook: view.brief.look, briefViews: view.brief.viewMap });
   const inputs = listInputs(projectId);
   const input = (file: string) => {
@@ -51,7 +51,7 @@ export async function renderMode(
   ctx: { dir: string; repeat: number; generate?: GenerateImage; log: (line: string) => void },
 ) {
   registerRenderJobs({ generate: atWorkingSize(ctx.generate ?? generateImage) });
-  const groups = new Map<string, ReturnType<typeof seedGroup>>();
+  const groups = new Map<string, Awaited<ReturnType<typeof seedGroup>>>();
   const price = ESTIMATED_PRICE_USD[WORKING_SIZE];
 
   for (let repeat = 1; repeat <= ctx.repeat; repeat++) {
@@ -64,7 +64,7 @@ export async function renderMode(
         ctx.log(`${view.id} render ${repeat} failed: ${why}`);
       };
       try {
-        const group = groups.get(groupOf(view)) ?? seedGroup(view);
+        const group = groups.get(groupOf(view)) ?? (await seedGroup(view));
         groups.set(groupOf(view), group);
         const hero = heroRenders.get(groupOf(view));
         if (view.brief.crops.length && !hero) {

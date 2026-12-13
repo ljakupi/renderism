@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createProject, INPUT_KINDS, saveInput, START_MODES, updateProject, type InputKind, type StartMode } from "@renderism/core";
+import { measureImage } from "@renderism/render";
 
 type Fixture = { title: string; startMode: StartMode; inputs: { file: string; kind: InputKind }[] };
 
@@ -42,12 +43,13 @@ export function readFixture(name: string): { dir: string; fixture: Fixture } {
   return { dir, fixture };
 }
 
-export function seedFixture(name: string): string {
+export async function seedFixture(name: string): Promise<string> {
   const { dir, fixture } = readFixture(name);
   const project = createProject({ title: `${fixture.title} (fixture)` });
   updateProject(project.id, { startMode: fixture.startMode });
   for (const input of fixture.inputs) {
-    saveInput(project.id, { filename: input.file.split("/").pop()!, mime: "", bytes: readFileSync(resolve(dir, input.file)), kind: input.kind });
+    const bytes = readFileSync(resolve(dir, input.file));
+    saveInput(project.id, { filename: input.file.split("/").pop()!, mime: "", bytes, kind: input.kind, size: await measureImage(bytes) });
   }
   return project.id;
 }
@@ -58,7 +60,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`usage: node evals/seed.ts <fixture>\navailable: ${available().join(", ")}`);
     process.exit(1);
   }
-  const id = seedFixture(name);
+  const id = await seedFixture(name);
   console.log(`project ${id}\nhttp://localhost:3100/projects/${id}`);
   process.exit(0);
 }

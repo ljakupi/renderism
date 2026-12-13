@@ -11,7 +11,12 @@ import { thumbnailJpeg } from "./images.ts";
 export const THUMBNAIL_SIZES = {
   /** The views panel's 52 x 36 px box. */
   panel: { width: 104, height: 72 },
-} as const satisfies Record<string, { width: number; height: number }>;
+  /**
+   * A tile of the Model phase's contact sheet: the image at its own proportions, in a box at least
+   * 206 px wide (the sheet's narrowest column) and at most twice as tall as it is wide.
+   */
+  tile: { width: 400, height: 800, fit: "inside" },
+} as const satisfies Record<string, { width: number; height: number; fit?: "inside" }>;
 export type ThumbnailSize = keyof typeof THUMBNAIL_SIZES;
 
 export const isThumbnailSize = (size: string): size is ThumbnailSize => Object.hasOwn(THUMBNAIL_SIZES, size);
@@ -42,10 +47,10 @@ export async function ensureThumbnail(projectId: string, relPath: string, size: 
   const out = resolveInProject(projectId, thumbnailRelPath(size, inProject));
   if (existsSync(out)) return out;
 
-  const { width, height } = THUMBNAIL_SIZES[size];
+  const box = THUMBNAIL_SIZES[size];
   let bytes: Buffer;
   try {
-    bytes = await thumbnailJpeg(source, width, height);
+    bytes = await thumbnailJpeg(source, box.width, box.height, "fit" in box ? box.fit : "cover");
   } catch (error) {
     throw new ThumbnailRefused(`${inProject} has no thumbnail: ${error instanceof Error ? error.message : String(error)}.`);
   }

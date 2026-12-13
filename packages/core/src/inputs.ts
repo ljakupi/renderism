@@ -1,32 +1,24 @@
 import { rmSync, writeFileSync } from "node:fs";
-import { extname } from "node:path";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "./db/client.ts";
 import { emitEvent } from "./events.ts";
+import { guessInputKind, MAX_UPLOAD_BYTES, type InputKind } from "./files.ts";
 import { newId, now } from "./ids.ts";
 import { ensureProjectDirs, removeThumbnails, resolveInProject } from "./paths.ts";
 import { requireProject, touchProject } from "./projects.ts";
 import type { InputFile } from "./types.ts";
 
-export const INPUT_KINDS = ["floor_plan", "model_3d", "cad", "snapshot", "reference", "other"] as const;
-export type InputKind = (typeof INPUT_KINDS)[number];
-export const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
-
-const BY_EXT: Record<string, InputKind> = {
-  ".ifc": "model_3d", ".glb": "model_3d", ".gltf": "model_3d", ".obj": "model_3d", ".fbx": "model_3d", ".dae": "model_3d", ".blend": "model_3d",
-  ".skp": "model_3d", ".pln": "model_3d", ".rvt": "model_3d", ".3ds": "model_3d", ".stl": "model_3d", ".usdz": "model_3d", ".3dm": "model_3d",
-  ".dxf": "cad", ".dwg": "cad",
-  ".pdf": "floor_plan",
-  ".png": "snapshot", ".jpg": "snapshot", ".jpeg": "snapshot", ".webp": "snapshot", ".heic": "snapshot", ".avif": "snapshot",
-};
-
-/** A first guess from the file extension; the user can change it. */
-export const guessInputKind = (filename: string): InputKind => BY_EXT[extname(filename).toLowerCase()] ?? "other";
-
 const safeName = (filename: string) =>
   filename.normalize("NFKD").replace(/[^\w.\-]+/g, "_").replace(/^\.+/, "").slice(-120) || "file";
 
-export function saveInput(projectId: string, file: { filename: string; mime: string; bytes: Uint8Array; kind?: InputKind }): InputFile {
+/** A view's width and height in pixels, as it is displayed. */
+export type ImageSize = { width: number; height: number };
+
+/**
+ * Store a file the user added. `size` is the image's size, measured by the caller (this package
+ * cannot read images); a file that is not a readable image is saved without one.
+ */
+export function saveInput(projectId: string, file: { filename: string; mime: string; bytes: Uint8Array; kind?: InputKind; size?: ImageSize | null }): InputFile {
   requireProject(projectId);
   if (file.bytes.byteLength > MAX_UPLOAD_BYTES) throw new Error("file is larger than 500 MB");
   ensureProjectDirs(projectId);
@@ -35,7 +27,7 @@ export function saveInput(projectId: string, file: { filename: string; mime: str
   writeFileSync(resolveInProject(projectId, relPath), file.bytes);
   const input: InputFile = {
     id, projectId, kind: file.kind ?? guessInputKind(file.filename), filename: file.filename,
-    relPath, mime: file.mime, sizeBytes: file.bytes.byteLength, createdAt: now(),
+    relPath, mime: file.mime, sizeBytes: file.bytes.byteLength, width: file.size?.width ?? null, height: file.size?.height ?? null, createdAt: now(),
   };
   db().insert(schema.inputs).values(input).run();
   touchProject(projectId);
@@ -50,6 +42,15 @@ export const listInputs = (projectId: string): InputFile[] =>
 
 export function setInputKind(inputId: string, kind: InputKind): InputFile {
   db().update(schema.inputs).set({ kind }).where(eq(schema.inputs.id, inputId)).run();
+  const input = db().select().from(schema.inputs).where(eq(schema.inputs.id, inputId)).get();
+  if (!input) throw new Error("input not found");
+  emitEvent(input.projectId, { type: "input.created", input });
+  return input;
+}
+
+/** Store the size of a file measured after it was saved, and tell open pages. */
+export function setInputSize(inputId: string, size: ImageSize): InputFile {
+  db().update(schema.inputs).set(size).where(eq(schema.inputs.id, inputId)).run();
   const input = db().select().from(schema.inputs).where(eq(schema.inputs.id, inputId)).get();
   if (!input) throw new Error("input not found");
   emitEvent(input.projectId, { type: "input.created", input });

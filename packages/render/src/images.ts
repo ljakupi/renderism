@@ -7,13 +7,31 @@ export type EncodedImage = { data: string; mimeType: string; width: number; heig
 
 const open = (path: string) => sharp(path, { failOn: "none" }).rotate(); // rotate(): apply the camera's orientation tag
 
-export async function imageSize(path: string): Promise<{ width: number; height: number }> {
-  const meta = await sharp(path).metadata();
+/** The size an image is displayed at, from its header: a photo stored on its side has width and height swapped. */
+function displayedSize(meta: sharp.Metadata): { width: number; height: number } | null {
   const swap = (meta.orientation ?? 1) >= 5; // tags 5 to 8 are the sideways ones
   const width = (swap ? meta.height : meta.width) ?? 0;
   const height = (swap ? meta.width : meta.height) ?? 0;
-  if (!width || !height) throw new Error("not a readable image");
-  return { width, height };
+  return width && height ? { width, height } : null;
+}
+
+export async function imageSize(path: string): Promise<{ width: number; height: number }> {
+  const size = displayedSize(await sharp(path).metadata());
+  if (!size) throw new Error("not a readable image");
+  return size;
+}
+
+/**
+ * The size an uploaded file is displayed at, in pixels, or null when it is not a readable image.
+ * Only the header is read, never the pixels, so a very large file is measured as fast as a small one.
+ */
+export async function measureImage(bytes: Uint8Array): Promise<{ width: number; height: number } | null> {
+  if (bytes.byteLength === 0) return null;
+  try {
+    return displayedSize(await sharp(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)).metadata());
+  } catch {
+    return null;
+  }
 }
 
 function boxToPixels(box: Box, width: number, height: number) {
@@ -67,11 +85,12 @@ export async function writeWebCopy(path: string, outPath: string, maxEdge = 2048
 export const THUMBNAIL_MAX_PIXELS = 50_000_000;
 
 /**
- * A small JPEG of an image, cropped to the shape of a `width` x `height` box and filling it. A
- * source smaller than the box is not enlarged: the result is then as large as the source allows.
+ * A small JPEG of an image, cropped to the shape of a `width` x `height` box and filling it, or with
+ * `fit: "inside"` kept at its own proportions inside the box. A source smaller than the box is not
+ * enlarged: the result is then as large as the source allows.
  * Throws when the file is not a readable image, or is larger than THUMBNAIL_MAX_PIXELS.
  */
-export async function thumbnailJpeg(path: string, width: number, height: number): Promise<Buffer> {
+export async function thumbnailJpeg(path: string, width: number, height: number, fit: "cover" | "inside" = "cover"): Promise<Buffer> {
   const source = await imageSize(path);
   // The views panel asks for a dozen thumbnails at once; a source this large would hold that much
   // memory for each. Views and renders are a few megapixels; larger is refused before decoding.
@@ -80,12 +99,13 @@ export async function thumbnailJpeg(path: string, width: number, height: number)
   }
   // sharp's own withoutEnlargement leaves a source that is smaller than the box in one direction
   // only at its full size, wider or taller than the box; scaling here keeps the result inside it.
-  const scale = Math.min(1, Math.max(width / source.width, height / source.height));
+  const fill = fit === "cover" ? Math.max(width / source.width, height / source.height) : Math.min(width / source.width, height / source.height);
+  const scale = Math.min(1, fill);
   const out = {
     width: Math.max(1, Math.min(width, Math.round(source.width * scale))),
     height: Math.max(1, Math.min(height, Math.round(source.height * scale))),
   };
-  return open(path).resize({ ...out, fit: "cover" }).flatten({ background: "#ffffff" }).jpeg({ quality: 80 }).toBuffer();
+  return open(path).resize({ ...out, fit }).flatten({ background: "#ffffff" }).jpeg({ quality: 80 }).toBuffer();
 }
 
 // ---------------------------------------------------------------------------------------------

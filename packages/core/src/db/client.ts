@@ -54,6 +54,10 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE projects ADD COLUMN brief_views TEXT NOT NULL DEFAULT '';
   `,
+  `
+  ALTER TABLE inputs ADD COLUMN width INTEGER;
+  ALTER TABLE inputs ADD COLUMN height INTEGER;
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema>;
