@@ -10,6 +10,7 @@ export const TOOL_NAMES = [
   "look_at", "set_brief", "render_view", "set_final_render",
   "scene_info", "blender_exec", "blender_preview", "request_approval", "report_progress",
 ] as const;
+export type ToolName = (typeof TOOL_NAMES)[number];
 export const qualified = (name: string) => `mcp__${SERVER_NAME}__${name}`;
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
@@ -27,10 +28,10 @@ const failure = (error: unknown) => ({
 });
 
 /**
- * The project's tools, bound to one project and one run. Every tool goes through the
+ * The project's tools, bound to one project and one run, by name. Every tool goes through the
  * app's job queue or database, so the UI sees the same thing the agent does.
  */
-export function createProjectTools(projectId: string, signal: AbortSignal) {
+export function projectTools(projectId: string, signal: AbortSignal) {
   const sceneInfoTool = tool(
     "scene_info",
     "List what is in the project's 3D scene: objects with type, location and dimensions (metres), overall bounds, cameras, lights, materials and collections. Read-only. Use it before changing a scene you have not looked at this turn.",
@@ -230,10 +231,19 @@ export function createProjectTools(projectId: string, signal: AbortSignal) {
     },
   );
 
+  return {
+    look_at: lookAt, set_brief: setBrief, render_view: renderViewTool, set_final_render: setFinal,
+    scene_info: sceneInfoTool, blender_exec: blenderExec, blender_preview: blenderPreview,
+    request_approval: requestApproval, report_progress: reportProgress,
+  } satisfies Record<ToolName, { name: string }>;
+}
+
+/** The project's tools as the in-process server the agent connects to. */
+export function createProjectTools(projectId: string, signal: AbortSignal) {
   return createSdkMcpServer({
     name: SERVER_NAME,
     version: "0.1.0",
     alwaysLoad: true, // nine tools: keep them in the prompt instead of behind tool search
-    tools: [lookAt, setBrief, renderViewTool, setFinal, sceneInfoTool, blenderExec, blenderPreview, requestApproval, reportProgress],
+    tools: Object.values(projectTools(projectId, signal)),
   });
 }

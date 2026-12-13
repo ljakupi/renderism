@@ -10,4 +10,5 @@ export * from "./artifacts.ts";
 export * from "./approvals.ts";
 export * from "./messages.ts";
 export * from "./sessions.ts";
+export * from "./stubs.ts";
 export { db, closeDb, schema } from "./db/client.ts";

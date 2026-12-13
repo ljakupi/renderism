@@ -13,6 +13,7 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 | Install | `corepack pnpm install` |
 | Type check everything | `corepack pnpm typecheck` |
 | Unit tests | `corepack pnpm test` (the `packages/blender` tests start a real Blender) |
+| Browser test of the whole flow | `corepack pnpm --filter @renderism/web test:e2e`: before every pull request that touches `apps/web`. Free: image model and agent stubbed, no keys, temporary data folder; the app's own connections to outside hosts are refused and checked. It starts its own server on port 3245, so stop any `next dev` running in the same folder first. Once per machine, install its browser: `corepack pnpm --filter @renderism/web exec playwright install chromium` |
 | One package's tests | `corepack pnpm --filter @renderism/render test` |
 | Production build of the app | `corepack pnpm --filter @renderism/web build` |
 | Run the app | `corepack pnpm dev`, then http://localhost:3100 (launch config `renderism-web` in `.claude/launch.json`) |
@@ -25,7 +26,7 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 
 | Path | Holds |
 |---|---|
-| `apps/web` | Next.js app: pages, API routes, server-sent events. Components in `components/`, server helpers in `lib/` |
+| `apps/web` | Next.js app: pages, API routes, server-sent events. Components in `components/`, server helpers in `lib/`, browser tests in `e2e/` (start from `e2e/support/harness.ts`) |
 | `packages/core` | SQLite schema and migrations, projects, inputs, artifacts, job queue, approvals, cost ledger, events |
 | `packages/render` | Image handling (`images.ts`), image model client (`nano-banana.ts`), render prompt (`prompt.ts`), render jobs and the 4K delivery (`jobs.ts`) |
 | `packages/agent` | The agent: instructions (`prompt.ts`), tools (`tools.ts`), budget and audit hooks (`hooks.ts`), turn runner and cost accounting (`session.ts`) |
@@ -46,7 +47,7 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 7. **Report what was not achieved.** If an acceptance criterion is not met, say so in the pull request with the evidence. Do not weaken a criterion to pass it.
 8. **The user-facing text of the app is for architects, not programmers.** Plain words, no internal names.
 9. **Exterior and interior are independent.** No step, instruction, label or check may assume a project has exterior views, or interior ones. Each group has its own brief, look approval and renders.
-10. **The tests run here, not on GitHub.** There are no checks on pull requests. `corepack pnpm typecheck` and `corepack pnpm test` must pass locally before a pull request is opened, and the pull request says so.
+10. **The tests run here, not on GitHub.** There are no checks on pull requests. `corepack pnpm typecheck` and `corepack pnpm test` must pass locally before a pull request is opened, and the pull request says so. A pull request that touches `apps/web` also needs `corepack pnpm --filter @renderism/web test:e2e` (the browser test of the whole flow) to pass.
 
 ## Working on an issue
 
@@ -67,7 +68,7 @@ Rules that hold for anyone working on an issue, by that command or by hand:
 - Branch from `main` as `issue-<number>-<short-name>` (or from the branch of an unmerged issue it depends on).
 - Never weaken a test or a criterion to pass it. What is not met is reported, with the evidence.
 - Keep the change inside the issue's scope; anything else found becomes a proposed new issue.
-- `corepack pnpm typecheck` and `corepack pnpm test` pass before the pull request.
+- `corepack pnpm typecheck` and `corepack pnpm test` pass before the pull request; for a change to `apps/web`, `corepack pnpm --filter @renderism/web test:e2e` as well.
 - Update `docs/STATUS.md` (what exists now, what was measured, known limits). Update `docs/PLAN.md` only if the issue changed the plan.
 
 Research issues end in a written decision under `docs/`, with the evidence; they have nothing to write a failing test for, and are verified and reviewed instead. Code they leave behind is test-first like any other.
