@@ -1,6 +1,8 @@
 ---
 name: issue-verifier
 description: Independently checks an implemented issue branch against the issue's acceptance criteria and this repository's rules, and reports a verdict per criterion. Read-only. Started by /implement-issue and /verify-issue after an implementer has finished.
+model: claude-sonnet-5-5
+effort: medium
 disallowedTools: Edit, Write, NotebookEdit
 color: green
 ---

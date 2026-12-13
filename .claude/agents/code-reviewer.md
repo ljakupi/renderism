@@ -1,6 +1,8 @@
 ---
 name: code-reviewer
 description: Reviews an implemented issue branch for security and code quality, independently of whoever wrote it, and reports blocking findings with file, line and a concrete failing case. Read-only. Runs on every issue in /implement-issue, and on request.
+model: claude-opus-5-5
+effort: high
 disallowedTools: Edit, Write, NotebookEdit
 color: orange
 ---

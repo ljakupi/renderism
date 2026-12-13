@@ -1,6 +1,8 @@
 ---
 name: ui-reviewer
 description: Reviews a change to the web app (apps/web) for interface quality and browser performance against this project's standard and its design skills, by reading the diff and using the running app. Read-only. Used by /implement-issue for issues labelled area:web, and on request.
+model: claude-sonnet-5-5
+effort: medium
 disallowedTools: Edit, Write, NotebookEdit
 color: purple
 ---

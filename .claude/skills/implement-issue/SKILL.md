@@ -2,6 +2,7 @@
 name: implement-issue
 description: "Implement one or more GitHub issues of this repository, test-first, from their specifications. Takes issue numbers or ids (for example 5 29, or G5 S1), orders them by their dependencies, and runs independent issues in parallel in separate worktrees and dependent ones one after the other. For each issue a test writer writes failing tests from the acceptance criteria (RED), a different agent implements against those locked tests (GREEN), and independent reviewers check acceptance, security and code quality. Then it pushes one branch and opens one pull request per issue. Never merges. Use when asked to implement, build or work on issues."
 argument-hint: "<issues, e.g. 5 29 or G5 S1> [plan]"
+effort: medium
 ---
 
 # Implement issues, test-first
@@ -26,6 +27,22 @@ Running this command is the owner's request to commit, push branches and open pu
 If no issue was given, list the open issues of the earliest open milestone (`gh issue list --state open --limit 100 --json number,title,milestone,labels`) and ask which. If the arguments end with `plan`, stop after step 3 and show the plan.
 
 The gate script is `${CLAUDE_SKILL_DIR}/scripts/tdd-gate.mjs`; below it is written as `tdd-gate`. Run it from the main checkout with `node`.
+
+## Models and effort
+Each agent's model and effort are set in its own file under `.claude/agents/`, and that is where they are changed:
+
+| Agent | Model | Effort | Why |
+|---|---|---|---|
+| `test-writer` | Opus | high | Its tests are locked and become the contract; a case missed here is expensive later |
+| `issue-implementer` | Opus | medium | Long coding with a failure signal (the tests and the gate) |
+| `code-reviewer` | Opus | high | Security and money paths, where a miss is easy and costly |
+| `issue-verifier` | Sonnet | medium | A bounded check: one verdict per criterion, from tests and commands it runs |
+| `ui-reviewer` | Sonnet | medium | Many tool steps in the browser against written rules |
+
+- **Do not pass a model or an effort of your own when you start one of these agents.** A value passed with the call overrides the agent's file.
+- One exception, for effort only: an implementer that has failed `tdd-gate green` **twice in a row** is not continued a third time. Start a new `issue-implementer` for the issue with effort `high` passed in the call, with the same brief as in step 5 and the gate's last output, verbatim (facts, not the earlier implementer's explanation). It picks the branch up as it stands. Say in the pull request that this happened. If your call has no effort setting, continue the same implementer instead and say so.
+- An agent started for an issue without code (see "Issues without code") has no file of its own and runs as your session does.
+- If a reviewer on Sonnet passes something that the owner or another reviewer then catches, say so in the report: that is the evidence for moving that agent back to Opus.
 
 ## 1. Read
 1. `git fetch origin`, then check that local `main` equals `origin/main` (`git rev-parse main origin/main`). If it does not, or the main checkout has uncommitted changes to tracked files, say so and ask before going on: worktrees are cut from commits, so uncommitted work would be missing from them.
@@ -88,7 +105,7 @@ A report that starts with `BLOCKED:` is a question for the owner: ask it (with t
    Follow your agent instructions. Report as they specify.
    ```
 
-2. When it reports, run `node tdd-gate green <worktree> <red commit>` yourself. It must print `GATE PASSED`: tests unchanged since RED, type check passing, every test passing. If it fails, continue the same implementer with the gate's output, verbatim.
+2. When it reports, run `node tdd-gate green <worktree> <red commit>` yourself. It must print `GATE PASSED`: tests unchanged since RED, type check passing, every test passing. If it fails, continue the same implementer with the gate's output, verbatim. If it fails a second time in a row, see "Models and effort": the next attempt is a new implementer at higher effort.
 3. **A test the implementer says is wrong** (`BLOCKED: test defect`): continue the *test writer* with the implementer's evidence and nothing else. The test writer either corrects the test and commits (check with `git -C <worktree> show --stat HEAD` that the commit touches only test files and changes what was claimed; that commit becomes the new RED commit for the lock) or explains why the test stands. Then continue the implementer with the outcome. The implementer never edits the test itself, and you never edit it either.
 4. `Missing tests` in the implementer's report: continue the test writer to add them (new RED commit as above; the gate's `lock` mode then uses it), then run `tdd-gate green` again.
 

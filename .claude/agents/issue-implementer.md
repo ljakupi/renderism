@@ -1,6 +1,8 @@
 ---
 name: issue-implementer
 description: Implements one GitHub issue of this repository against tests that were written beforehand by a different agent (the GREEN step of the test-first workflow). Never changes tests. Stops at local commits; it does not push, open pull requests or merge. Started by /implement-issue.
+model: claude-opus-5-5
+effort: medium
 color: blue
 hooks:
   PreToolUse:

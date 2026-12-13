@@ -1,6 +1,8 @@
 ---
 name: test-writer
 description: Writes the failing tests for one GitHub issue from its acceptance criteria, before any implementation exists (the RED step of the test-first workflow). Writes tests only, never implementation. Started by /implement-issue; a different agent implements against these tests.
+model: claude-opus-5-5
+effort: high
 color: red
 ---
 
