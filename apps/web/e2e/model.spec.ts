@@ -673,7 +673,7 @@ for (const width of [1280, 1024]) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Reference photos leave Model; until #58 they are added in Look
+// Reference photos leave Model; they are added in Look
 // ---------------------------------------------------------------------------------------------
 
 test("references: the Model canvas no longer offers adding reference photos, and its visible text does not mention them", async ({ page, request }) => {
@@ -686,13 +686,13 @@ test("references: the Model canvas no longer offers adding reference photos, and
   await expect(canvas(page).getByText("board-warm.jpg"), "a reference photo is not shown in Model").toHaveCount(0);
 });
 
-test("references: until #58, reference photos can still be added, in the Look canvas", async ({ page, request }) => {
+test('references: reference photos are added in the Look canvas, by its "Add a photo" card (#58)', async ({ page, request }) => {
   const project = await seedProject(request, { title: "References in Look", views: ["street-side.jpg"] });
   await trackEventStreams(page);
   await page.goto(`${project.url}?phase=look`);
   await expect(canvas(page).getByRole("heading", { name: "Look", exact: true })).toBeVisible();
   await ready(page);
-  const addReference = canvas(page).getByRole("button", { name: /reference/i }).first();
+  const addReference = canvas(page).getByRole("button", { name: /add a photo/i });
   await expect(addReference).toBeVisible();
   const chooser = page.waitForEvent("filechooser");
   await addReference.click();
