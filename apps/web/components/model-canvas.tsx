@@ -4,7 +4,7 @@ import { Box, Images, Trash2 } from "lucide-react";
 import { memo, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import type { Artifact, InputFile, Project } from "@renderism/core";
 import { fileExtension } from "@renderism/core/files";
-import { fileSize } from "@/lib/client";
+import { count, fileSize } from "@/lib/client";
 import type { FileSection } from "@/lib/model-files";
 import type { Uploads } from "@/lib/uploads";
 import { PhaseHeader } from "./canvas";
@@ -14,8 +14,6 @@ import { Previews } from "./previews";
 import { Button, ErrorNote, IconButton } from "./ui";
 
 export type ModelActions = SheetActions & { chooseModelFile: () => void };
-
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Views are the images of the design; model files are everything else the user brings, except reference photos (Look). */
 export const isModelFile = (input: InputFile) => input.kind !== "snapshot" && input.kind !== "reference";

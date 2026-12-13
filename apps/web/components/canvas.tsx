@@ -1,12 +1,8 @@
 "use client";
 
-import { ArrowRight, Sparkles } from "lucide-react";
-import { memo, useState, type ReactNode } from "react";
-import type { InputFile, Project } from "@renderism/core";
-import { followInPlace, type Destination } from "@/lib/address";
-import { api } from "@/lib/client";
-import { ReferencePhotos } from "./references";
-import { Button, ErrorNote } from "./ui";
+import { ArrowRight } from "lucide-react";
+import type { ReactNode } from "react";
+import { followInPlace } from "@/lib/address";
 
 /** The page title of a phase, with one line on what the phase is for; `aside` is a figure beside it, `actions` its controls. */
 export function PhaseHeader({ title, lead, aside, actions }: { title: string; lead: ReactNode; aside?: ReactNode; actions?: ReactNode }) {
@@ -45,65 +41,3 @@ export function EmptyPhase({ holds, next, action }: { holds: string; next: strin
     </p>
   );
 }
-
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-type LookProps = {
-  project: Project;
-  views: InputFile[];
-  references: InputFile[];
-  hasRenders: boolean;
-  agentRunning: boolean;
-  hrefFor: (to: Destination) => string;
-  onOpenImage: (relPath: string) => void;
-};
-
-/** Look: how the renders look. For now, the action that starts the first renders, and the reference photos. */
-export const LookCanvas = memo(function LookCanvas({ project, views, references, hasRenders, agentRunning, hrefFor, onOpenImage }: LookProps) {
-  const [starting, setStarting] = useState(false);
-  const [error, setError] = useState("");
-
-  async function startRenders() {
-    setError("");
-    setStarting(true);
-    const text = `Make photoreal renders of ${views.length === 1 ? "my uploaded view" : `my ${views.length} uploaded views`}${references.length ? ", in the style of my reference images" : ""}.`;
-    await api(`/api/projects/${project.id}/chat`, { method: "POST", json: { text } }).catch((e) => setError((e as Error).message));
-    setStarting(false);
-  }
-
-  return (
-    <>
-      <PhaseHeader title="Look" lead="How the renders look: the light, the materials and the mood, the same in every view." />
-      {views.length === 0 ? (
-        <EmptyPhase
-          holds="This is where the look of your renders is set, once for every view."
-          next="Add the views of your design in Model first, then start the first renders here."
-          action={<PhaseLink href={hrefFor({ phase: "model" })}>Add views</PhaseLink>}
-        />
-      ) : hasRenders ? (
-        <EmptyPhase
-          holds="The first renders are made, all in one look."
-          next="To change the look, tell the assistant what to change. The renders are in Render."
-          action={<PhaseLink href={hrefFor({ phase: "render" })}>See the renders</PhaseLink>}
-        />
-      ) : (
-        <div className="max-w-[60ch] space-y-3">
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
-            <p className="min-w-0 flex-1 text-[13px] text-ink">
-              {count(views.length, "view", "views")}{references.length ? ` and ${count(references.length, "style reference", "style references")}` : ""} ready.
-              The assistant studies them, settles one look for all of them and renders each view.
-            </p>
-            <Button variant="primary" busy={starting} disabled={agentRunning} onClick={startRenders}>
-              {!starting && <Sparkles className="size-4" aria-hidden />}
-              Create renders
-            </Button>
-          </div>
-          <ErrorNote>{error}</ErrorNote>
-        </div>
-      )}
-      <div className="mt-8 max-w-[80ch]">
-        <ReferencePhotos projectId={project.id} references={references} onOpenImage={onOpenImage} />
-      </div>
-    </>
-  );
-});

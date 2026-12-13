@@ -15,15 +15,16 @@ export const TILE = "min-w-0 rounded-2xl border bg-surface p-1.5";
 /**
  * The tiles of the files being added to one section, as list items. This is the only part of the
  * canvas that follows upload progress, so a percent changes these tiles and nothing else.
+ * `ratio` is the box of a file on its way, the same as the section's other tiles.
  */
-export function PendingTiles({ uploads, section }: { uploads: Uploads; section: FileSection }) {
+export function PendingTiles({ uploads, section, ratio = UNKNOWN_RATIO }: { uploads: Uploads; section: FileSection; ratio?: number }) {
   const pending = useSyncExternalStore(uploads.subscribe, uploads.snapshot, uploads.snapshot);
   const here = useMemo(() => pending.filter((file) => file.becomes === section), [pending, section]);
-  return here.map((file) => <PendingTile key={file.key} file={file} onDismiss={uploads.dismiss} />);
+  return here.map((file) => <PendingTile key={file.key} file={file} ratio={ratio} onDismiss={uploads.dismiss} />);
 }
 
 /** A file on its way, with how much of it has been sent; or one that could not be added, with why and what to do. */
-const PendingTile = memo(function PendingTile({ file, onDismiss }: { file: PendingFile; onDismiss: (key: string) => void }) {
+const PendingTile = memo(function PendingTile({ file, ratio, onDismiss }: { file: PendingFile; ratio: number; onDismiss: (key: string) => void }) {
   if (file.error) {
     return (
       <li className={`${TILE} border-bad`}>
@@ -45,7 +46,7 @@ const PendingTile = memo(function PendingTile({ file, onDismiss }: { file: Pendi
   const saving = file.percent >= 100;
   return (
     <li className={`${TILE} border-line`}>
-      <span className="flex w-full items-center justify-center rounded-md bg-sunken" style={{ aspectRatio: UNKNOWN_RATIO }}>
+      <span className="flex w-full items-center justify-center rounded-md bg-sunken" style={{ aspectRatio: ratio }}>
         <span
           role="progressbar"
           aria-label={`Adding ${file.name}`}

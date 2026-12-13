@@ -66,6 +66,8 @@ export const Spinner = ({ className }: { className?: string }) => <Loader2 class
 /** Modal built on the native dialog element: focus trap, Escape and backdrop come for free. */
 export function Modal({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
+  /** Where the last press started: a click that ends on the backdrop after a press inside (selecting text) does not close. */
+  const pressed = useRef<EventTarget | null>(null);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -80,7 +82,8 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
     <dialog
       ref={ref}
       onClose={onClose}
-      onClick={(event) => event.target === ref.current && onClose()}
+      onPointerDown={(event) => (pressed.current = event.target)}
+      onClick={(event) => event.target === ref.current && pressed.current === ref.current && onClose()}
       className={cx("m-auto w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-ink/30", wide ? "max-w-5xl" : "max-w-lg")}
     >
       {open && (

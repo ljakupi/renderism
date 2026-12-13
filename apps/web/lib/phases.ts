@@ -33,6 +33,7 @@ export type Tool = { id: string; name: string; shortcut: string; kind: "mode" | 
 const SELECT: Tool = { id: "select", name: "Select", shortcut: "V", kind: "mode" };
 const ADD_VIEWS: Tool = { id: "add-views", name: "Add views", shortcut: "U", kind: "action" };
 const ADD_MODEL_FILE: Tool = { id: "add-model-file", name: "Add a model file", shortcut: "M", kind: "action" };
+const ADD_REFERENCE: Tool = { id: "add-reference", name: "Add a reference photo", shortcut: "U", kind: "action" };
 const COMPARE: Tool = { id: "compare", name: "Compare with the original", shortcut: "C", kind: "action" };
 const DOWNLOAD: Tool = { id: "download", name: "Download this version", shortcut: "D", kind: "action" };
 /** Deliver's download: the selected row's chosen render at working size, never its 4K file. */
@@ -47,7 +48,7 @@ export const ASSISTANT_TOOL: Tool = { id: "assistant", name: "Assistant", shortc
 // Only tools that work today. Marking a region (#42) and approving (#41) come with their issues.
 const TOOLS: Record<PhaseKey, readonly Tool[]> = {
   model: [SELECT, ADD_VIEWS, ADD_MODEL_FILE],
-  look: [SELECT],
+  look: [SELECT, ADD_REFERENCE],
   render: [SELECT, COMPARE, ZOOM_IN, ZOOM_OUT, FIT, DOWNLOAD],
   deliver: [SELECT, DOWNLOAD_SELECTED],
 };

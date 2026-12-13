@@ -15,7 +15,8 @@ const encodePath = (relPath: string) => relPath.split("/").map(encodeURIComponen
 export const fileUrl = (projectId: string, relPath: string) => `/api/projects/${projectId}/files/${encodePath(relPath)}`;
 
 /** A small JPEG of a view or a render, in one of the sizes of THUMBNAIL_SIZES (packages/render). */
-export const thumbUrl = (projectId: string, size: "panel" | "tile" | "tile-large", relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
+export type ThumbnailSize = "panel" | "tile" | "tile-large" | "reference" | "reference-large";
+export const thumbUrl = (projectId: string, size: ThumbnailSize, relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
 
 /** Have the browser save a file of the app, as a click on a download link would, under `name` when given. */
 export function saveFile(href: string, name = "") {
@@ -27,21 +28,12 @@ export function saveFile(href: string, name = "") {
   link.remove();
 }
 
-/** Upload files to a project one after another, calling `onEach` after each. Throws the first failure. */
-export async function uploadInputs(projectId: string, files: File[], kindOf: (file: File) => string | undefined, onEach: () => void) {
-  for (const file of files) {
-    const form = new FormData();
-    form.append("file", file);
-    const kind = kindOf(file);
-    if (kind) form.append("kind", kind);
-    await api(`/api/projects/${projectId}/inputs`, { method: "POST", body: form });
-    onEach();
-  }
-}
-
 /** Full-size renders are large PNGs; each has a browser-sized JPEG next to it. */
 export const displayPath = (relPath: string) => (/^renders\/[\w.\-]+\.png$/.test(relPath) ? relPath.replace(/\.png$/, ".web.jpg") : relPath);
 export const isImageName = (name: string) => /\.(png|jpe?g|webp|avif|gif)$/i.test(name);
+
+/** A number with its noun: "1 view", "3 views". */
+export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export const money = (usd: number) => (usd > 0 && usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`);
 

@@ -12,16 +12,17 @@ import { shownRender, viewRenders, viewRenderState, type RenderState } from "@/l
 import type { ProjectState } from "@/lib/state";
 import { reduce, type Action, type ViewState } from "@/lib/store";
 import { createUploads } from "@/lib/uploads";
-import { LookCanvas } from "./canvas";
 import { Chat, RunningJobMessage, type ChatAbout, type ChatState } from "./chat";
 import { DeliverCanvas } from "./deliver";
 import { DropTarget } from "./drop-target";
 import { FileChoosers, type FileChoosersHandle } from "./file-choosers";
+import { LookCanvas } from "./look-canvas";
 import { isModelFile, ModelCanvas, type ModelActions } from "./model-canvas";
 import { Lightbox } from "./previews";
 import { ProjectSettings } from "./project-form";
-import { RenderCanvas } from "./render-canvas";
 import type { OneViewEntry } from "./one-view";
+import type { ReferenceActions } from "./references";
+import { RenderCanvas } from "./render-canvas";
 import { groupRenders, webOf } from "./renders";
 import { ToolRail } from "./tool-rail";
 import { TopBar } from "./top-bar";
@@ -60,6 +61,20 @@ function oneViewOf(view: InputFile, artifacts: readonly Artifact[], render?: Art
   return { phase: "render", view: view.id, one: true, version: number > 0 ? number : null };
 }
 
+/** Runs a change and shows its failure through `setError`. Resolves to whether it worked. */
+function changer(setError: (message: string) => void) {
+  return (run: () => Promise<void>) => {
+    setError("");
+    return run().then(
+      () => true,
+      (error: unknown) => {
+        setError(error instanceof Error ? error.message : String(error));
+        return false;
+      },
+    );
+  };
+}
+
 type Props = { initial: ProjectState; fallbackPhase: PhaseKey; layout: ShellLayout };
 
 /**
@@ -83,6 +98,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const [failuresSince, setFailuresSince] = useState(() => Date.now());
   const choosers = useRef<FileChoosersHandle>(null);
   const [modelError, setModelError] = useState("");
+  const [lookError, setLookError] = useState("");
   const projectId = initial.project.id;
 
   useEffect(() => {
@@ -91,20 +107,21 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     // the first mount would be closed again at once, leaving the server a connection to drop.
     const opening = setTimeout(() => {
       source = new EventSource(`/api/projects/${projectId}/events`);
-      /** Events that arrive while the full state is on its way; applied after it, so the older read cannot undo them. */
-      let held: Action[] | null = null;
-      const release = () => {
-        for (const action of held ?? []) dispatch(action);
-        held = null;
-      };
       // Events sent while the stream was down are gone, so every (re)connect reloads the full state.
+      // Events that arrive while it loads may be newer than what it returns: they are held and
+      // applied after it, so an older state never overwrites them (such as the assistant starting).
+      let held: Action[] | null = null;
       source.onopen = () => {
         dispatch({ type: "connection", connected: true });
-        held = [];
+        const waiting: Action[] = [];
+        held = waiting;
         api<ProjectState>(`/api/projects/${projectId}/state`)
           .then((fresh) => dispatch({ type: "reset", state: fresh }))
           .catch(() => {})
-          .finally(release);
+          .finally(() => {
+            if (held === waiting) held = null;
+            for (const action of waiting) dispatch(action);
+          });
       };
       source.onerror = () => dispatch({ type: "connection", connected: false });
       source.onmessage = (event) => {
@@ -136,7 +153,12 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
       onError: setModelError,
     }),
   );
-  const adding = useSyncExternalStore(uploads.subscribe, () => uploads.snapshot().length > 0, () => false);
+  // Whether files are on their way (or refused and not yet dismissed): views and model files, and reference photos.
+  const addingDesign = () => uploads.snapshot().some((file) => file.becomes !== "reference");
+  const addingReferences = () => uploads.snapshot().some((file) => file.becomes === "reference");
+  const adding = useSyncExternalStore(uploads.subscribe, addingDesign, () => false);
+  const referencesAdding = useSyncExternalStore(uploads.subscribe, addingReferences, () => false);
+  const addReferences = useCallback((files: File[]) => uploads.add(files, "reference"), [uploads]);
   const groups = useMemo(() => groupRenders(artifacts, inputs), [artifacts, inputs]);
   const views = useMemo(() => inputs.filter((input) => input.kind === "snapshot"), [inputs]);
   const references = useMemo(() => inputs.filter((input) => input.kind === "reference"), [inputs]);
@@ -235,6 +257,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
         });
       } else if (tool.id === "add-views") choosers.current?.chooseViews();
       else if (tool.id === "add-model-file") choosers.current?.chooseModelFile();
+      else if (tool.id === "add-reference") choosers.current?.chooseReferences();
       else if (tool.id === "compare" && oneViewEntry) setCompare((on) => !on);
       else if (tool.id === "compare" && compareGroup) {
         const view = views.find((candidate) => candidate.relPath === compareGroup.source);
@@ -284,25 +307,16 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [phase, applyTool, unavailable, delivery]);
 
+  const removeInput = useCallback(async (input: InputFile) => {
+    await api(`/api/inputs/${input.id}`, { method: "DELETE" });
+    dispatch({ type: "input.deleted", inputId: input.id });
+  }, []);
+
   const modelActions = useMemo((): ModelActions => {
-    /** Runs a change; a failure is shown above the canvas. Resolves to whether it worked. */
-    const call = (run: () => Promise<void>) => {
-      setModelError("");
-      return run().then(
-        () => true,
-        (error: unknown) => {
-          setModelError(error instanceof Error ? error.message : String(error));
-          return false;
-        },
-      );
-    };
+    const call = changer(setModelError);
     return {
       open: openImage,
-      remove: (input: InputFile) =>
-        call(async () => {
-          await api(`/api/inputs/${input.id}`, { method: "DELETE" });
-          dispatch({ type: "input.deleted", inputId: input.id });
-        }),
+      remove: (input: InputFile) => call(() => removeInput(input)),
       useAsReference: (input: InputFile) =>
         void call(async () => {
           const { input: changed } = await api<{ input: InputFile }>(`/api/inputs/${input.id}`, { method: "PATCH", json: { kind: "reference" } });
@@ -311,10 +325,16 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
       choose: () => choosers.current?.chooseViews(),
       chooseModelFile: () => choosers.current?.chooseModelFile(),
     };
-  }, [openImage]);
+  }, [openImage, removeInput]);
+
+  const lookActions = useMemo((): ReferenceActions => {
+    const call = changer(setLookError);
+    return { open: openImage, remove: (input: InputFile) => call(() => removeInput(input)), choose: () => choosers.current?.chooseReferences() };
+  }, [openImage, removeInput]);
 
   const nothingBrought = !adding && !inputs.some((input) => input.kind === "snapshot" || isModelFile(input));
-  const empty = { model: nothingBrought, look: views.length === 0, render: views.length === 0, deliver: groups.length === 0 }[phase];
+  // Look shows the reference photos whether or not there are views; the grid is never behind a photo.
+  const empty = { model: nothingBrought, look: views.length === 0 && references.length === 0 && !referencesAdding, render: views.length === 0, deliver: groups.length === 0 }[phase];
 
   return (
     <div className="flex h-dvh flex-col">
@@ -342,10 +362,12 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
                 project={project}
                 views={views}
                 references={references}
-                hasRenders={groups.length > 0}
+                groups={groups}
+                uploads={uploads}
+                actions={lookActions}
+                error={lookError}
                 agentRunning={state.agent.running}
                 hrefFor={hrefFor}
-                onOpenImage={openImage}
               />
             )}
             {oneViewEntry && <OneView projectId={projectId} entry={oneViewEntry} version={version} compare={compare} controls={zoom} onMoveView={moveView} />}
@@ -363,9 +385,10 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
             )}
             {phase === "deliver" && <DeliverCanvas projectId={projectId} rows={delivery} notRendered={notRendered} selected={selected} inProgress={fourKMaking} hrefFor={hrefFor} />}
           </main>
-          {phase === "model" && <DropTarget onFiles={uploads.add} />}
+          {phase === "model" && <DropTarget onFiles={uploads.add} label="Drop to add to your design" />}
+          {phase === "look" && <DropTarget onFiles={addReferences} label="Drop to add as reference photos" />}
         </div>
-        <FileChoosers onChosen={uploads.add} ref={choosers} />
+        <FileChoosers onChosen={uploads.add} onReferencesChosen={addReferences} ref={choosers} />
 
         {/* Hidden rather than removed, so a message being typed survives closing the column. */}
         <aside aria-label="Assistant" data-own-arrow-keys hidden={!assistantOpen} className="flex w-[360px] shrink-0 flex-col border-l border-line bg-surface">
