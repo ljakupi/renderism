@@ -349,11 +349,20 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
       setGroup: (listId, group) => void patch(listId, { group }),
       setIncluded: (listId, included) => void patch(listId, { included }),
       move: (listId, step) => {
-        const order = movedOrder(latestList.current, listId, step);
+        const before = latestList.current;
+        const order = movedOrder(before, listId, step);
         if (!order) return;
+        // Shown at once, and the next move starts from it, so quick clicks each move the view a place.
+        const byId = new Map(before.map((view) => [view.id, view]));
+        const moved = order.flatMap((id) => byId.get(id) ?? []);
+        latestList.current = moved;
+        dispatch({ type: "views.updated", views: moved });
         void call(async () => {
-          const { views: next } = await api<{ views: View[] }>(`/api/projects/${projectId}/views`, { method: "PATCH", json: { order } });
-          dispatch({ type: "views.updated", views: next });
+          await api(`/api/projects/${projectId}/views`, { method: "PATCH", json: { order } });
+        }).then((stored) => {
+          if (stored || latestList.current !== moved) return;
+          latestList.current = before;
+          dispatch({ type: "views.updated", views: before });
         });
       },
     };
@@ -394,6 +403,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
                 project={project}
                 views={views}
                 listed={listed}
+                onSortView={listActions.setGroup}
                 references={references}
                 groups={groups}
                 uploads={uploads}

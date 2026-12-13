@@ -36,7 +36,7 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, liste
       </div>
       <ul ref={list} aria-labelledby="views-heading" className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5">
         {views.map((view, index) => (
-          <ViewTile key={view.id} projectId={projectId} view={view} group={listed.get(view.id)?.group ?? null} eager={index < EAGER} imageWidth={imageWidth} actions={actions} />
+          <ViewTile key={view.id} projectId={projectId} view={view} name={listed.get(view.id)?.name ?? view.filename} group={listed.get(view.id)?.group ?? null} eager={index < EAGER} imageWidth={imageWidth} actions={actions} />
         ))}
         <PendingTiles uploads={uploads} section="view" />
         <li className="self-stretch">
@@ -54,9 +54,9 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, liste
   );
 });
 
-type TileProps = { projectId: string; view: InputFile; group: ViewGroup | null; eager: boolean; imageWidth: number | null; actions: SheetActions };
+type TileProps = { projectId: string; view: InputFile; name: string; group: ViewGroup | null; eager: boolean; imageWidth: number | null; actions: SheetActions };
 
-const ViewTile = memo(function ViewTile({ projectId, view, group, eager, imageWidth, actions }: TileProps) {
+const ViewTile = memo(function ViewTile({ projectId, view, name, group, eager, imageWidth, actions }: TileProps) {
   const { ratio, contain } = tileBox(view);
   const [failed, setFailed] = useState(false);
   const item = useRef<HTMLLIElement>(null);
@@ -69,7 +69,7 @@ const ViewTile = memo(function ViewTile({ projectId, view, group, eager, imageWi
   return (
     <li ref={item} className={`${TILE} border-line`}>
       <div className="relative">
-        <button type="button" onClick={() => actions.open(view.relPath)} aria-label={`Open ${view.filename}`} className="block w-full rounded-md">
+        <button type="button" onClick={() => actions.open(view.relPath)} aria-label={`Open ${name}`} className="block w-full rounded-md">
           {failed ? (
             <span className="flex w-full flex-col items-center justify-center gap-1.5 rounded-md bg-sunken text-[13px] text-ink-faint" style={{ aspectRatio: ratio }}>
               <Images className="size-4" aria-hidden />
@@ -98,13 +98,13 @@ const ViewTile = memo(function ViewTile({ projectId, view, group, eager, imageWi
       </div>
       <div className="flex items-start gap-0.5 pb-0.5 pl-1.5 pt-2">
         <div className="min-w-0 flex-1 leading-tight">
-          <p className="truncate text-[13px] font-medium" title={view.filename}>{view.filename}</p>
+          <p className="truncate text-[13px] font-medium" title={view.filename}>{name}</p>
           <p className="figures mt-0.5 text-xs text-ink-faint">{view.width && view.height ? `${view.width} × ${view.height}` : "Size unknown"}</p>
         </div>
-        <IconButton label={`Use ${view.filename} as a reference photo instead`} onClick={() => actions.useAsReference(view)}>
+        <IconButton label={`Use ${name} as a reference photo instead`} onClick={() => actions.useAsReference(view)}>
           <ArrowLeftRight className="size-4" aria-hidden />
         </IconButton>
-        <IconButton label={`Remove ${view.filename}`} danger onClick={() => void remove()}>
+        <IconButton label={`Remove ${name}`} danger onClick={() => void remove()}>
           <Trash2 className="size-4" aria-hidden />
         </IconButton>
       </div>

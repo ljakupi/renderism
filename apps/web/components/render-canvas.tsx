@@ -41,7 +41,8 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, liste
         const { renders, chosen, version } = viewRenders(view, artifacts);
         const state = states[index] ?? viewRenderState(view, artifacts, jobs);
         const job = state.key === "rendering" ? activeRenderJob(view, jobs) : null;
-        return { view, chosen, version, versions: renders.length, state, job, leftOut: listed.get(view.id)?.included === false };
+        const place = listed.get(view.id);
+        return { view, name: place?.name ?? view.filename, chosen, version, versions: renders.length, state, job, leftOut: place?.included === false };
       }),
     [views, listed, artifacts, jobs, states],
   );

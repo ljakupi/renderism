@@ -7,9 +7,10 @@ import { followInPlace, type Destination } from "@/lib/address";
 import { api, count, fileUrl, money, thumbUrl } from "@/lib/client";
 import { useItemImageWidth } from "@/lib/image-width";
 import { FIRST_RENDERS_USD_PER_VIEW, lookSummary, rendersToJudge, type RenderedView } from "@/lib/look";
-import { groupLabel } from "@/lib/shot-list";
+import { groupLabel, groupRun, hasBothGroups } from "@/lib/shot-list";
 import type { Uploads } from "@/lib/uploads";
 import { BriefDialog } from "./brief-dialog";
+import { GroupChoices } from "./group-choice";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { ReferencePhotos, type ReferenceActions } from "./references";
 import { webOf, type RenderGroup } from "./renders";
@@ -20,6 +21,8 @@ type Props = {
   /** The views of the design, in the order of the shot list, and each one's place in it by its upload. */
   views: InputFile[];
   listed: ReadonlyMap<string, View>;
+  /** Mark a view of the shot list (by its id there) as outside or inside. */
+  onSortView: (listId: string, group: ViewGroup) => void;
   references: InputFile[];
   groups: RenderGroup[];
   uploads: Uploads;
@@ -35,14 +38,22 @@ type Props = {
  * what comes back (the renders to judge the look on, or the action that starts the first renders).
  * Choices, approving a look and the outside and inside looks are added to these columns by their issues.
  */
-export const LookCanvas = memo(function LookCanvas({ project, views: allViews, listed, references, groups, uploads, actions, error, agentRunning, hrefFor }: Props) {
+export const LookCanvas = memo(function LookCanvas({ project, views: allViews, listed, onSortView, references, groups, uploads, actions, error, agentRunning, hrefFor }: Props) {
   const hasBrief = Boolean(project.briefLook || project.briefScene || project.briefViews);
+  // Each view with its place in the shot list; a view whose place has not arrived yet counts as included and not sorted.
+  const places = useMemo(
+    () => allViews.map((view) => {
+      const place = listed.get(view.id);
+      return { view, listId: place?.id ?? null, name: place?.name ?? view.filename, group: place?.group ?? null, included: place?.included ?? true };
+    }),
+    [allViews, listed],
+  );
   // With outside and inside views, Look is about one group at a time; neither waits for the other.
-  const both = (["exterior", "interior"] as const).every((group) => allViews.some((view) => listed.get(view.id)?.group === group));
+  const both = hasBothGroups(places);
   const [chosenGroup, setChosenGroup] = useState<ViewGroup>("exterior");
   const group = both ? chosenGroup : null;
-  const views = useMemo(() => (group ? allViews.filter((view) => listed.get(view.id)?.group === group) : allViews), [allViews, listed, group]);
-  const included = useMemo(() => views.filter((view) => listed.get(view.id)?.included !== false).length, [views, listed]);
+  const run = useMemo(() => groupRun(places, group), [places, group]);
+  const views = useMemo(() => (group ? places.filter((place) => place.group === group).map((place) => place.view) : allViews), [places, allViews, group]);
   // Every view that has a render; renders of a view that was removed or turned into a reference photo are left out.
   const rendered = useMemo(() => rendersToJudge(views, groups, Infinity), [views, groups]);
   return (
@@ -76,8 +87,10 @@ export const LookCanvas = memo(function LookCanvas({ project, views: allViews, l
                 next="Add the views of your design in Model first, then start the first renders here."
                 action={<PhaseLink href={hrefFor({ phase: "model" })}>Add views in Model</PhaseLink>}
               />
+            ) : rendered.length === 0 && run.unsorted.length > 0 ? (
+              <SortFirst unsorted={run.unsorted} onSortView={onSortView} />
             ) : rendered.length === 0 ? (
-              <StartRenders projectId={project.id} views={included} group={group} references={references.length} agentRunning={agentRunning} />
+              <StartRenders projectId={project.id} views={run.views.length} group={group} references={references.length} agentRunning={agentRunning} />
             ) : (
               <RendersToJudge projectId={project.id} rendered={rendered} hrefFor={hrefFor} />
             )}
@@ -107,6 +120,31 @@ function LookInALine({ project, agentRunning }: { project: Project; agentRunning
         Read the brief
       </button>
       <BriefDialog project={shown} agentRunning={agentRunning} open={open} onClose={() => setOpen(false)} onSaved={setSaved} />
+    </section>
+  );
+}
+
+type Unsorted = { listId: string | null; name: string; group: ViewGroup | null };
+
+/**
+ * With outside and inside views, each group gets its own look and its own renders, so a view that
+ * is neither yet must be marked before either group's renders can start.
+ */
+function SortFirst({ unsorted, onSortView }: { unsorted: Unsorted[]; onSortView: (listId: string, group: ViewGroup) => void }) {
+  return (
+    <section aria-labelledby="sort-first-heading" className="rounded-2xl border border-line bg-surface px-4 py-3.5">
+      <h3 id="sort-first-heading" className="text-[14px] text-ink">
+        {unsorted.length === 1 ? "Mark one view as outside or inside" : <>Mark <span className="figures">{unsorted.length}</span> views as outside or inside</>}
+      </h3>
+      <p className="mt-1 text-[13px] text-ink-soft">Outside and inside views each get their own look, so the renders start once every view is in one of them.</p>
+      <ul className="mt-3 divide-y divide-line">
+        {unsorted.map((view) => (
+          <li key={view.listId ?? view.name} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2">
+            <span className="min-w-0 truncate text-[13px] font-medium text-ink" title={view.name}>{view.name}</span>
+            {view.listId && <GroupChoices name={view.name} group={view.group} onChoose={(group) => view.listId && onSortView(view.listId, group)} />}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

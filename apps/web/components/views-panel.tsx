@@ -1,7 +1,7 @@
 "use client";
 
 import { Images, PanelLeftClose, Upload } from "lucide-react";
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import type { InputFile, View } from "@renderism/core";
 import type { Destination } from "@/lib/address";
 import { followInPlace } from "@/lib/address";
@@ -57,6 +57,7 @@ type Props = {
 /** The list of views beside the tool rail: the same place and order in every phase. */
 export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, open, onToggle, hrefFor, viewHref, actions, error }: Props) {
   const sections = useMemo(() => viewGroups(rows), [rows]);
+  const [sorting, setSorting] = useState(false);
   if (!open) {
     return (
       <aside aria-label="Views" className="shrink-0 py-3 pl-3">
@@ -117,6 +118,7 @@ export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, 
                         eager={rows.indexOf(row) < EAGER}
                         href={viewHref(row.id)}
                         canMove={{ up: index > 0, down: index < section.views.length - 1 }}
+                        sorting={sorting}
                         actions={actions}
                       />
                     ))}
@@ -128,14 +130,26 @@ export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, 
         )}
 
         {error && <div className="mt-1.5"><ErrorNote>{error}</ErrorNote></div>}
-        <a
-          href={hrefFor({ phase: "model" })}
-          onClick={followInPlace}
-          className="mt-1 flex items-center gap-1.5 rounded-lg border-t border-trace-line px-1.5 pb-0.5 pt-2 text-[13px] text-ink-soft hover:text-ink"
-        >
-          <Upload className="size-4" aria-hidden />
-          Add views
-        </a>
+        <div className="mt-1 flex flex-col items-start border-t border-trace-line pt-1.5">
+          {rows.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={sorting}
+              onClick={() => setSorting((on) => !on)}
+              className="rounded-lg py-1 pl-[28px] pr-1.5 text-[13px] text-ink-soft hover:text-ink"
+            >
+              {sorting ? "Done grouping" : "Group the views"}
+            </button>
+          )}
+          <a
+            href={hrefFor({ phase: "model" })}
+            onClick={followInPlace}
+            className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[13px] text-ink-soft hover:text-ink"
+          >
+            <Upload className="size-4" aria-hidden />
+            Add views
+          </a>
+        </div>
       </div>
     </aside>
   );

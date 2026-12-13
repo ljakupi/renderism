@@ -1,9 +1,10 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Eye, EyeOff, Pencil, Sofa, Trees } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, Pencil } from "lucide-react";
 import { useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { ViewGroup } from "@renderism/core";
 import { followInPlace } from "@/lib/address";
+import { GroupChoices } from "./group-choice";
 import { Thumbnail } from "./thumbnail";
 import { cx } from "./ui";
 
@@ -35,6 +36,8 @@ type Props = {
   eager: boolean;
   href: string;
   canMove: { up: boolean; down: boolean };
+  /** Whether the panel shows every view's Outside and Inside choices. */
+  sorting: boolean;
   actions: ShotListActions;
 };
 
@@ -60,13 +63,13 @@ function RowButton({ label, onClick, compact, children }: { label: string; onCli
  * A view in the panel: its thumbnail, name and line of state, which select it; beside them whether
  * it is rendered (the eye), and on hover or focus the controls to rename it and move it in the list.
  */
-export function ViewRowItem({ projectId, row, current, eager, href, canMove, actions }: Props) {
+export function ViewRowItem({ projectId, row, current, eager, href, canMove, sorting, actions }: Props) {
   const [editing, setEditing] = useState(false);
   const { listId } = row;
   const leftOut = !row.included;
 
   return (
-    <li className="group/row relative flex items-center gap-0.5">
+    <li className="group/row relative flex flex-wrap items-center gap-0.5">
       {editing && listId ? (
         <RenameForm row={row} listId={listId} actions={actions} onDone={() => setEditing(false)} />
       ) : (
@@ -95,7 +98,7 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, act
             Shown on hover or focus, over the end of the name only (at most three 24 px buttons in the
             right half of the row), so a click on the middle of the row still selects the view.
           */}
-          <span className="pointer-events-none absolute right-[30px] top-1/2 flex -translate-y-1/2 items-center rounded-lg bg-surface opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100">
+          <span className="pointer-events-none absolute right-[30px] top-[25px] flex -translate-y-1/2 items-center rounded-lg bg-surface opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
             <RowButton label={`Rename ${row.name}`} compact onClick={() => setEditing(true)}>
               <Pencil className="size-4" aria-hidden />
             </RowButton>
@@ -116,6 +119,7 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, act
           >
             {leftOut ? <EyeOff className="size-4 text-ink-soft" aria-hidden /> : <Eye className="size-4" aria-hidden />}
           </RowButton>
+          {sorting && <GroupChoices name={row.name} group={row.group} onChoose={(group) => actions.setGroup(listId, group)} className="w-full pb-1.5 pl-1.5" />}
         </>
       )}
     </li>
@@ -168,31 +172,7 @@ function RenameForm({ row, listId, actions, onDone }: FormProps) {
         aria-label={`Name of ${row.name}`}
         className="h-7 w-full rounded-lg border border-line-strong bg-surface px-2 text-[13px] text-ink"
       />
-      <div role="group" aria-label="Outside or inside" className="mt-1.5 flex items-center gap-1">
-        <GroupChoice label="Outside" on={row.group === "exterior"} onClick={() => actions.setGroup(listId, "exterior")}>
-          <Trees className="size-4" aria-hidden />
-        </GroupChoice>
-        <GroupChoice label="Inside" on={row.group === "interior"} onClick={() => actions.setGroup(listId, "interior")}>
-          <Sofa className="size-4" aria-hidden />
-        </GroupChoice>
-      </div>
+      <GroupChoices name={row.name} group={row.group} onChoose={(group) => actions.setGroup(listId, group)} className="mt-1.5" />
     </div>
-  );
-}
-
-function GroupChoice({ label, on, onClick, children }: { label: string; on: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={cx(
-        "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-xs",
-        on ? "border-accent bg-accent-soft font-medium text-accent" : "border-line-strong text-ink-soft hover:text-ink",
-      )}
-    >
-      {children}
-      {label}
-    </button>
   );
 }
