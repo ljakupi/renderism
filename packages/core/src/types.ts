@@ -1,4 +1,5 @@
 import type { schema } from "./db/client.ts";
+import type { View } from "./views.ts";
 
 export type Project = typeof schema.projects.$inferSelect;
 export type InputFile = typeof schema.inputs.$inferSelect;
@@ -55,4 +56,5 @@ export type ProjectEvent =
   | { type: "input.created"; input: InputFile }
   | { type: "input.deleted"; inputId: string }
   | { type: "cost.updated"; cost: CostSummary }
-  | { type: "project.updated"; project: Project };
+  | { type: "project.updated"; project: Project }
+  | { type: "views.updated"; views: View[] };

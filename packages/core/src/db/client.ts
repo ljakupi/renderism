@@ -58,6 +58,14 @@ const MIGRATIONS: string[] = [
   ALTER TABLE inputs ADD COLUMN width INTEGER;
   ALTER TABLE inputs ADD COLUMN height INTEGER;
   `,
+  // The shot list. Existing projects get their rows from their uploads the first time the list is read (listViews).
+  `
+  CREATE TABLE views (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, input_id TEXT, rel_path TEXT NOT NULL,
+    name TEXT NOT NULL, view_group TEXT, position INTEGER NOT NULL, included INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL);
+  CREATE INDEX idx_views_project ON views(project_id, position);
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema>;

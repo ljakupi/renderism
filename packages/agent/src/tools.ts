@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
-import { addMessage, createApproval, emitEvent, resolveInProject, updateProject, waitForApproval } from "@renderism/core";
+import { addMessage, createApproval, editViews, emitEvent, listViews, resolveInProject, updateProject, VIEW_GROUPS, viewName, waitForApproval } from "@renderism/core";
 import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, renderView, setFinalRender, type Box } from "@renderism/render";
 import { z } from "zod";
 
 export const SERVER_NAME = "renderism";
 export const TOOL_NAMES = [
-  "look_at", "set_brief", "render_view", "set_final_render",
+  "look_at", "set_brief", "set_shot_list", "render_view", "set_final_render",
   "scene_info", "blender_exec", "blender_preview", "request_approval", "report_progress",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -143,6 +143,37 @@ export function projectTools(projectId: string, signal: AbortSignal) {
     },
   );
 
+  const setShotList = tool(
+    "set_shot_list",
+    "Name views of the design, sort them as exterior or interior, and propose their order (the order the user walks through them and the renders follow). `view` and the entries of `order` are a view's file exactly as the shot list in <project_state> gives it. Names and groups are stored for the views given; the others keep theirs. `order`, when given, lists every view of the project once. Whether a view is included is the user's decision and cannot be changed here.",
+    {
+      views: z.array(z.object({
+        view: z.string().describe("The view's file, e.g. inputs/ab12cd34-front.jpg"),
+        name: viewName.optional().describe("A short name for what the view shows, e.g. 'Street side' or 'Kitchen'"),
+        group: z.enum(VIEW_GROUPS).optional(),
+      })).max(200),
+      order: z.array(z.string()).max(200).optional().describe("Every view's file, in the new order"),
+    },
+    async ({ views, order }) => {
+      try {
+        const list = listViews(projectId);
+        const idOf = (file: string) => {
+          const view = list.find((candidate) => candidate.relPath === file);
+          if (!view) throw new Error(`${file} is not a view of the design in this project. Use the files listed under the shot list in <project_state>.`);
+          return view.id;
+        };
+        const edits = views.map(({ view, name, group }) => ({ id: idOf(view), name, group }));
+        if (order && order.length !== list.length) {
+          throw new Error(`The order must list all ${list.length} views of the project once; it lists ${order.length}.`);
+        }
+        const updated = editViews(projectId, edits, order?.map(idOf));
+        return { content: [text(`Shot list saved:\n${updated.map((view, i) => `${i + 1}. ${view.name}${view.group ? ` (${view.group})` : ""}${view.included ? "" : ", left out by the user"}`).join("\n")}`)] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   const renderViewTool = tool(
     "render_view",
     `Make a photoreal render of one view with the image model (paid, about $${ESTIMATED_PRICE_USD[WORKING_SIZE].toFixed(2)}, about 20 seconds). Renders are working size, about 1400 px wide: enough to judge and to show, and cheap to repeat. \`source\` is the image whose geometry must be kept: an uploaded view or a scene preview. The saved brief (scene and look) is added automatically, so \`view_notes\` only says what this frame shows and where. Returns the source and the render so you can compare them, plus a structure score.`,
@@ -232,7 +263,7 @@ export function projectTools(projectId: string, signal: AbortSignal) {
   );
 
   return {
-    look_at: lookAt, set_brief: setBrief, render_view: renderViewTool, set_final_render: setFinal,
+    look_at: lookAt, set_brief: setBrief, set_shot_list: setShotList, render_view: renderViewTool, set_final_render: setFinal,
     scene_info: sceneInfoTool, blender_exec: blenderExec, blender_preview: blenderPreview,
     request_approval: requestApproval, report_progress: reportProgress,
   } satisfies Record<ToolName, { name: string }>;
@@ -243,7 +274,7 @@ export function createProjectTools(projectId: string, signal: AbortSignal) {
   return createSdkMcpServer({
     name: SERVER_NAME,
     version: "0.1.0",
-    alwaysLoad: true, // nine tools: keep them in the prompt instead of behind tool search
+    alwaysLoad: true, // ten tools: keep them in the prompt instead of behind tool search
     tools: Object.values(projectTools(projectId, signal)),
   });
 }

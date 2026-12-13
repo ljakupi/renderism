@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
-  addArtifact, addCost, checkBudget, ensureProjectDirs, getArtifactByPath, listArtifacts, newId, registerJobHandler, requireProject,
+  addArtifact, addCost, checkBudget, ensureProjectDirs, getArtifactByPath, listArtifacts, newId, registerJobHandler, requireProject, viewOfSource,
   resolveInProject, runJob, updateArtifactMeta, type Job,
 } from "@renderism/core";
 import { z } from "zod";
@@ -62,6 +62,11 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     const payload = renderViewPayload.parse(job.payload);
     const projectId = job.projectId;
     const project = requireProject(projectId);
+    // Refused here, where every render is made, so no caller can render a view the user left out.
+    const view = viewOfSource(projectId, payload.source);
+    if (view && !view.included) {
+      throw new Error(`"${view.name}" was left out of the renders by the user, so it is not rendered. Carry on with the other views; the user can include it again in the list of views.`);
+    }
     ensureProjectDirs(projectId);
     const sourcePath = imagePath(projectId, payload.source);
 

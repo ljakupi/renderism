@@ -1,0 +1,156 @@
+// The shot list: one ordered list of a project's views that the user controls (issue #39). A view
+// has an identity of its own, so renaming or moving it changes nothing that points at it; renders
+// still find their view by its image (`relPath`, a render's meta.source).
+import { and, asc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db, schema } from "./db/client.ts";
+import { emitEvent } from "./events.ts";
+import { newId, now } from "./ids.ts";
+
+export const VIEW_GROUPS = ["exterior", "interior"] as const;
+export type ViewGroup = (typeof VIEW_GROUPS)[number];
+
+type ViewRow = typeof schema.views.$inferSelect;
+export type View = Omit<ViewRow, "group"> & { group: ViewGroup | null };
+
+/** The longest name a view may have, in characters. */
+export const MAX_VIEW_NAME = 120;
+
+export const viewName = z
+  .string()
+  .trim()
+  .min(1, "A view's name cannot be empty.")
+  .max(MAX_VIEW_NAME, `A view's name can be at most ${MAX_VIEW_NAME} characters long.`);
+
+/** What may change about one view. Whether it is included is the user's to decide (the agent's tool leaves it out). */
+export const viewPatch = z.object({
+  name: viewName.optional(),
+  group: z.enum(VIEW_GROUPS, { error: "A view is either exterior or interior." }).optional(),
+  included: z.boolean({ error: "Whether a view is included is true or false." }).optional(),
+});
+export type ViewPatch = z.input<typeof viewPatch>;
+
+const toGroup = (value: string | null): ViewGroup | null => VIEW_GROUPS.find((group) => group === value) ?? null;
+const fromRow = (row: ViewRow): View => ({ ...row, group: toGroup(row.group) });
+
+/**
+ * The name a view starts with: its file's name without the extension, hyphens and underscores read
+ * as spaces, the first letter a capital ("street-side.jpg" is "Street side").
+ */
+export function defaultViewName(filename: string): string {
+  const words = filename.replace(/\.[^.]+$/, "").replace(/[\s_-]+/g, " ").trim() || "View";
+  const characters = Array.from(words).slice(0, MAX_VIEW_NAME);
+  const [first = "", ...rest] = characters;
+  return (first.toUpperCase() + rest.join("")).trim();
+}
+
+const storedViews = (projectId: string): View[] =>
+  db().select().from(schema.views).where(eq(schema.views.projectId, projectId)).orderBy(asc(schema.views.position), asc(schema.views.createdAt)).all().map(fromRow);
+
+/**
+ * Bring the stored list in line with the project's uploads: every view of the design (an input of
+ * kind "snapshot") has exactly one view, at the end of the list when it is new, and a view whose
+ * upload is gone or is no longer a view of the design leaves the list. Returns whether anything changed.
+ */
+function syncViews(projectId: string): boolean {
+  const snapshots = db()
+    .select({ id: schema.inputs.id, filename: schema.inputs.filename, relPath: schema.inputs.relPath })
+    .from(schema.inputs)
+    .where(and(eq(schema.inputs.projectId, projectId), eq(schema.inputs.kind, "snapshot")))
+    // rowid breaks ties between uploads stored in the same millisecond.
+    .orderBy(asc(schema.inputs.createdAt), sql`rowid`)
+    .all();
+  const current = storedViews(projectId);
+  const snapshotIds = new Set(snapshots.map((input) => input.id));
+  const listed = new Set(current.map((view) => view.inputId));
+  const gone = current.filter((view) => view.inputId !== null && !snapshotIds.has(view.inputId));
+  const added = snapshots.filter((input) => !listed.has(input.id));
+  if (!gone.length && !added.length) return false;
+
+  let position = Math.max(-1, ...current.map((view) => view.position));
+  db().transaction((tx) => {
+    for (const view of gone) tx.delete(schema.views).where(eq(schema.views.id, view.id)).run();
+    for (const input of added) {
+      position += 1;
+      tx.insert(schema.views).values({
+        id: newId(), projectId, inputId: input.id, relPath: input.relPath, name: defaultViewName(input.filename),
+        group: null, position, included: true, createdAt: now(),
+      }).run();
+    }
+  });
+  return true;
+}
+
+/**
+ * The shot list, in its order. Every view of the design is in it exactly once; a project's
+ * existing uploads get theirs the first time it is read.
+ */
+export function listViews(projectId: string): View[] {
+  syncViews(projectId);
+  return storedViews(projectId);
+}
+
+/** Tell open pages the whole list, in its order. */
+const announce = (projectId: string, views: View[]) => emitEvent(projectId, { type: "views.updated", views });
+
+/** After the project's uploads changed: update the list, and tell open pages when it changed. */
+export function refreshViews(projectId: string) {
+  if (syncViews(projectId)) announce(projectId, storedViews(projectId));
+}
+
+/** The view rendered from `relPath`, if that image is a view of the project. */
+export const viewOfSource = (projectId: string, relPath: string): View | undefined =>
+  listViews(projectId).find((view) => view.relPath === relPath);
+
+/** One view's changes, by its id. */
+export type ViewEdit = ViewPatch & { id: string };
+
+/** The first problem of a refused change, as a sentence. */
+function parsed<T>(result: z.ZodSafeParseResult<T>): T {
+  if (result.success) return result.data;
+  throw new Error(result.error.issues[0]?.message ?? "That change to the view is not valid.");
+}
+
+/**
+ * Change several views and, with `order` (view ids), the list's order, all or nothing: anything
+ * refused is refused with a message before anything is stored. Returns the new list.
+ */
+export function editViews(projectId: string, edits: readonly ViewEdit[], order?: readonly string[]): View[] {
+  const current = listViews(projectId);
+  const known = new Set(current.map((view) => view.id));
+  const changes = edits.map(({ id, ...patch }) => {
+    if (!known.has(id)) throw new Error(`View ${id} not found in this project.`);
+    return { id, patch: parsed(viewPatch.safeParse(patch)) };
+  });
+  if (order && (order.length !== current.length || new Set(order).size !== order.length || !order.every((id) => known.has(id)))) {
+    throw new Error(`The new order must name every view of the project exactly once (${current.length} views).`);
+  }
+
+  db().transaction((tx) => {
+    for (const { id, patch } of changes) {
+      if (Object.keys(patch).length) tx.update(schema.views).set(patch).where(eq(schema.views.id, id)).run();
+    }
+    order?.forEach((id, position) => tx.update(schema.views).set({ position }).where(eq(schema.views.id, id)).run());
+  });
+  const views = storedViews(projectId);
+  announce(projectId, views);
+  return views;
+}
+
+/** One view by its id, or undefined when it is not (any longer) in a shot list. */
+export function getView(viewId: string): View | undefined {
+  const row = db().select().from(schema.views).where(eq(schema.views.id, viewId)).get();
+  return row ? fromRow(row) : undefined;
+}
+
+/** Rename a view, sort it as exterior or interior, or leave it out or include it again. */
+export function updateView(viewId: string, patch: ViewPatch): View {
+  const row = getView(viewId);
+  if (!row) throw new Error(`View ${viewId} not found.`);
+  const view = editViews(row.projectId, [{ ...patch, id: viewId }]).find((candidate) => candidate.id === viewId);
+  if (!view) throw new Error(`View ${viewId} not found.`);
+  return view;
+}
+
+/** Put the views in a new order: every view of the project exactly once. */
+export const reorderViews = (projectId: string, viewIds: readonly string[]): View[] => editViews(projectId, [], viewIds);

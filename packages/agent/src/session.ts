@@ -3,7 +3,7 @@ import { registerBlenderJobs } from "@renderism/blender";
 import { registerRenderJobs } from "@renderism/render";
 import {
   addCost, addMessage, clearAgentSession, costSummary, emitEvent, ensureProjectDirs, getAgentSessionId,
-  newId, requireProject, setAgentSessionId, stubSwitchedOn, touchProject, updateMessage,
+  listViews, newId, requireProject, setAgentSessionId, stubSwitchedOn, touchProject, updateMessage,
 } from "@renderism/core";
 import { projectHooks } from "./hooks.ts";
 import { MODEL, SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
@@ -207,13 +207,14 @@ async function consume(projectId: string, text: string, abort: AbortController, 
           const input = (block.input ?? {}) as Record<string, any>;
           // Progress is the status line and an approval is its own card: neither needs a tool row.
           if (name === "report_progress" || name === "request_approval") continue;
+          const summary = toolSummary(name, input, viewNamer(projectId));
           const row = addMessage({
             projectId, role: "tool", kind: "tool",
-            data: { name, status: "running", summary: toolSummary(name, input), code: name === "blender_exec" ? input.code : undefined },
+            data: { name, status: "running", summary, code: name === "blender_exec" ? input.code : undefined },
           });
           toolMessages.set(block.id, row.id);
           toolNames.set(block.id, name);
-          emitEvent(projectId, { type: "agent.status", running: true, activity: toolSummary(name, input) });
+          emitEvent(projectId, { type: "agent.status", running: true, activity: summary });
         }
       }
       return false;
@@ -268,7 +269,15 @@ const RESULT_NOTES: Record<string, string> = {
   error_max_budget_usd: `Paused: this turn reached its spending cap. Say "continue" to carry on, or raise the project budget.`,
 };
 
-function toolSummary(name: string, input: Record<string, any>): string {
+/** A view's name in the shot list, from the file a tool was given; undefined for a file that is not a view. */
+type ViewNamer = (file: unknown) => string | undefined;
+function viewNamer(projectId: string): ViewNamer {
+  const names = new Map(listViews(projectId).map((view) => [view.relPath, view.name]));
+  return (file) => (typeof file === "string" ? names.get(file) : undefined);
+}
+
+/** The tool log's line for a call. A call about a view names it by its name in the shot list, whatever the agent passed. */
+function toolSummary(name: string, input: Record<string, any>, nameOf: ViewNamer): string {
   switch (name) {
     case "blender_exec": return input.purpose || "Running a scene script";
     case "blender_preview": return input.label || (input.view === "top" ? "Top view preview" : "Preview");
@@ -276,10 +285,14 @@ function toolSummary(name: string, input: Record<string, any>): string {
     case "look_at": {
       const files: string[] = (input.images ?? []).map((i: any) => String(i.file ?? "").replace(/^inputs\/[0-9a-f]{8}-/, "").replace(/^\w+\//, ""));
       if (files.length > 1 && (input.images ?? []).every((i: any) => i.box)) return `Comparing ${files.length} details`;
-      return files.length === 1 ? `Looking at ${files[0]}` : `Looking at ${files.length} images`;
+      return files.length === 1 ? `Looking at ${nameOf(input.images[0]?.file) ?? files[0]}` : `Looking at ${files.length} images`;
     }
     case "set_brief": return input.views && !input.scene && !input.look ? "Mapping the views" : "Writing the render brief";
-    case "render_view": return `${input.fix ? "Correcting the render" : "Rendering"}${input.label ? `: ${input.label}` : ""}`;
+    case "render_view": {
+      const view = nameOf(input.source) ?? input.label;
+      return `${input.fix ? "Correcting the render" : "Rendering"}${view ? `: ${view}` : ""}`;
+    }
+    case "set_shot_list": return "Naming and ordering the views";
     case "set_final_render": return "Choosing the final version";
     default: return name;
   }

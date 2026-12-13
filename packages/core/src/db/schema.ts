@@ -99,3 +99,19 @@ export const messages = sqliteTable("messages", {
   data: text("data").notNull().default("{}"),
   createdAt: createdAt(),
 });
+
+/** The shot list: every view of a project, whatever its origin, with its name, group, place and whether it is rendered. */
+export const views = sqliteTable("views", {
+  id: id(),
+  projectId: projectId(),
+  /** The uploaded file the view comes from; null for views of other origins. */
+  inputId: text("input_id"),
+  /** The image the view is rendered from; a render's meta.source. */
+  relPath: text("rel_path").notNull(),
+  name: text("name").notNull(),
+  /** "exterior", "interior", or null until someone sorts it. */
+  group: text("view_group"),
+  position: integer("position").notNull(),
+  included: integer("included", { mode: "boolean" }).notNull().default(true),
+  createdAt: createdAt(),
+});
