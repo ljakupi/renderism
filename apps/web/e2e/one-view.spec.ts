@@ -276,9 +276,11 @@ async function toolKey(pattern: RegExp): Promise<string> {
   expect(tool, `the Render rail has a tool matching ${pattern}`).toBeTruthy();
   return tool!.shortcut;
 }
+/** Press a key with the focus on the page: a named key ("ArrowDown") as that key, a character ("+", "c") as typed. */
 async function pressKey(page: Page, key: string) {
   await blur(page);
-  await page.keyboard.type(key);
+  if (key.length > 1) await page.keyboard.press(key);
+  else await page.keyboard.type(key);
   await nextFrames(page);
 }
 /** The divider's position as a fraction of its range, from its aria values. */
@@ -1096,3 +1098,114 @@ test("notes: the agent's notes on the version shown are beside the render, not o
   const [image, box] = [await boxOf(renderImage(page), "the render"), await boxOf(note, "the note")];
   expect(overlaps(image, box), `the note (${show(box)}) is not over the render (${show(image)})`).toBe(false);
 });
+
+// =============================================================================================
+// Added after RED, at the coordinator's request, from the issue: the dialog viewer is removed, so
+// a render opened anywhere is looked at in One view; a tool that cannot work is absent or says why
+// (web-ui.md); and a view's state reads the same in One view as on its tile and in the panel (#59).
+// =============================================================================================
+
+/** Hand the page an event as if its event stream had delivered it. */
+async function deliver(page: Page, event: unknown) {
+  await page.evaluate((data) => {
+    const source = ((window as unknown as { __eventSources?: EventSource[] }).__eventSources ?? []).find((s) => s.readyState === EventSource.OPEN);
+    if (!source) throw new Error("the page has no open event stream");
+    source.dispatchEvent(new MessageEvent("message", { data }));
+  }, JSON.stringify(event));
+  await nextFrames(page);
+}
+/** A render job of a view, as the server announces it. */
+function renderJob(projectId: string, source: string, fields: Record<string, unknown>) {
+  return { id: `job-${Date.now().toString(36)}`, projectId, type: "render.view", payload: { source, label: "garden-side" }, result: null, error: null, message: "", progress: 0, createdAt: Date.now(), startedAt: null, finishedAt: null, ...fields };
+}
+
+test("open: a render chosen in the assistant's transcript opens in One view, showing that version", async ({ page, request }) => {
+  const { project, state } = await seed(request, "Open from the transcript", [["from-above.jpg", ABOVE_BYTES]], 2);
+  const view = inputNamed(state, "from-above.jpg");
+  const [first] = rendersOf(state, view); // the newest version is the chosen one; the first is not
+  await openRender(page, project.url);
+  const pictures = assistant(page).getByRole("button").filter({ has: page.locator("img") });
+  await expect(pictures, "the transcript shows both renders it made").toHaveCount(2);
+  await pictures.first().click();
+  await inOneView(page, ABOVE);
+  await showsVersion(page, first!);
+  await expect(page).toHaveURL(new RegExp(`[?&]view=${view.id}(&|$)`));
+});
+
+test("open: Deliver's Open shows the view's chosen render in One view", async ({ page, request }) => {
+  const { project, view, first } = await seedTwoVersions(request, "Open from Deliver");
+  await trackEventStreams(page);
+  await page.goto(`${project.url}?phase=deliver`);
+  await expect(canvas(page).getByRole("heading", { name: "Deliver", exact: true })).toBeVisible();
+  await ready(page);
+  await canvas(page).getByRole("button", { name: /\bopen\b/i }).first().click();
+  await expect(page).toHaveURL(/[?&]phase=render(&|$)/);
+  await inOneView(page, ABOVE);
+  await showsVersion(page, first);
+  await expect(page).toHaveURL(new RegExp(`[?&]view=${view.id}(&|$)`));
+});
+
+test("zoom: in All views the zoom tools cannot be used: absent from the rail or unavailable with a reason, and their keys change nothing", async ({ page, request }) => {
+  const { project } = await seed(request, "Zoom in All views", [["street-side.jpg", STREET_BYTES], ["from-above.jpg", ABOVE_BYTES]], 1);
+  await openRender(page, project.url);
+  const tileImage = tile(page, ABOVE).getByRole("img", { name: /^Render: / });
+  await loaded(tileImage);
+  const before = await boxOf(tileImage, "a tile's render");
+  const address = page.url();
+
+  for (const name of [/^Zoom in\b/i, /^Zoom out\b/i, /^(Zoom to )?Fit\b/i]) {
+    const button = railTool(page, name);
+    if ((await button.count()) === 0) continue; // absent is fine
+    await expect(button, `${name} says it cannot be used`).toHaveAttribute("aria-disabled", "true");
+    const label = (await button.getAttribute("aria-label")) ?? "";
+    const reason = ((await button.getAttribute("title")) ?? "").replace(label, "").replace(/\(\s*\S\s*\)/, "").trim();
+    expect(reason.split(/\s+/).filter((word) => /[a-z]{2,}/i.test(word)).length, `${name}: the tooltip says why ("${reason}")`).toBeGreaterThanOrEqual(3);
+    await button.click({ force: true });
+  }
+  for (const pattern of [/^zoom in\b/i, /^zoom in\b/i, /^zoom out\b/i, /^(zoom to )?fit\b/i]) await pressKey(page, await toolKey(pattern));
+  await page.waitForTimeout(500);
+  await expect(grid(page), "still on all views").toBeVisible();
+  expect(page.url(), "the address did not change").toBe(address);
+  expect(sameBox(await boxOf(tileImage, "a tile's render"), before), "nothing was zoomed").toBe(true);
+});
+
+for (const state of ["rendering", "failed"] as const) {
+  test(`no render: a view whose first render is ${state === "rendering" ? "running" : "failed"}, opened in One view, says so and offers no strip, compare or download that would do nothing`, async ({ page, request }) => {
+    const { project } = await seed(request, `One view, ${state}`, [["street-side.jpg", STREET_BYTES]], 1);
+    const garden = await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
+    const downloads: string[] = [];
+    page.on("download", (download) => downloads.push(download.url()));
+    await openRender(page, project.url);
+    const at = Date.now();
+    const error = "Input buffer contains unsupported image format";
+    await deliver(page, {
+      type: "job.updated",
+      job: renderJob(project.id, garden.relPath, state === "rendering"
+        ? { status: "running", progress: 0.4, startedAt: at }
+        : { status: "failed", error, startedAt: at - 2_000, finishedAt: at }),
+    });
+    await viewItem(page, GARDEN).click();
+    await inOneView(page, GARDEN);
+
+    if (state === "rendering") {
+      await expect(canvas(page), "the canvas says the view is being rendered").toContainText(/(rendering|being\s+rendered)\b/i);
+    } else {
+      const { failureReason } = await phases();
+      await expect(canvas(page), "the canvas says the render failed").toContainText(/failed\b/i);
+      await expect(canvas(page), "with its reason in plain words").toContainText(failureReason(error));
+    }
+    await expect(strip(page), "no versions strip").toHaveCount(0);
+    await expect(canvas(page).getByRole("button", { name: /4K|use this version|download/i }), "no control that needs a render").toHaveCount(0);
+    await expect(canvas(page).getByRole("link", { name: /download/i })).toHaveCount(0);
+    for (const name of [/^Compare\b/, /^Download\b/]) {
+      const button = railTool(page, name);
+      if ((await button.count()) === 0) continue; // absent is fine
+      await expect(button, `${name} in the rail says it cannot be used`).toHaveAttribute("aria-disabled", "true");
+    }
+    await pressKey(page, await toolKey(/^compare\b/i));
+    await pressKey(page, await toolKey(/^download\b/i));
+    await page.waitForTimeout(1_000);
+    await expect(divider(page), "compare did not open").toHaveCount(0);
+    expect(downloads, "nothing was saved").toEqual([]);
+  });
+}

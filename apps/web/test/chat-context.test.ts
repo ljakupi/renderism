@@ -51,21 +51,24 @@ const viewContextBlock = (about: About | null | undefined): string => {
   return exported.viewContextBlock!(about);
 };
 
+let renderCount = 0;
 /** A project with two views: the garden side with three versions, the street side with one. */
 async function project() {
   const id = core.createProject({ title: "Chat about a view" }).id;
   const add = (filename: string) => core.saveInput(id, { filename, mime: "image/jpeg", bytes: JPEG, kind: "snapshot", size: { width: 1480, height: 740 } });
   const garden = add("garden-side.jpg");
   const street = add("street-side.jpg");
-  const render = async (view: typeof garden, n: number) => {
+  const render = async (view: typeof garden) => {
     await pause(5); // each render its own moment, so the order of versions is certain
+    // Unique across projects, as the render job's own names are: a path names one render of one project.
+    const name = `renders/${(renderCount += 1).toString(16).padStart(8, "0")}`;
     return core.addArtifact({
-      projectId: id, kind: "render", relPath: `renders/${view.filename.slice(0, 6)}${n}aa.png`, label: view.filename.replace(/\.jpg$/, ""),
-      meta: { source: view.relPath, width: 1426, height: 713, web: `renders/${view.filename.slice(0, 6)}${n}aa.web.jpg` },
+      projectId: id, kind: "render", relPath: `${name}.png`, label: view.filename.replace(/\.jpg$/, ""),
+      meta: { source: view.relPath, width: 1426, height: 713, web: `${name}.web.jpg` },
     });
   };
-  const gardenVersions = [await render(garden, 1), await render(garden, 2), await render(garden, 3)];
-  const streetVersion = await render(street, 1);
+  const gardenVersions = [await render(garden), await render(garden), await render(garden)];
+  const streetVersion = await render(street);
   return { id, garden, street, gardenVersions, streetVersion };
 }
 
