@@ -17,11 +17,11 @@ export const fileUrl = (projectId: string, relPath: string) => `/api/projects/${
 /** A small JPEG of a view or a render, in one of the sizes of THUMBNAIL_SIZES (packages/render). */
 export const thumbUrl = (projectId: string, size: "panel" | "tile" | "tile-large", relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
 
-/** Have the browser save a file of the app, as a click on a download link would. */
-export function saveFile(href: string) {
+/** Have the browser save a file of the app, as a click on a download link would, under `name` when given. */
+export function saveFile(href: string, name = "") {
   const link = document.createElement("a");
   link.href = href;
-  link.download = "";
+  link.download = name;
   document.body.append(link);
   link.click();
   link.remove();

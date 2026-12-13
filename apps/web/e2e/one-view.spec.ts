@@ -541,10 +541,12 @@ test("assistant: the chip is there in One view, not in All views; removed, it is
 
 // =============================================================================================
 // Criterion: the old viewer dialog is gone: no render opens in a dialog anywhere in the app. A
-// render opened from the transcript or from Deliver is looked at in One view.
+// render opened from the transcript is looked at in One view. (Issue #61 replaced Deliver's
+// "Open" of a rendered row with "Download 4K" in the row; Deliver's "Open in Render" of a view
+// without a render is tested in e2e/deliver.spec.ts.)
 // =============================================================================================
 
-test("no dialog: a render chosen in the transcript or in Deliver opens in One view; the tiles, the switch, the views panel and Compare never open a dialog", async ({ page, request }) => {
+test("no dialog: a render chosen in the transcript opens in One view; the tiles, the switch, the views panel and Compare never open a dialog", async ({ page, request }) => {
   const { project, view, first, second } = await seedTwoVersions(request, "No viewer dialog");
   const noDialog = async (where: string) => {
     await page.waitForTimeout(600);
@@ -558,14 +560,6 @@ test("no dialog: a render chosen in the transcript or in Deliver opens in One vi
   await inOneView(page, ABOVE);
   await showsVersion(page, first);
   await expect(page).toHaveURL(inAddress(view));
-
-  // Deliver's Open shows the chosen version.
-  await page.goto(`${project.url}?phase=deliver`);
-  await expect(canvas(page).getByRole("heading", { name: "Deliver", exact: true })).toBeVisible();
-  await canvas(page).getByRole("button", { name: /\bopen\b/i }).first().click();
-  await expect(page).toHaveURL(/[?&]phase=render(&|$)/);
-  await inOneView(page, ABOVE);
-  await showsVersion(page, second);
 
   await openRender(page, project.url);
   await pressKey(page, await toolKey(/^compare\b/i));
