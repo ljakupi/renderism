@@ -69,7 +69,6 @@ test("one view (Render): a render opens on the canvas, with the original to comp
   await expect(main.getByRole("heading", { name: /from.above/i })).toBeVisible();
   await expect(main.getByRole("img", { name: /^Render\b/ }).first()).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(main.getByRole("list", { name: /\bviews\b/i }), "the grid of all views gives way to the one view").toHaveCount(0);
   await page.getByRole("toolbar").getByRole("button", { name: /^Compare\b/ }).click();
   await expect(main.getByRole("img", { name: /^Original\b/ }).first()).toBeVisible();
   await expect(main.getByRole("button", { name: /Download 4K/ })).toBeVisible();

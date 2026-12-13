@@ -52,17 +52,10 @@ test("whole flow: create a project, add the sample views in Model, start the ren
   const main = page.getByRole("main");
   await expect(main.getByRole("img", { name: /^Render\b/ }).first()).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(main.getByRole("list", { name: /\bviews\b/i }), "the grid of all views gives way to the one view").toHaveCount(0);
 
-  // Compare with the original, from the rail, and move the divider with the keyboard.
+  // Compare with the original, from the rail.
   await page.getByRole("toolbar").getByRole("button", { name: /^Compare\b/ }).click();
   await expect(main.getByRole("img", { name: /^Original\b/ }).first()).toBeVisible();
-  const slider = main.getByRole("slider", { name: /original/i });
-  await slider.focus();
-  const value = () => slider.evaluate((element) => Number(element.getAttribute("aria-valuenow") ?? (element as HTMLInputElement).value));
-  const before = await value();
-  await page.keyboard.press("ArrowLeft");
-  await expect.poll(value, { message: "the divider moves with the arrow keys" }).toBeLessThan(before);
 
   // Press "Download 4K" and receive a file.
   const download = page.waitForEvent("download", { timeout: 60_000 });

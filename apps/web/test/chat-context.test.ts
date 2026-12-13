@@ -178,3 +178,29 @@ test("chat route: a render that is not a render of this project is refused with 
   }
   assert.deepEqual(userTexts(id), [], "nothing was stored");
 });
+
+// ---------------------------------------------------------------------------------------------
+// A version's number is the same everywhere and for good: on the page (the state it is sent,
+// numbered by viewRenders in lib/render-states.ts, as the tiles, the strip, the chip and the
+// address do) and for the agent, however many newer renders other views have.
+// ---------------------------------------------------------------------------------------------
+
+test("version numbers: with more newer renders of other views than any list holds, a view's versions keep their numbers, and the agent is told the number the page shows", async () => {
+  const { id, garden, street, gardenVersions } = await project();
+  // 1,050 newer renders of the other view: more than the page's 200 newest and the 1,000 newest.
+  for (let n = 0; n < 1_050; n++) {
+    const name = `renders/${(renderCount += 1).toString(16).padStart(8, "0")}`;
+    core.addArtifact({ projectId: id, kind: "render", relPath: `${name}.png`, label: "street-side", meta: { source: street.relPath, width: 1426, height: 713, web: `${name}.web.jpg` } });
+  }
+  const { projectState } = await import("../lib/state.ts");
+  const { viewRenders } = await import("../lib/render-states.ts");
+  const state = projectState(core.requireProject(id));
+  const { renders } = viewRenders(garden, state.artifacts);
+  assert.deepEqual(renders.map((render) => render.relPath), gardenVersions.map((render) => render.relPath), "the page is sent every version of the view, oldest first");
+
+  const second = gardenVersions[1]!;
+  const shown = renders.findIndex((render) => render.relPath === second.relPath) + 1;
+  assert.equal(shown, 2, "the page numbers the second render version 2");
+  const prompt = await promptOf(id, { text: TEXT, about: { render: second.relPath } });
+  assert.ok(prompt.includes(viewContextBlock({ view: "garden-side.jpg", version: shown, render: second.relPath })), `the agent is told version ${shown}, as the page shows:\n${prompt.slice(-400)}`);
+});
