@@ -337,6 +337,9 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   useEffect(() => {
     latestList.current = shotList;
   }, [shotList]);
+  // New orders are sent one after another: two requests in flight could arrive in the other order
+  // and leave the first move stored last.
+  const orderSent = useRef<Promise<unknown>>(Promise.resolve());
   const listActions = useMemo((): ShotListActions => {
     const call = changer(setListError);
     const patch = (listId: string, json: { name?: string; group?: ViewGroup; included?: boolean }) =>
@@ -357,9 +360,13 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
         const moved = order.flatMap((id) => byId.get(id) ?? []);
         latestList.current = moved;
         dispatch({ type: "views.updated", views: moved });
-        void call(async () => {
-          await api(`/api/projects/${projectId}/views`, { method: "PATCH", json: { order } });
-        }).then((stored) => {
+        const sent = orderSent.current.then(() =>
+          call(async () => {
+            await api(`/api/projects/${projectId}/views`, { method: "PATCH", json: { order } });
+          }),
+        );
+        orderSent.current = sent;
+        void sent.then((stored) => {
           if (stored || latestList.current !== moved) return;
           latestList.current = before;
           dispatch({ type: "views.updated", views: before });
