@@ -1,4 +1,5 @@
 import type { ProjectEvent } from "@renderism/core";
+import { keepJobs } from "./render-states";
 import type { ProjectState } from "./state";
 
 export type ViewState = ProjectState & {
@@ -43,7 +44,7 @@ export function reduce(state: ViewState, action: Action): ViewState {
     case "agent.status":
       return { ...state, agent: { running: action.running, activity: action.activity }, streaming: action.running ? state.streaming : {} };
     case "job.updated":
-      return { ...state, jobs: upsert(state.jobs, action.job, "start").slice(0, 30) };
+      return { ...state, jobs: keepJobs(upsert(state.jobs, action.job, "start")) };
     case "artifact.created":
       return { ...state, artifacts: upsert(state.artifacts, action.artifact, "start") };
     case "approval.updated":

@@ -23,6 +23,15 @@ export function rendersOf(view: InputFile, artifacts: readonly Artifact[]): Arti
   return oldestFirst(artifacts.filter((artifact) => artifact.kind === "render" && artifact.meta.source === view.relPath));
 }
 
+export type ViewRenders = { renders: Artifact[]; chosen: Artifact | null; /** The chosen render's place among the renders, from 1; 0 without renders. */ version: number };
+
+/** The view's renders, oldest first, and the chosen one: the one marked final, else the newest. */
+export function viewRenders(view: InputFile, artifacts: readonly Artifact[]): ViewRenders {
+  const renders = rendersOf(view, artifacts);
+  const chosen = renders.find((render) => render.meta.final) ?? renders.at(-1) ?? null;
+  return { renders, chosen, version: chosen ? renders.indexOf(chosen) + 1 : 0 };
+}
+
 /** The view's render jobs, oldest first; making a 4K version is not one of them. */
 function renderJobsOf(view: InputFile, jobs: readonly Job[]): Job[] {
   return oldestFirst(jobs.filter((job) => job.type === "render.view" && payloadText(job, "source") === view.relPath));
@@ -44,15 +53,32 @@ export function viewRenderState(view: InputFile, artifacts: readonly Artifact[],
   const viewJobs = renderJobsOf(view, jobs);
   if (viewJobs.some(isActive)) return { key: "rendering", label: "Rendering" };
 
-  const renders = rendersOf(view, artifacts);
+  const { renders, version } = viewRenders(view, artifacts);
   const latest = viewJobs.at(-1);
   if (latest?.status === "failed" && !renders.some((render) => render.createdAt > latest.createdAt)) {
     return { key: "failed", label: "Failed", reason: failureReason(latest.error) };
   }
   if (renders.length === 0) return { key: "not-rendered", label: "Not rendered" };
+  return { key: "rendered", label: "Rendered", version, versions: renders.length };
+}
 
-  const chosen = renders.find((render) => render.meta.final);
-  return { key: "rendered", label: "Rendered", version: chosen ? renders.indexOf(chosen) + 1 : renders.length, versions: renders.length };
+/** How many of the newest jobs the page keeps, besides the latest render of each view. */
+export const RECENT_JOBS = 30;
+
+/**
+ * The jobs the page holds (newest first): the newest few, and the latest render of every view
+ * however old, so a view whose last render failed long ago still says so.
+ */
+export function keepJobs(jobs: Job[]): Job[] {
+  const latestOf = new Set<string>();
+  const kept = jobs.filter((job, index) => {
+    const source = job.type === "render.view" ? payloadText(job, "source") : "";
+    const latest = source !== "" && !latestOf.has(source);
+    if (latest) latestOf.add(source);
+    return index < RECENT_JOBS || latest;
+  });
+  // The same list when nothing was left out, so what shows it does not re-render.
+  return kept.length === jobs.length ? jobs : kept;
 }
 
 /** "All" with the number of views, then one filter per state that at least one view is in, with its count. */
@@ -66,8 +92,15 @@ export function renderFilters(states: readonly RenderState[]): RenderFilter[] {
   return filters;
 }
 
-/** Below this share done, too little of a render has run to say how long the rest takes. */
+/** Below this share done, too little of a render has run to say how long the rest takes from its pace. */
 const KNOWN_FROM = 0.25;
+
+/** A number of seconds as the time left, in plain words. */
+export function secondsLeft(seconds: number): string {
+  if (seconds < 5) return "a few seconds left";
+  if (seconds < 90) return `about ${Math.ceil(seconds / 5) * 5} s left`;
+  return `about ${Math.round(seconds / 60)} min left`;
+}
 
 /**
  * About how long a running render still needs, from how long it has run and how far it is; null
@@ -76,8 +109,15 @@ const KNOWN_FROM = 0.25;
 export function timeLeft(job: Pick<Job, "status" | "progress" | "startedAt">, now: number): string | null {
   if (job.status !== "running" || job.startedAt === null || job.progress < KNOWN_FROM || job.progress >= 1) return null;
   const elapsed = Math.max(0, now - job.startedAt) / 1000;
-  const seconds = (elapsed * (1 - job.progress)) / job.progress;
-  if (seconds < 5) return "a few seconds left";
-  if (seconds < 90) return `about ${Math.ceil(seconds / 5) * 5} s left`;
-  return `about ${Math.round(seconds / 60)} min left`;
+  return secondsLeft((elapsed * (1 - job.progress)) / job.progress);
+}
+
+/**
+ * The seconds a job's own status line says its current step takes, such as "Rendering (about 20
+ * seconds)" from packages/render/src/jobs.ts; null when it says none.
+ */
+export function statedSeconds(message: string): number | null {
+  const [, figure, unit] = /\babout (\d+) (second|minute)s?\b/i.exec(message) ?? [];
+  if (!figure || !unit) return null;
+  return Number(figure) * (unit.toLowerCase() === "minute" ? 60 : 1);
 }
