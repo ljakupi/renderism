@@ -223,7 +223,7 @@ for (const how of ["removed", "turned into a reference photo"] as const) {
     await openPhase(page, project.url, "look", "Look");
     await expect(canvas(page).getByRole("link", { name: /street.side/i }).or(canvas(page).getByRole("button", { name: /street.side/i })).filter({ has: page.locator("img[src*='renders'], img[srcset*='renders']") }), "the render of a view that is gone is not shown").toHaveCount(0);
     expect(await emptyLists(page), "an empty list on the Look canvas").toEqual([]);
-    await expect(canvas(page).getByRole("heading", { name: /^renders?\b/i }), "no heading over renders that are not there").toHaveCount(0);
+    await expect(canvas(page).getByRole("heading", { name: /^(sample\s+)?renders?\b/i }), "no heading over renders that are not there").toHaveCount(0);
     const wayOn = startAction(page).or(canvas(page).getByRole("link", { name: /render|model/i }));
     await expect(wayOn.first(), "the start action, or a link that leads on").toBeVisible();
   });
