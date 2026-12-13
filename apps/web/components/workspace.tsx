@@ -193,11 +193,12 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const stateKey = JSON.stringify(states[oneViewIndex] ?? null);
   // Taken anew only when what it says changes; an object with the same content may stay in its place.
   const oneViewState = useMemo((): RenderState | null => states[oneViewIndex] ?? null, [stateKey]);
+  const oneViewName = oneViewView ? listed.get(oneViewView.id)?.name : undefined;
   const oneViewRenders = useMemo(() => (oneViewView ? viewRenders(oneViewView, artifacts) : null), [oneViewView, artifacts]);
   const oneViewEntry = useMemo((): OneViewEntry | null => {
     if (!oneViewView || !oneViewState || !oneViewRenders) return null;
-    return { view: oneViewView, state: oneViewState, ...oneViewRenders };
-  }, [oneViewView, oneViewState, oneViewRenders]);
+    return { view: oneViewView, name: oneViewName ?? oneViewView.filename, state: oneViewState, ...oneViewRenders };
+  }, [oneViewView, oneViewName, oneViewState, oneViewRenders]);
   const shown = oneViewEntry ? shownRender(oneViewEntry, version) : null;
 
   // Read when a view is opened, so the handlers given to every tile stay the same while renders arrive.
@@ -235,7 +236,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     (id: string) => hrefFor(phase === "render" ? { phase, view: id, one: true, version: null } : { view: id }),
     [phase, hrefFor],
   );
-  const aboutView = oneViewEntry ? (listed.get(oneViewEntry.view.id)?.name ?? oneViewEntry.view.filename) : undefined;
+  const aboutView = oneViewEntry?.name;
   const aboutVersion = oneViewEntry && shown ? oneViewEntry.renders.indexOf(shown) + 1 : 0;
   const aboutRender = shown?.relPath;
   const about = useMemo(
@@ -387,11 +388,12 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
 
         <div className="relative flex min-w-0 flex-1">
           <main className={cx("min-w-0 flex-1 overflow-y-auto px-6 py-5", empty && "drafting-grid", oneViewEntry && "flex flex-col")}>
-            {phase === "model" && <ModelCanvas project={project} inputs={inputs} previews={previews} uploads={uploads} actions={modelActions} error={modelError} />}
+            {phase === "model" && <ModelCanvas project={project} inputs={inputs} views={views} listed={listed} previews={previews} uploads={uploads} actions={modelActions} error={modelError} />}
             {phase === "look" && (
               <LookCanvas
                 project={project}
                 views={views}
+                listed={listed}
                 references={references}
                 groups={groups}
                 uploads={uploads}
@@ -406,6 +408,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
               <RenderCanvas
                 projectId={projectId}
                 views={views}
+                listed={listed}
                 artifacts={artifacts}
                 jobs={jobs}
                 states={states}

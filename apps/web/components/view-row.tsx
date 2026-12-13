@@ -38,18 +38,17 @@ type Props = {
   actions: ShotListActions;
 };
 
-/** A small icon button of a row: its label is its name and its tooltip. */
-function RowButton({ label, onClick, pressed, children }: { label: string; onClick: () => void; pressed?: boolean; children: ReactNode }) {
+/** A small icon button of a row: its label is its name and its tooltip. `compact` for the controls shown on hover. */
+function RowButton({ label, onClick, compact, children }: { label: string; onClick: () => void; compact?: boolean; children: ReactNode }) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
-      aria-pressed={pressed}
       onClick={onClick}
       className={cx(
-        "flex size-7 shrink-0 items-center justify-center rounded-lg transition-colors",
-        pressed ? "bg-accent-soft text-accent" : "text-ink-faint hover:bg-sunken hover:text-ink",
+        "flex shrink-0 items-center justify-center rounded-lg text-ink-faint transition-colors hover:bg-sunken hover:text-ink",
+        compact ? "size-6" : "size-7",
       )}
     >
       {children}
@@ -85,25 +84,28 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, act
           </span>
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
             <span className={cx("truncate text-[13px] font-medium", leftOut && "text-ink-soft")} title={row.name}>{row.name}</span>
-            <span className="figures truncate text-xs text-ink-faint">{leftOut ? "Left out of the renders" : row.state}</span>
+            <span className="figures truncate text-xs text-ink-faint">{leftOut ? "Left out" : row.state}</span>
           </span>
         </a>
       )}
 
       {listId && !editing && (
         <>
-          {/* Shown on hover or focus, over the end of the name: renaming and moving are occasional. */}
-          <span className="absolute right-9 top-1/2 flex -translate-y-1/2 items-center rounded-lg border border-line bg-surface opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
-            <RowButton label={`Rename ${row.name}`} onClick={() => setEditing(true)}>
+          {/*
+            Shown on hover or focus, over the end of the name only (at most three 24 px buttons in the
+            right half of the row), so a click on the middle of the row still selects the view.
+          */}
+          <span className="pointer-events-none absolute right-[30px] top-1/2 flex -translate-y-1/2 items-center rounded-lg bg-surface opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100">
+            <RowButton label={`Rename ${row.name}`} compact onClick={() => setEditing(true)}>
               <Pencil className="size-4" aria-hidden />
             </RowButton>
             {canMove.up && (
-              <RowButton label={`Move ${row.name} up`} onClick={() => actions.move(listId, -1)}>
+              <RowButton label={`Move ${row.name} up`} compact onClick={() => actions.move(listId, -1)}>
                 <ChevronUp className="size-4" aria-hidden />
               </RowButton>
             )}
             {canMove.down && (
-              <RowButton label={`Move ${row.name} down`} onClick={() => actions.move(listId, 1)}>
+              <RowButton label={`Move ${row.name} down`} compact onClick={() => actions.move(listId, 1)}>
                 <ChevronDown className="size-4" aria-hidden />
               </RowButton>
             )}
@@ -155,7 +157,7 @@ function RenameForm({ row, listId, actions, onDone }: FormProps) {
   }
 
   return (
-    <div onBlur={onBlur} className="min-w-0 flex-1 rounded-xl border border-accent bg-surface p-1.5">
+    <div onBlur={onBlur} className="min-w-0 flex-1 rounded-xl border border-line bg-surface p-1.5">
       <input
         autoFocus
         value={name}
@@ -164,7 +166,7 @@ function RenameForm({ row, listId, actions, onDone }: FormProps) {
         onKeyDown={onKeyDown}
         onFocus={(event) => event.target.select()}
         aria-label={`Name of ${row.name}`}
-        className="h-7 w-full rounded-lg border border-line-strong bg-surface px-2 text-[13px] text-ink outline-none focus:border-accent"
+        className="h-7 w-full rounded-lg border border-line-strong bg-surface px-2 text-[13px] text-ink"
       />
       <div role="group" aria-label="Outside or inside" className="mt-1.5 flex items-center gap-1">
         <GroupChoice label="Outside" on={row.group === "exterior"} onClick={() => actions.setGroup(listId, "exterior")}>

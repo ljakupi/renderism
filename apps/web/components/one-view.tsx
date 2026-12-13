@@ -13,7 +13,8 @@ import { VersionsStrip } from "./versions-strip";
 import { ViewFrame, type Picture, type ZoomControls } from "./view-frame";
 
 /** A view as One view shows it: the view, its renders and where it stands. */
-export type OneViewEntry = ViewRenders & { view: InputFile; state: RenderState };
+/** `name` is the view's name in the shot list. */
+export type OneViewEntry = ViewRenders & { view: InputFile; name: string; state: RenderState };
 
 type Hires = { relPath: string; width: number; height: number };
 
@@ -85,12 +86,12 @@ export const OneView = memo(function OneView({ projectId, entry, version, compar
   const [sharpFor, setSharpFor] = useState<string | null>(null);
   const sharp = render !== null && hires !== null && sharpFor === render.relPath;
 
-  const original: Picture = { src: fileUrl(projectId, view.relPath), alt: `Original: ${view.filename}` };
+  const original: Picture = { src: fileUrl(projectId, view.relPath), alt: `Original: ${entry.name}` };
   const width = (render ? numberOf(render.meta.width) : numberOf(view.width)) ?? 16;
   const height = (render ? numberOf(render.meta.height) : numberOf(view.height)) ?? 9;
   const file = sharp && hires ? hires : { width, height };
   const next: Shown = render
-    ? { picture: { src: fileUrl(projectId, sharp && hires ? hires.relPath : webOf(render)), alt: `Render: ${view.filename}, version ${number}` }, width, height }
+    ? { picture: { src: fileUrl(projectId, sharp && hires ? hires.relPath : webOf(render)), alt: `Render: ${entry.name}, version ${number}` }, width, height }
     : { picture: original, width, height };
   const shown = useDecoded(next);
   const needSharper = useCallback(() => {
@@ -121,7 +122,7 @@ export const OneView = memo(function OneView({ projectId, entry, version, compar
     <div className="@container flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-56">
-          <h2 className="display truncate text-[30px]" title={view.filename}>{view.filename}</h2>
+          <h2 className="display truncate text-[30px]" title={entry.name}>{entry.name}</h2>
           <p className="figures mt-1 truncate text-[13px] text-ink-soft">
             {render ? `Version ${number} of ${renders.length} · ${file.width} × ${file.height} px` : notRenderedLine(state)}
           </p>

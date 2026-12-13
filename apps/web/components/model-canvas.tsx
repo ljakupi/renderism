@@ -2,7 +2,7 @@
 
 import { Box, Images, Trash2 } from "lucide-react";
 import { memo, useMemo, useSyncExternalStore, type ReactNode } from "react";
-import type { Artifact, InputFile, Project } from "@renderism/core";
+import type { Artifact, InputFile, Project, View } from "@renderism/core";
 import { fileExtension } from "@renderism/core/files";
 import { count, fileSize } from "@/lib/client";
 import type { FileSection } from "@/lib/model-files";
@@ -18,7 +18,17 @@ export type ModelActions = SheetActions & { chooseModelFile: () => void };
 /** Views are the images of the design; model files are everything else the user brings, except reference photos (Look). */
 export const isModelFile = (input: InputFile) => input.kind !== "snapshot" && input.kind !== "reference";
 
-type Props = { project: Project; inputs: InputFile[]; previews: Artifact[]; uploads: Uploads; actions: ModelActions; error: string };
+type Props = {
+  project: Project;
+  inputs: InputFile[];
+  /** The views of the design, in the order of the shot list, and each one's place in it by its upload. */
+  views: InputFile[];
+  listed: ReadonlyMap<string, View>;
+  previews: Artifact[];
+  uploads: Uploads;
+  actions: ModelActions;
+  error: string;
+};
 
 /** Whether files are being added to a section. Changes only when the first arrives or the last leaves, not with progress. */
 function useAdding(uploads: Uploads, section: FileSection): boolean {
@@ -27,10 +37,9 @@ function useAdding(uploads: Uploads, section: FileSection): boolean {
 }
 
 /** Model: everything the user brings. The views as a contact sheet, and the model file as a card. */
-export const ModelCanvas = memo(function ModelCanvas({ project, inputs, previews, uploads, actions, error }: Props) {
+export const ModelCanvas = memo(function ModelCanvas({ project, inputs, views, listed, previews, uploads, actions, error }: Props) {
   const addingViews = useAdding(uploads, "view");
   const addingModelFiles = useAdding(uploads, "model-file");
-  const views = useMemo(() => inputs.filter((input) => input.kind === "snapshot"), [inputs]);
   const modelFiles = useMemo(() => inputs.filter(isModelFile), [inputs]);
   const empty = views.length === 0 && modelFiles.length === 0 && !addingViews && !addingModelFiles;
   const summary = views.length + modelFiles.length > 0
@@ -45,7 +54,7 @@ export const ModelCanvas = memo(function ModelCanvas({ project, inputs, previews
         <StartScreen chooseViews={actions.choose} chooseModelFile={actions.chooseModelFile} />
       ) : (
         <div className="space-y-8">
-          <ContactSheet projectId={project.id} views={views} uploads={uploads} actions={actions} />
+          <ContactSheet projectId={project.id} views={views} listed={listed} uploads={uploads} actions={actions} />
           {(modelFiles.length > 0 || addingModelFiles) && <ModelFiles files={modelFiles} uploads={uploads} onRemove={actions.remove} />}
         </div>
       )}

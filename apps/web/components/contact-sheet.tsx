@@ -2,9 +2,10 @@
 
 import { ArrowLeftRight, Images, Trash2, Upload } from "lucide-react";
 import { memo, useRef, useState } from "react";
-import type { InputFile } from "@renderism/core";
+import type { InputFile, View, ViewGroup } from "@renderism/core";
 import { thumbUrl } from "@/lib/client";
 import { placeOf } from "@/lib/focus";
+import { groupLabel } from "@/lib/shot-list";
 import type { Uploads } from "@/lib/uploads";
 import { PendingTiles, TILE } from "./pending-tiles";
 import { tileBox, tileSources, useTileImageWidth } from "./tile-images";
@@ -21,10 +22,10 @@ export type SheetActions = {
   choose: () => void;
 };
 
-type Props = { projectId: string; views: InputFile[]; uploads: Uploads; actions: SheetActions };
+type Props = { projectId: string; views: InputFile[]; listed: ReadonlyMap<string, View>; uploads: Uploads; actions: SheetActions };
 
 /** The views as a contact sheet: one tile per view, a tile per file being added, and the drop tile last. */
-export const ContactSheet = memo(function ContactSheet({ projectId, views, uploads, actions }: Props) {
+export const ContactSheet = memo(function ContactSheet({ projectId, views, listed, uploads, actions }: Props) {
   const list = useRef<HTMLUListElement>(null);
   const imageWidth = useTileImageWidth(list);
   return (
@@ -35,7 +36,7 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, uploa
       </div>
       <ul ref={list} aria-labelledby="views-heading" className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5">
         {views.map((view, index) => (
-          <ViewTile key={view.id} projectId={projectId} view={view} eager={index < EAGER} imageWidth={imageWidth} actions={actions} />
+          <ViewTile key={view.id} projectId={projectId} view={view} group={listed.get(view.id)?.group ?? null} eager={index < EAGER} imageWidth={imageWidth} actions={actions} />
         ))}
         <PendingTiles uploads={uploads} section="view" />
         <li className="self-stretch">
@@ -53,9 +54,9 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, uploa
   );
 });
 
-type TileProps = { projectId: string; view: InputFile; eager: boolean; imageWidth: number | null; actions: SheetActions };
+type TileProps = { projectId: string; view: InputFile; group: ViewGroup | null; eager: boolean; imageWidth: number | null; actions: SheetActions };
 
-const ViewTile = memo(function ViewTile({ projectId, view, eager, imageWidth, actions }: TileProps) {
+const ViewTile = memo(function ViewTile({ projectId, view, group, eager, imageWidth, actions }: TileProps) {
   const { ratio, contain } = tileBox(view);
   const [failed, setFailed] = useState(false);
   const item = useRef<HTMLLIElement>(null);
@@ -67,31 +68,34 @@ const ViewTile = memo(function ViewTile({ projectId, view, eager, imageWidth, ac
 
   return (
     <li ref={item} className={`${TILE} border-line`}>
-      <button type="button" onClick={() => actions.open(view.relPath)} aria-label={`Open ${view.filename}`} className="block w-full rounded-md">
-        {failed ? (
-          <span className="flex w-full flex-col items-center justify-center gap-1.5 rounded-md bg-sunken text-[13px] text-ink-faint" style={{ aspectRatio: ratio }}>
-            <Images className="size-4" aria-hidden />
-            This image can&apos;t be shown
-          </span>
-        ) : (
-          // The box comes from the stored size, so it stands before there is anything to load into it.
-          // `loading`, `sizes` and `srcSet` come before `src`, so the browser has them when it chooses the file.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            loading={eager ? "eager" : "lazy"}
-            decoding="async"
-            sizes={imageWidth === null ? undefined : `${imageWidth}px`}
-            srcSet={imageWidth === null ? undefined : tileSources(projectId, view.relPath, imageWidth)}
-            src={imageWidth === null ? undefined : thumbUrl(projectId, "tile", view.relPath)}
-            alt=""
-            width={view.width ?? undefined}
-            height={view.height ?? undefined}
-            onError={() => setFailed(true)}
-            className="block h-auto w-full rounded-md bg-sunken"
-            style={{ aspectRatio: ratio, objectFit: contain ? "contain" : "cover" }}
-          />
-        )}
-      </button>
+      <div className="relative">
+        <button type="button" onClick={() => actions.open(view.relPath)} aria-label={`Open ${view.filename}`} className="block w-full rounded-md">
+          {failed ? (
+            <span className="flex w-full flex-col items-center justify-center gap-1.5 rounded-md bg-sunken text-[13px] text-ink-faint" style={{ aspectRatio: ratio }}>
+              <Images className="size-4" aria-hidden />
+              This image can&apos;t be shown
+            </span>
+          ) : (
+            // The box comes from the stored size, so it stands before there is anything to load into it.
+            // `loading`, `sizes` and `srcSet` come before `src`, so the browser has them when it chooses the file.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              loading={eager ? "eager" : "lazy"}
+              decoding="async"
+              sizes={imageWidth === null ? undefined : `${imageWidth}px`}
+              srcSet={imageWidth === null ? undefined : tileSources(projectId, view.relPath, imageWidth)}
+              src={imageWidth === null ? undefined : thumbUrl(projectId, "tile", view.relPath)}
+              alt=""
+              width={view.width ?? undefined}
+              height={view.height ?? undefined}
+              onError={() => setFailed(true)}
+              className="block h-auto w-full rounded-md bg-sunken"
+              style={{ aspectRatio: ratio, objectFit: contain ? "contain" : "cover" }}
+            />
+          )}
+        </button>
+        {group && <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-surface px-2 py-px text-xs text-ink-soft">{groupLabel(group)}</span>}
+      </div>
       <div className="flex items-start gap-0.5 pb-0.5 pl-1.5 pt-2">
         <div className="min-w-0 flex-1 leading-tight">
           <p className="truncate text-[13px] font-medium" title={view.filename}>{view.filename}</p>

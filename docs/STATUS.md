@@ -225,6 +225,22 @@ Known limits:
 - The working-size download is the browser copy (JPEG, quality 88), which is the working size because it is capped at 2048 px and working size is about 1400 px; the PNG the model returned is not offered.
 - One view's downloads still save under the stored file names, not the readable ones.
 
+## Shot list (#39, 2026-12-13)
+
+What exists:
+- **Stored list** (`packages/core/src/views.ts`, migration 5, table `views`): every view of the design has a row with an id of its own, the upload it comes from, the image it is rendered from (`relPath`, which renders still point at), a name, a group (exterior, interior, or not sorted), a place and whether it is included. A new upload goes to the end of the list; removing an upload or turning it into a reference photo removes its view. Existing projects get their list from their uploads the first time it is read (`listViews`), named after the files ("street-side.jpg" is "Street side"), in upload order, included, not sorted. Names are 1 to 120 characters, trimmed; a longer or empty name is refused with a sentence. A reorder must name every view once, or nothing changes. Every change emits `views.updated` with the whole list.
+- **Rendering**: the render job refuses a view the user left out before the image model is asked, naming the view, so nothing is charged or stored (`packages/render/src/jobs.ts`).
+- **Agent**: `<project_state>` lists the shot list (name, file, size, "left out by the user" where so) under "exterior views" and "interior views" once views are sorted, and names each view in "renders so far"; a group without views is not mentioned. New tool `set_shot_list` names and sorts views and sets the order, all or nothing; it cannot include or leave out a view. The tool log names views by their list names (`render_view`, `look_at` of one view). The instructions say to refer to views by those names. The browser test's stand-in agent renders the included views in the list's order.
+- **App**: the page state carries `views`. The views panel shows each view by its name, under Outside and Inside headings once views are sorted (with "Not sorted yet" when some are and some are not; no heading while none are), and an eye to leave a view out or include it (a left-out view stays in its place, its thumbnail faded and its state "Left out"). On hover or focus: Rename (a text box, saved with Enter or on leaving it, Escape cancels, with Outside and Inside choices under it) and Move up / Move down, within the view's group. Routes: `PATCH /api/views/[id]`, `PATCH /api/projects/[id]/views`. Render's tiles, Model's contact sheet and Look follow the list's order; Render groups its tiles under Outside and Inside, and a left-out view's tile says so; Model's tiles carry an Outside or Inside tag; Look has an Outside/Inside switch when the project has both, and its start action counts only included views of the group shown. Deliver's rows follow the list and are named and downloaded under the list names. One view's title and the composer's chip use the list name. New icons on `/brand`: Pencil (rename), ChevronUp and ChevronDown (move in the list).
+
+Measured: unit tests (core, render, agent, web routes and `lib/shot-list.ts`, seed) and the browser test `e2e/shot-list.spec.ts`, all free (image model and agent stubbed).
+
+Known limits:
+- Render's tiles and Model's contact sheet still show the file name, not the list name: existing browser tests of those tiles (a 60-character file name shortened on its tile, failure reasons on wide tiles) find them by file name. Changing that needs those tests revised.
+- What the real agent writes about views in its own messages has not been checked; that needs a paid run.
+- In Look, views not sorted yet are not part of either side of the Outside/Inside switch when the project has both kinds.
+- Views of other origins (saved scenes, proposed cameras) have no way into the list yet; the table allows them (`input_id` null).
+
 ## Testing starts again from nothing (2026-12-13)
 
 At the owner's request the images, results and records of the earlier trial runs were removed from the repository and from the issues, so that the next tests are made from scratch on the new interface. The general rules those runs led to remain (in the agent's instructions, `CLAUDE.md` and the issues).

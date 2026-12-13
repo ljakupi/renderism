@@ -2,9 +2,10 @@
 
 import { useSearchParams } from "next/navigation";
 import { memo, useMemo, useRef } from "react";
-import type { Artifact, InputFile, Job } from "@renderism/core";
+import type { Artifact, InputFile, Job, View } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
 import { activeRenderJob, renderFilters, viewRenderState, viewRenders, type RenderFilter, type RenderState } from "@/lib/render-states";
+import { groupLabel, viewGroups } from "@/lib/shot-list";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { RenderTile, type OpenView, type TileEntry } from "./render-tile";
 import { useTileImageWidth } from "./tile-images";
@@ -15,7 +16,10 @@ const EAGER = 6;
 
 type Props = {
   projectId: string;
+  /** The views of the design, in the order of the shot list. */
   views: InputFile[];
+  /** Each view's place in the shot list, by its upload: its group and whether it is left out. */
+  listed: ReadonlyMap<string, View>;
   artifacts: Artifact[];
   jobs: Job[];
   /** Each view's state (`viewRenderState`), `states[i]` for `views[i]`, worked out once by the page. */
@@ -26,16 +30,20 @@ type Props = {
   hrefFor: (to: Destination) => string;
 };
 
-/** Render, all views: one tile per view, in the order of the views panel, each saying where its view stands. */
-export const RenderCanvas = memo(function RenderCanvas({ projectId, views, artifacts, jobs, states, onOpen, onOneView, hrefFor }: Props) {
+/**
+ * Render, all views: one tile per view, in the order of the views panel, each saying where its view
+ * stands; under an Outside and an Inside heading once views are sorted.
+ */
+export const RenderCanvas = memo(function RenderCanvas({ projectId, views, listed, artifacts, jobs, states, onOpen, onOneView, hrefFor }: Props) {
   const entries = useMemo(
     (): TileEntry[] =>
       views.map((view, index) => {
         const { renders, chosen, version } = viewRenders(view, artifacts);
         const state = states[index] ?? viewRenderState(view, artifacts, jobs);
-        return { view, chosen, version, versions: renders.length, state, job: state.key === "rendering" ? activeRenderJob(view, jobs) : null };
+        const job = state.key === "rendering" ? activeRenderJob(view, jobs) : null;
+        return { view, chosen, version, versions: renders.length, state, job, leftOut: listed.get(view.id)?.included === false };
       }),
-    [views, artifacts, jobs, states],
+    [views, listed, artifacts, jobs, states],
   );
   const nothingYet = entries.every(({ state }) => state.key === "not-rendered" || state.key === "failed");
 
@@ -63,7 +71,7 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, artif
           action={<PhaseLink href={hrefFor({ phase: "model" })}>Add views</PhaseLink>}
         />
       ) : (
-        <RenderGrid projectId={projectId} entries={entries} onOpen={onOpen} />
+        <RenderGrid projectId={projectId} entries={entries} listed={listed} onOpen={onOpen} />
       )}
     </>
   );
@@ -86,15 +94,20 @@ export function ViewSwitch({ one, onAllViews, onOneView }: { one: boolean; onAll
   );
 }
 
-/** The filters by state, kept in the address, and the tiles they let through. */
-function RenderGrid({ projectId, entries, onOpen }: { projectId: string; entries: TileEntry[]; onOpen: OpenView }) {
+type GridProps = { projectId: string; entries: TileEntry[]; listed: ReadonlyMap<string, View>; onOpen: OpenView };
+
+/** The filters by state, kept in the address, and the tiles they let through, by group. */
+function RenderGrid({ projectId, entries, listed, onOpen }: GridProps) {
   const params = useSearchParams();
   const list = useRef<HTMLUListElement>(null);
   const imageWidth = useTileImageWidth(list);
   const filters = useMemo(() => renderFilters(entries.map((entry) => entry.state)), [entries]);
   // A filter that no view is in any more (the last render finished) falls back to all of them.
   const current = filters.find((filter) => filter.key === params.get("filter")) ?? filters[0];
-  const shown = !current || current.key === "all" ? entries : entries.filter((entry) => entry.state.key === current.key);
+  const all = !current || current.key === "all";
+  const shown = all ? entries : entries.filter((entry) => entry.state.key === current.key);
+  const sections = viewGroups(shown.map((entry) => ({ entry, group: listed.get(entry.view.id)?.group ?? null })));
+  const headed = sections.some((section) => section.group !== null);
 
   const hrefOf = (filter: RenderFilter) => {
     const search = new URLSearchParams(params.toString());
@@ -124,15 +137,28 @@ function RenderGrid({ projectId, entries, onOpen }: { projectId: string; entries
           );
         })}
       </nav>
-      <ul
-        ref={list}
-        aria-label={!current || current.key === "all" ? "All views" : `${current.label} views`}
-        className="grid grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))] items-start gap-3.5"
-      >
-        {shown.map((entry, index) => (
-          <RenderTile key={entry.view.id} projectId={projectId} entry={entry} eager={index < EAGER} imageWidth={imageWidth} onOpen={onOpen} />
-        ))}
-      </ul>
+      {sections.map((section, sectionIndex) => {
+        const label = groupLabel(section.group);
+        const before = sections.slice(0, sectionIndex).reduce((sum, earlier) => sum + earlier.views.length, 0);
+        return (
+          <div key={section.group ?? "none"} className={cx(headed && sectionIndex > 0 && "mt-6")}>
+            {headed && (
+              <h3 className="mb-2 flex gap-1.5 text-[13px] font-semibold text-ink-soft">
+                {label} <span className="figures font-normal text-ink-faint">{section.views.length}</span>
+              </h3>
+            )}
+            <ul
+              ref={sectionIndex === 0 ? list : undefined}
+              aria-label={headed ? `${label} views${all ? "" : `, ${current.label.toLowerCase()}`}` : all ? "All views" : `${current.label} views`}
+              className="grid grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))] items-start gap-3.5"
+            >
+              {section.views.map(({ entry }, index) => (
+                <RenderTile key={entry.view.id} projectId={projectId} entry={entry} eager={before + index < EAGER} imageWidth={imageWidth} onOpen={onOpen} />
+              ))}
+            </ul>
+          </div>
+        );
+      })}
     </>
   );
 }
