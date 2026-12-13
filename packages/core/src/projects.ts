@@ -25,10 +25,13 @@ export const projectPatch = projectInput.partial().extend({
   briefViews: z.string().trim().max(8000).optional(),
 });
 
+/** The budget a new project starts with, in USD: what its renders and agent turns may spend before the user raises it. */
+export const DEFAULT_BUDGET_USD = 25;
+
 export function createProject(input: z.input<typeof projectInput>): Project {
   const values = projectInput.parse(input);
   const t = now();
-  const project = { id: newId(), ...values, stage: "upload", budgetUsd: 25, startMode: null, briefScene: "", briefLook: "", briefViews: "", createdAt: t, updatedAt: t };
+  const project = { id: newId(), ...values, stage: "upload", budgetUsd: DEFAULT_BUDGET_USD, startMode: null, briefScene: "", briefLook: "", briefViews: "", createdAt: t, updatedAt: t };
   db().insert(schema.projects).values(project).run();
   ensureProjectDirs(project.id);
   return project;

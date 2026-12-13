@@ -124,16 +124,36 @@ export function loadBenchmark(options: { committedDir?: string } = {}): Benchmar
 export const fixtureFile = (view: Pick<BenchmarkView, "fixture">, relPath: string) => inside(fixtureDir(view.fixture), relPath);
 
 /**
- * Refuses the owner's folder (evals/local, or RENDERISM_EVALS_LOCAL) when it sits in a git working tree that
- * does not ignore it: its images are real designs and must never be committed. Outside any working tree, or
- * without git, nothing can be committed from it.
+ * Refuses the owner's folder (evals/local, or RENDERISM_EVALS_LOCAL) when its images could reach git: files in it
+ * already tracked, or a git working tree that does not ignore it. Outside any working tree nothing can be committed
+ * from it. When git cannot answer (missing, or failing for another reason), a folder inside this repository is
+ * refused rather than let through.
  */
 export function assertOwnerFolderIgnored(): void {
   const dir = resolve(localDir());
   if (!existsSync(dir)) return;
-  const git = (...args: string[]) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const git = (...args: string[]) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const insideThisRepository = dir.startsWith(resolve(evalsDir, "..") + sep);
+  const cannotCheck = (why: string) =>
+    new Error(`Could not check with git that the owner's views folder ${dir} is kept out of git (${why}). It is inside this repository, so the run is refused. Make git work here (try: git -C "${dir}" status) and run again.`);
+
   const inside = git("rev-parse", "--is-inside-work-tree");
-  if (inside.error || inside.status !== 0 || inside.stdout.trim() !== "true") return;
-  if (git("check-ignore", "-q", dir).status === 0) return;
+  if (inside.error || inside.status !== 0) {
+    const why = inside.error ? `git could not be run: ${inside.error.message}` : inside.stderr.trim() || `git exited with ${inside.status}`;
+    if (/not a git repository/i.test(why) || !insideThisRepository) return;
+    throw cannotCheck(why);
+  }
+  if (inside.stdout.trim() !== "true") return; // inside a .git folder or a bare repository: nothing is committed from here
+
+  // A tracked file stays in git when its folder is ignored afterwards, and check-ignore then reports the folder as not ignored.
+  const tracked = git("ls-files", "--", ".");
+  if (tracked.error || tracked.status !== 0) throw cannotCheck(tracked.stderr.trim() || `git ls-files exited with ${tracked.status}`);
+  const files = tracked.stdout.split("\n").filter(Boolean);
+  if (files.length) {
+    throw new Error(`${files.length} file${files.length === 1 ? " is" : "s are"} in the owner's views folder ${dir} tracked by git (for example ${files[0]}), so real designs are in git already. Take them out with: git -C "${dir}" rm -r --cached . (and remove them from history if they were pushed), then run again.`);
+  }
+  const ignored = git("check-ignore", "-q", dir);
+  if (ignored.status === 0) return;
+  if (ignored.status !== 1) throw cannotCheck(ignored.stderr.trim() || `git check-ignore exited with ${ignored.status}`);
   throw new Error(`The owner's views folder ${dir} is inside a git working tree that does not ignore it, so its images could be committed. Add it to that repository's .gitignore (evals/local/ is ignored by default) and run again.`);
 }

@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_BUDGET_USD } from "@renderism/core";
 import { ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE, type GenerateImage } from "@renderism/render";
 import { agentMode, runAgentTurn, type RunAgent } from "./agent-mode.ts";
 import { assertOwnerFolderIgnored, evalsDir, fixtureFile, loadBenchmark, type BenchmarkView } from "./benchmark.ts";
@@ -57,6 +58,15 @@ function costDetail(options: RunOptions, views: BenchmarkView[], estimate: numbe
     : `${usd(estimate)} (${views.length} render${views.length === 1 ? "" : "s"}${times} at ${usd(ESTIMATED_PRICE_USD[WORKING_SIZE])})`;
 }
 
+/**
+ * The most one agent run can spend: the agent's cap on its turn plus the budget of a new project, which its
+ * renders draw on. The runner answers the agent's approval requests itself, so nothing else stops it sooner.
+ */
+async function agentRunMaximum(): Promise<{ turnCap: number; budget: number; total: number }> {
+  const { TURN_CAP_USD } = await import("@renderism/agent");
+  return { turnCap: TURN_CAP_USD, budget: DEFAULT_BUDGET_USD, total: TURN_CAP_USD + DEFAULT_BUDGET_USD };
+}
+
 /** Keys a paid run needs and does not have; checked before the question, so a yes is not wasted. */
 function missingKeys(options: RunOptions, deps: RunDeps): string[] {
   const needed = options.agent ? (deps.runAgent ? [] : ["ANTHROPIC_API_KEY", "GEMINI_API_KEY"]) : deps.generate ? [] : ["GEMINI_API_KEY"];
@@ -78,9 +88,17 @@ export async function runBenchmark(options: RunOptions, deps: RunDeps = {}): Pro
     log(`Dry run: the requests are written and nothing is called. A real run would cost about ${costDetail(options, views, estimate)}.`);
   } else {
     log(`Estimated cost: ${costDetail(options, views, estimate)}.`);
+    // In render mode the number of renders is fixed, so the estimate is also the most the run can cost.
+    let question = `Spend about ${usd(estimate)}? [y/N] `;
+    if (options.agent) {
+      const perRun = await agentRunMaximum();
+      const maximum = plannedFixtures(options, benchmark).length * options.repeat * perRun.total;
+      log(`At most ${usd(maximum)}: per agent run, the agent's cap of ${usd(perRun.turnCap)} on its turn plus the project's budget of ${usd(perRun.budget)} for renders.`);
+      question = `Spend about ${usd(estimate)}, at most ${usd(maximum)}? [y/N] `;
+    }
     const missing = missingKeys(options, deps);
     if (missing.length) throw new Error(`${missing.join(" and ")} ${missing.length === 1 ? "is not set. Add it" : "are not set. Add them"} to .env.local in the repository folder.`);
-    if (!options.yes && !(await (deps.confirm ?? askOnStdin)(`Spend about ${usd(estimate)}? [y/N] `))) {
+    if (!options.yes && !(await (deps.confirm ?? askOnStdin)(question))) {
       log("Nothing was run.");
       return {};
     }
