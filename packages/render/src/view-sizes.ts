@@ -22,8 +22,8 @@ export async function measureViewSizes(projectId: string): Promise<number> {
       unreadable.add(view.id);
       continue;
     }
-    setInputSize(view.id, size);
-    measured++;
+    // A view removed while it was being measured is simply skipped.
+    if (setInputSize(view.id, size)) measured++;
   }
   return measured;
 }

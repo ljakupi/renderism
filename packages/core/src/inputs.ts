@@ -48,11 +48,14 @@ export function setInputKind(inputId: string, kind: InputKind): InputFile {
   return input;
 }
 
-/** Store the size of a file measured after it was saved, and tell open pages. */
-export function setInputSize(inputId: string, size: ImageSize): InputFile {
+/**
+ * Store the size of a file measured after it was saved, and tell open pages. Returns null, and
+ * changes nothing, when the file was removed in the meantime.
+ */
+export function setInputSize(inputId: string, size: ImageSize): InputFile | null {
   db().update(schema.inputs).set(size).where(eq(schema.inputs.id, inputId)).run();
   const input = db().select().from(schema.inputs).where(eq(schema.inputs.id, inputId)).get();
-  if (!input) throw new Error("input not found");
+  if (!input) return null;
   emitEvent(input.projectId, { type: "input.created", input });
   return input;
 }

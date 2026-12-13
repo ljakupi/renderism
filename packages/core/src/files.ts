@@ -20,5 +20,8 @@ export function fileExtension(filename: string): string {
   return dot > 0 && dot < filename.length - 1 ? filename.slice(dot).toLowerCase() : "";
 }
 
+/** The extensions of model files: 3D models and CAD drawings. */
+export const MODEL_FILE_EXTENSIONS = Object.keys(BY_EXT).filter((extension) => BY_EXT[extension] === "model_3d" || BY_EXT[extension] === "cad");
+
 /** A first guess from the file extension; the user can change it. */
 export const guessInputKind = (filename: string): InputKind => BY_EXT[fileExtension(filename)] ?? "other";

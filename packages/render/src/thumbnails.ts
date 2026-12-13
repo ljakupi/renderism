@@ -12,10 +12,12 @@ export const THUMBNAIL_SIZES = {
   /** The views panel's 52 x 36 px box. */
   panel: { width: 104, height: 72 },
   /**
-   * A tile of the Model phase's contact sheet: the image at its own proportions, in a box at least
-   * 206 px wide (the sheet's narrowest column) and at most twice as tall as it is wide.
+   * A tile of the Model phase's contact sheet: the image at its own proportions, at most twice as
+   * tall as it is wide. Tile images are 206 px wide and more, so this one is never more than twice
+   * its box; on sharp screens `tile-large` serves tiles 300 px wide and more.
    */
   tile: { width: 400, height: 800, fit: "inside" },
+  "tile-large": { width: 600, height: 1200, fit: "inside" },
 } as const satisfies Record<string, { width: number; height: number; fit?: "inside" }>;
 export type ThumbnailSize = keyof typeof THUMBNAIL_SIZES;
 
