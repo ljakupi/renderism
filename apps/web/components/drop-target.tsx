@@ -9,8 +9,9 @@ const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files
  * Takes files dropped anywhere on the page, and while files are dragged over the page outlines the
  * whole canvas to show that it will take them. Place it in the canvas's positioned container.
  * `onFiles` should keep its identity between renders: the page's listeners are set up again when it changes.
+ * `label` says what dropping does.
  */
-export function DropTarget({ onFiles }: { onFiles: (files: File[]) => void }) {
+export function DropTarget({ onFiles, label }: { onFiles: (files: File[]) => void; label: string }) {
   const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
@@ -49,7 +50,7 @@ export function DropTarget({ onFiles }: { onFiles: (files: File[]) => void }) {
     <div aria-hidden className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent">
       <span className="flex items-center gap-2 rounded-2xl border border-line bg-surface px-4 py-2 text-[13px] font-medium text-ink shadow-float">
         <Upload className="size-4 text-accent" aria-hidden />
-        Drop to add to your design
+        {label}
       </span>
     </div>
   );

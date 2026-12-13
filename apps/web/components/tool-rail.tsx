@@ -8,6 +8,7 @@ import { cx } from "./ui";
 const ICONS: Record<string, LucideIcon> = {
   select: MousePointer2,
   "add-views": Upload,
+  "add-reference": Upload,
   "add-model-file": Box,
   compare: SquareSplitHorizontal,
   assistant: MessageSquare,

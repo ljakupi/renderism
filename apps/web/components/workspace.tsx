@@ -9,14 +9,16 @@ import { payloadText, phaseTools, toolForKey, type PhaseKey, type Tool } from "@
 import type { ProjectState } from "@/lib/state";
 import { reduce, type ViewState } from "@/lib/store";
 import { createUploads } from "@/lib/uploads";
-import { LookCanvas, RenderCanvas } from "./canvas";
+import { RenderCanvas } from "./canvas";
 import { Chat } from "./chat";
 import { DeliverCanvas } from "./deliver";
 import { DropTarget } from "./drop-target";
 import { FileChoosers, type FileChoosersHandle } from "./file-choosers";
+import { LookCanvas } from "./look-canvas";
 import { isModelFile, ModelCanvas, type ModelActions } from "./model-canvas";
 import { Lightbox } from "./previews";
 import { ProjectSettings } from "./project-form";
+import type { ReferenceActions } from "./references";
 import { groupRenders, RenderViewer, type ViewerMode } from "./renders";
 import { ToolRail } from "./tool-rail";
 import { TopBar } from "./top-bar";
@@ -29,6 +31,20 @@ const NO_RENDER_YET = "Available once a view has a render.";
 function isTypingOrInDialog(target: EventTarget | null) {
   if (document.querySelector("dialog[open]")) return true;
   return target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable]") !== null);
+}
+
+/** Runs a change and shows its failure through `setError`. Resolves to whether it worked. */
+function changer(setError: (message: string) => void) {
+  return (run: () => Promise<void>) => {
+    setError("");
+    return run().then(
+      () => true,
+      (error: unknown) => {
+        setError(error instanceof Error ? error.message : String(error));
+        return false;
+      },
+    );
+  };
 }
 
 type Props = { initial: ProjectState; fallbackPhase: PhaseKey; layout: ShellLayout };
@@ -51,6 +67,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const [failuresSince, setFailuresSince] = useState(() => Date.now());
   const choosers = useRef<FileChoosersHandle>(null);
   const [modelError, setModelError] = useState("");
+  const [lookError, setLookError] = useState("");
   const projectId = initial.project.id;
 
   useEffect(() => {
@@ -90,7 +107,9 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
       onError: setModelError,
     }),
   );
-  const adding = useSyncExternalStore(uploads.subscribe, () => uploads.snapshot().length > 0, () => false);
+  const addingDesign = () => uploads.snapshot().some((file) => file.becomes !== "reference");
+  const adding = useSyncExternalStore(uploads.subscribe, addingDesign, () => false);
+  const addReferences = useCallback((files: File[]) => uploads.add(files, "reference"), [uploads]);
   const groups = useMemo(() => groupRenders(artifacts, inputs), [artifacts, inputs]);
   const views = useMemo(() => inputs.filter((input) => input.kind === "snapshot"), [inputs]);
   const references = useMemo(() => inputs.filter((input) => input.kind === "reference"), [inputs]);
@@ -126,6 +145,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
         });
       } else if (tool.id === "add-views") choosers.current?.chooseViews();
       else if (tool.id === "add-model-file") choosers.current?.chooseModelFile();
+      else if (tool.id === "add-reference") choosers.current?.chooseReferences();
       else if (tool.id === "compare" && compareGroup) setOpened({ relPath: compareGroup.chosen.relPath, mode: "compare" });
     },
     [compareGroup],
@@ -144,25 +164,16 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [phase, applyTool, unavailable]);
 
+  const removeInput = useCallback(async (input: InputFile) => {
+    await api(`/api/inputs/${input.id}`, { method: "DELETE" });
+    dispatch({ type: "input.deleted", inputId: input.id });
+  }, []);
+
   const modelActions = useMemo((): ModelActions => {
-    /** Runs a change; a failure is shown above the canvas. Resolves to whether it worked. */
-    const call = (run: () => Promise<void>) => {
-      setModelError("");
-      return run().then(
-        () => true,
-        (error: unknown) => {
-          setModelError(error instanceof Error ? error.message : String(error));
-          return false;
-        },
-      );
-    };
+    const call = changer(setModelError);
     return {
       open: openImage,
-      remove: (input: InputFile) =>
-        call(async () => {
-          await api(`/api/inputs/${input.id}`, { method: "DELETE" });
-          dispatch({ type: "input.deleted", inputId: input.id });
-        }),
+      remove: (input: InputFile) => call(() => removeInput(input)),
       useAsReference: (input: InputFile) =>
         void call(async () => {
           const { input: changed } = await api<{ input: InputFile }>(`/api/inputs/${input.id}`, { method: "PATCH", json: { kind: "reference" } });
@@ -171,10 +182,16 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
       choose: () => choosers.current?.chooseViews(),
       chooseModelFile: () => choosers.current?.chooseModelFile(),
     };
-  }, [openImage]);
+  }, [openImage, removeInput]);
+
+  const lookActions = useMemo((): ReferenceActions => {
+    const call = changer(setLookError);
+    return { open: openImage, remove: (input: InputFile) => call(() => removeInput(input)), choose: () => choosers.current?.chooseReferences() };
+  }, [openImage, removeInput]);
 
   const nothingBrought = !adding && !inputs.some((input) => input.kind === "snapshot" || isModelFile(input));
-  const empty = { model: nothingBrought, look: views.length === 0, render: groups.length === 0, deliver: groups.length === 0 }[phase];
+  // Look shows the reference photos whether or not there are views; the grid is never behind a photo.
+  const empty = { model: nothingBrought, look: views.length === 0 && references.length === 0, render: groups.length === 0, deliver: groups.length === 0 }[phase];
   const openedGroup = opened ? groups.find((group) => group.versions.some((version) => version.relPath === opened.relPath)) ?? null : null;
 
   return (
@@ -203,18 +220,21 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
                 project={project}
                 views={views}
                 references={references}
-                hasRenders={groups.length > 0}
+                groups={groups}
+                uploads={uploads}
+                actions={lookActions}
+                error={lookError}
                 agentRunning={state.agent.running}
                 hrefFor={hrefFor}
-                onOpenImage={openImage}
               />
             )}
             {phase === "render" && <RenderCanvas projectId={projectId} groups={groups} onOpen={openImage} hrefFor={hrefFor} />}
             {phase === "deliver" && <DeliverCanvas projectId={projectId} groups={groups} onOpen={openImage} hrefFor={hrefFor} />}
           </main>
-          {phase === "model" && <DropTarget onFiles={uploads.add} />}
+          {phase === "model" && <DropTarget onFiles={uploads.add} label="Drop to add to your design" />}
+          {phase === "look" && <DropTarget onFiles={addReferences} label="Drop to add as reference photos" />}
         </div>
-        <FileChoosers onChosen={uploads.add} ref={choosers} />
+        <FileChoosers onChosen={uploads.add} onReferencesChosen={addReferences} ref={choosers} />
 
         {/* Hidden rather than removed, so a message being typed survives closing the column. */}
         <aside aria-label="Assistant" hidden={!assistantOpen} className="flex w-[360px] shrink-0 flex-col border-l border-line bg-surface">

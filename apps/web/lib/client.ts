@@ -17,18 +17,6 @@ export const fileUrl = (projectId: string, relPath: string) => `/api/projects/${
 /** A small JPEG of a view or a render, in one of the sizes of THUMBNAIL_SIZES (packages/render). */
 export const thumbUrl = (projectId: string, size: "panel" | "tile" | "tile-large", relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
 
-/** Upload files to a project one after another, calling `onEach` after each. Throws the first failure. */
-export async function uploadInputs(projectId: string, files: File[], kindOf: (file: File) => string | undefined, onEach: () => void) {
-  for (const file of files) {
-    const form = new FormData();
-    form.append("file", file);
-    const kind = kindOf(file);
-    if (kind) form.append("kind", kind);
-    await api(`/api/projects/${projectId}/inputs`, { method: "POST", body: form });
-    onEach();
-  }
-}
-
 /** Full-size renders are large PNGs; each has a browser-sized JPEG next to it. */
 export const displayPath = (relPath: string) => (/^renders\/[\w.\-]+\.png$/.test(relPath) ? relPath.replace(/\.png$/, ".web.jpg") : relPath);
 export const isImageName = (name: string) => /\.(png|jpe?g|webp|avif|gif)$/i.test(name);

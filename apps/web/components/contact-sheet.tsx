@@ -93,7 +93,7 @@ function useTileImageWidth(list: RefObject<HTMLUListElement | null>): number | n
  * tile; or, when the last view went and the canvas shows how to start, to its first control.
  * Taken before the removal, since the page may drop the tile before the removal answers.
  */
-function placeOf(item: HTMLLIElement | null): () => void {
+export function placeOf(item: HTMLLIElement | null): () => void {
   const list = item?.parentElement;
   const canvas = item?.closest("main");
   if (!item || !list || !canvas) return () => {};
