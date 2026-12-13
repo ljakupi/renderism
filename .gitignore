@@ -17,3 +17,8 @@ next-env.d.ts
 
 # Claude Code worktrees for parallel issue work
 .claude/worktrees/
+
+# Benchmark runs: the JPEG copies, index.html and run.json are committed; each run's own data folder
+# (database, full-size PNG renders) is not
+evals/results/*/data/
+evals/results/**/*.png

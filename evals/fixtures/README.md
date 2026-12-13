@@ -14,6 +14,8 @@ The sample building is for checks that cost nothing: seeding a project, the inte
 
 Real designs are not kept in git. Put them in `evals/local/<name>/` (ignored by git) with the same layout as a fixture: a `fixture.json` that names the files and their kinds, and the files beside it. `node evals/seed.ts <name>` finds them there. Issues call these "the owner's views".
 
+To put them in the benchmark, list them in `evals/local/benchmark.json` in the format of `evals/benchmark.json`, with their briefs in `evals/local/briefs/`. `node evals/run.ts` reads both lists, and a run that includes any of them writes to `evals/local/results/`, never to `evals/results/`.
+
 ## Creating a project from a fixture
 
 ```bash

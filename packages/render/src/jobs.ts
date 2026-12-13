@@ -47,8 +47,15 @@ export function imagePath(projectId: string, relPath: string): string {
 /** The browser-sized JPEG that is written next to every full-size render. */
 export const webCopyPath = (relPath: string) => relPath.replace(/\.png$/, ".web.jpg");
 
-/** Register the render job types. Safe to call more than once. */
-export function registerRenderJobs() {
+/** The image model call a render job makes: `generateImage`, or a stand-in where no paid call may be made. */
+export type GenerateImage = typeof generateImage;
+
+/**
+ * Register the render job types. Safe to call more than once; the last call's options hold.
+ * `generate` replaces the image model client (the benchmark's tests pass a stub).
+ */
+export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
+  const generate = options.generate ?? generateImage;
   registerJobHandler("render.view", async (job: Job, ctx): Promise<RenderResult> => {
     const payload = renderViewPayload.parse(job.payload);
     const projectId = job.projectId;
@@ -82,7 +89,7 @@ export function registerRenderJobs() {
     }
 
     ctx.progress(0.15, "Rendering (about 20 seconds)");
-    const generated = await generateImage(parts, { size: WORKING_SIZE, signal: ctx.signal });
+    const generated = await generate(parts, { size: WORKING_SIZE, signal: ctx.signal });
     // The call is billed once it returns, whatever happens to the file afterwards.
     addCost(projectId, { provider: "gemini", kind: "render", amountUsd: ESTIMATED_PRICE_USD[WORKING_SIZE], meta: { estimated: true, model: IMAGE_MODEL, size: WORKING_SIZE, usage: generated.usage } });
 

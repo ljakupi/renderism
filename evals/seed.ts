@@ -10,14 +10,21 @@ import { createProject, INPUT_KINDS, saveInput, START_MODES, updateProject, type
 type Fixture = { title: string; startMode: StartMode; inputs: { file: string; kind: InputKind }[] };
 
 const here = dirname(fileURLToPath(import.meta.url));
-const fixtureDirs = [resolve(here, "fixtures"), resolve(here, "local")];
-const available = () => fixtureDirs.filter((d) => existsSync(d)).flatMap((d) => readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
+/** The owner's own folder, never in git. RENDERISM_EVALS_LOCAL replaces it (tests point it at a temporary folder). */
+export const localDir = () => process.env.RENDERISM_EVALS_LOCAL ?? resolve(here, "local");
+const fixtureDirs = () => [resolve(here, "fixtures"), localDir()];
+const available = () => fixtureDirs().filter((d) => existsSync(d)).flatMap((d) => readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(resolve(d, e.name, "fixture.json"))).map((e) => e.name));
+
+/** The folder of a fixture: under evals/fixtures, or else under the owner's local folder. */
+export function fixtureDir(name: string): string {
+  const dir = /^[a-z0-9-]+$/.test(name) ? fixtureDirs().map((d) => resolve(d, name)).find((d) => existsSync(resolve(d, "fixture.json"))) : undefined;
+  if (!dir) throw new Error(`unknown fixture "${name}"; available: ${available().join(", ")}`);
+  return dir;
+}
 
 export function readFixture(name: string): { dir: string; fixture: Fixture } {
-  const safe = /^[a-z0-9-]+$/.test(name);
-  const dir = (safe && fixtureDirs.map((d) => resolve(d, name)).find((d) => existsSync(resolve(d, "fixture.json")))) || resolve(fixtureDirs[0]!, name);
+  const dir = fixtureDir(name);
   const manifest = resolve(dir, "fixture.json");
-  if (!safe || !existsSync(manifest)) throw new Error(`unknown fixture "${name}"; available: ${available().join(", ")}`);
   const fixture = JSON.parse(readFileSync(manifest, "utf8")) as Fixture;
   if (!fixture.title || !START_MODES.includes(fixture.startMode)) throw new Error(`${manifest}: needs a title and a valid startMode`);
   for (const input of fixture.inputs) {

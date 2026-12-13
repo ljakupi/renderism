@@ -8,7 +8,10 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@renderism/core": "workspace:*"
+    "@renderism/agent": "workspace:*",
+    "@renderism/core": "workspace:*",
+    "@renderism/render": "workspace:*",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
