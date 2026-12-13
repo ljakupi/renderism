@@ -1,7 +1,9 @@
 import {
-  Camera, Check, Download, Eye, EyeOff, Images, Layers, MessageSquare, MousePointer2, PencilRuler, Ruler, Settings2,
+  Camera, Check, CircleAlert, Download, Eye, EyeOff, Images, Layers, MessageSquare, MousePointer2, PanelLeftClose, PencilRuler, Ruler, Settings2,
   Sofa, SquareDashedMousePointer, SquareSplitHorizontal, Sun, SwatchBook, Trees, Upload, ZoomIn, type LucideIcon,
 } from "lucide-react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Logo, Mark, Wordmark } from "@/components/logo";
@@ -10,26 +12,32 @@ import { ShellPicture } from "./shell";
 
 export const metadata: Metadata = { title: "Brand · Renderism" };
 
-type Swatch = { name: string; token: string; hex: string; use: string; dark?: boolean };
+type Swatch = { name: string; token: string; use: string; dark?: boolean };
+
+/** The value of each colour token, read from globals.css so this page never repeats it. */
+function tokenValues(): Map<string, string> {
+  const css = readFileSync(join(process.cwd(), "app", "globals.css"), "utf8");
+  return new Map([...css.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map(([, token = "", value = ""]) => [token, value.trim().toUpperCase()]));
+}
 const GROUND: Swatch[] = [
-  { name: "Paper", token: "paper", hex: "#F2F2EF", use: "The page behind everything" },
-  { name: "Surface", token: "surface", hex: "#FCFCFB", use: "Bars, cards, fields" },
-  { name: "Sunken", token: "sunken", hex: "#E9E9E5", use: "Wells, hover, image placeholders" },
-  { name: "Line", token: "line", hex: "#DFDFDA", use: "Hairlines" },
-  { name: "Concrete", token: "concrete", hex: "#A8A9A4", use: "Construction lines, disabled" },
-  { name: "Graphite", token: "ink", hex: "#17181C", use: "Text", dark: true },
+  { name: "Paper", token: "paper", use: "The page behind everything" },
+  { name: "Surface", token: "surface", use: "Bars, cards, fields" },
+  { name: "Sunken", token: "sunken", use: "Wells, hover, image placeholders" },
+  { name: "Line", token: "line", use: "Hairlines" },
+  { name: "Concrete", token: "concrete", use: "Construction lines, disabled" },
+  { name: "Graphite", token: "ink", use: "Text", dark: true },
 ];
 const BRAND: Swatch[] = [
-  { name: "Blueprint", token: "accent", hex: "#1530E0", use: "Actions, current phase, selected tool, links", dark: true },
-  { name: "Blueprint deep", token: "accent-deep", hex: "#0E22AE", use: "Hover and pressed", dark: true },
-  { name: "Blueprint wash", token: "accent-soft", hex: "#E6EAFD", use: "Selected rows, quiet badges" },
-  { name: "Canary", token: "trace", hex: "#FFE24D", use: "Marked regions, text selection" },
-  { name: "Canary paper", token: "trace-soft", hex: "#FFF5B8", use: "Notes and the floating list panel" },
+  { name: "Blueprint", token: "accent", use: "Actions, current phase, selected tool, links", dark: true },
+  { name: "Blueprint deep", token: "accent-deep", use: "Hover and pressed", dark: true },
+  { name: "Blueprint wash", token: "accent-soft", use: "Selected rows, quiet badges" },
+  { name: "Canary", token: "trace", use: "Marked regions, text selection" },
+  { name: "Canary paper", token: "trace-soft", use: "Notes and the floating list panel" },
 ];
 const STATUS: Swatch[] = [
-  { name: "Approved", token: "good", hex: "#17794A", use: "Approved, done", dark: true },
-  { name: "Attention", token: "warn", hex: "#A84A0A", use: "Needs changes, close to budget", dark: true },
-  { name: "Problem", token: "bad", hex: "#C22A1E", use: "Failed, over budget, delete", dark: true },
+  { name: "Approved", token: "good", use: "Approved, done", dark: true },
+  { name: "Attention", token: "warn", use: "Needs changes, close to budget", dark: true },
+  { name: "Problem", token: "bad", use: "Failed, over budget, delete", dark: true },
 ];
 
 const ICONS: Array<{ icon: LucideIcon; means: string }> = [
@@ -43,6 +51,7 @@ const ICONS: Array<{ icon: LucideIcon; means: string }> = [
   { icon: Ruler, means: "Size" }, { icon: PencilRuler, means: "Look" },
   { icon: Eye, means: "Included" }, { icon: EyeOff, means: "Left out" },
   { icon: MessageSquare, means: "Assistant" }, { icon: Settings2, means: "Project settings" },
+  { icon: PanelLeftClose, means: "Hide a panel" }, { icon: CircleAlert, means: "Failed" },
 ];
 
 function Section({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
@@ -57,13 +66,13 @@ function Section({ title, lead, children }: { title: string; lead: string; child
   );
 }
 
-function Swatches({ items }: { items: Swatch[] }) {
+function Swatches({ items, values }: { items: Swatch[]; values: Map<string, string> }) {
   return (
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
       {items.map((swatch) => (
         <li key={swatch.token} className="overflow-hidden rounded-xl border border-line bg-surface">
           <div className="flex h-20 items-end p-2.5" style={{ background: `var(--color-${swatch.token})` }}>
-            <span className={swatch.dark ? "figures text-xs text-white" : "figures text-xs text-ink"}>{swatch.hex}</span>
+            <span className={swatch.dark ? "figures text-xs text-white" : "figures text-xs text-ink"}>{values.get(swatch.token)}</span>
           </div>
           <div className="p-2.5">
             <p className="text-[13px] font-semibold">{swatch.name}</p>
@@ -76,6 +85,7 @@ function Swatches({ items }: { items: Swatch[] }) {
 }
 
 export default function BrandPage() {
+  const values = tokenValues();
   return (
     <main className="mx-auto max-w-[1280px] px-6 pb-24 pt-8">
       <header className="mb-8 flex items-baseline justify-between gap-6">
@@ -99,9 +109,9 @@ export default function BrandPage() {
 
       <Section title="Colour" lead="Mostly paper and graphite. Blueprint is for what the user can act on or where they are. Canary is for what has been marked or noted. Nothing with a hue sits behind or around a render.">
         <div className="space-y-3">
-          <Swatches items={GROUND} />
-          <Swatches items={BRAND} />
-          <Swatches items={STATUS} />
+          <Swatches items={GROUND} values={values} />
+          <Swatches items={BRAND} values={values} />
+          <Swatches items={STATUS} values={values} />
         </div>
       </Section>
 

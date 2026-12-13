@@ -1,0 +1,126 @@
+// The decisions of a project screen's shell, kept pure so they are tested without a browser: the
+// phases, the phase a project opens in, the tools of each phase and the running indicator.
+import type { Artifact, InputFile, Job, Project } from "@renderism/core";
+
+export const PHASES = [
+  { key: "model", label: "Model" },
+  { key: "look", label: "Look" },
+  { key: "render", label: "Render" },
+  { key: "deliver", label: "Deliver" },
+] as const;
+export type PhaseKey = (typeof PHASES)[number]["key"];
+
+export const isPhase = (value: unknown): value is PhaseKey => PHASES.some((phase) => phase.key === value);
+
+/**
+ * The phase a project opens in. A phase named in the address wins when it is one of the four;
+ * otherwise it follows what exists: nothing added opens in Model, views alone in Look, and a brief
+ * or a render in Render.
+ */
+export function openingPhase(state: { project: Project; inputs: InputFile[]; artifacts: Artifact[] }, requested?: string | null): PhaseKey {
+  if (isPhase(requested)) return requested;
+  const { project, inputs, artifacts } = state;
+  if (project.briefScene || project.briefLook || artifacts.some((artifact) => artifact.kind === "render")) return "render";
+  return inputs.some((input) => input.kind === "snapshot") ? "look" : "model";
+}
+
+/**
+ * A button of the tool rail. A "mode" stays selected (announced as pressed) until another mode is
+ * chosen; an "action" does its job once.
+ */
+export type Tool = { id: string; name: string; shortcut: string; kind: "mode" | "action" };
+
+const SELECT: Tool = { id: "select", name: "Select", shortcut: "V", kind: "mode" };
+const ADD_VIEWS: Tool = { id: "add-views", name: "Add views", shortcut: "U", kind: "action" };
+const COMPARE: Tool = { id: "compare", name: "Compare with the original", shortcut: "C", kind: "action" };
+
+/** The assistant's button, at the foot of the rail in every phase. */
+export const ASSISTANT_TOOL: Tool = { id: "assistant", name: "Assistant", shortcut: "A", kind: "action" };
+
+// Only tools that work today. Marking a region (#42), approving (#41) and zooming come with their issues.
+const TOOLS: Record<PhaseKey, readonly Tool[]> = {
+  model: [SELECT, ADD_VIEWS],
+  look: [SELECT],
+  render: [SELECT, COMPARE],
+  deliver: [SELECT],
+};
+
+export const phaseTools = (phase: PhaseKey): readonly Tool[] => TOOLS[phase];
+
+/** The tool of a phase, or the assistant, that a key stands for. */
+export function toolForKey(phase: PhaseKey, key: string): Tool | undefined {
+  const wanted = key.toLowerCase();
+  return [...TOOLS[phase], ASSISTANT_TOOL].find((tool) => tool.shortcut.toLowerCase() === wanted);
+}
+
+export type FailedJob = { job: Job; reason: string };
+export type RunningIndicator = {
+  /** What the top bar says, such as "Rendering 1 of 2"; null while nothing runs or waits. */
+  text: string | null;
+  running: Job[];
+  waiting: Job[];
+  /** Jobs that failed since the screen was opened, newest first, each with its reason in words. */
+  failed: FailedJob[];
+};
+
+const NO_REASON = "It stopped without giving a reason. Try again, or ask the assistant what happened.";
+
+/**
+ * Failures the render and job code stores in its own words, each with what it means for the user
+ * and what to do. The patterns follow the messages in packages/render/src/jobs.ts,
+ * packages/core/src/jobs.ts, packages/core/src/db/client.ts and sharp's decoding errors.
+ */
+const KNOWN_FAILURES: Array<[RegExp, string]> = [
+  [/unsupported image format|not a readable image|corrupt|premature end|vips|bad seek|jpeg.*error|png.*error/i,
+    "The image could not be read. Export the view again as JPEG or PNG, add it in Model and try again."],
+  [/is not an image in |does not exist in this project/i,
+    "An image this needed is no longer in the project. Add the view again in Model, then try again."],
+  [/is not a render of this project/i,
+    "The render this needed is no longer in the project. Choose another version in Render, then try again."],
+  [/no handler registered/i, "The app could not start this task. Restart the app and try again."],
+  [/interrupted: the app was restarted/i, "It stopped because the app was restarted. Start it again, or ask the assistant to."],
+];
+
+/** Text that reads as the program's, not a person's: file paths, ids, or not a sentence. */
+const PROGRAM_TEXT = /\b(inputs|renders|previews|panoramas|scene|passes)\/|\b[0-9a-f]{8}-|^[^A-Z]|[^.!?)"]$/;
+
+/** A failure's reason in plain words: the stored text when it was written for people, else what it means. */
+export function failureReason(error: string | null): string {
+  const text = error?.trim() ?? "";
+  if (!text) return NO_REASON;
+  const known = KNOWN_FAILURES.find(([pattern]) => pattern.test(text));
+  if (known) return known[1];
+  return PROGRAM_TEXT.test(text) ? NO_REASON : text;
+}
+
+/** What is running, what is waiting and what failed since `openedAt` (ms), and the line that sums it up. */
+export function runningIndicator(jobs: Job[], openedAt: number): RunningIndicator {
+  const running = jobs.filter((job) => job.status === "running");
+  const waiting = jobs.filter((job) => job.status === "queued");
+  const failed = jobs
+    .filter((job) => job.status === "failed" && (job.finishedAt ?? job.createdAt) >= openedAt)
+    .sort((a, b) => (b.finishedAt ?? b.createdAt) - (a.finishedAt ?? a.createdAt))
+    .map((job) => ({ job, reason: failureReason(job.error) }));
+  const active = running.length + waiting.length;
+  const verb = [...running, ...waiting].every((job) => job.type.startsWith("render.")) ? "Rendering" : "Working";
+  return { text: active > 0 ? `${verb} ${running.length} of ${active}` : null, running, waiting, failed };
+}
+
+const JOB_NAMES: Record<string, string> = {
+  "render.view": "Render", "render.upscale": "4K version", "blender.exec": "Scene script", "blender.preview": "Scene preview", "blender.info": "Reading the scene",
+};
+
+/** A job as a person reads it: what it makes, and of which view when it says. */
+export function jobTitle(job: Job): string {
+  const name = JOB_NAMES[job.type] ?? "Task";
+  const label = payloadText(job, "label");
+  return label ? `${name}: ${label}` : name;
+}
+
+/** A text field of a job's payload (such as the `source` view of a render), or "" when it has none. */
+export function payloadText(job: Job, field: string): string {
+  const { payload } = job;
+  if (typeof payload !== "object" || payload === null || !(field in payload)) return "";
+  const value: unknown = (payload as Record<string, unknown>)[field];
+  return typeof value === "string" ? value.trim() : "";
+}

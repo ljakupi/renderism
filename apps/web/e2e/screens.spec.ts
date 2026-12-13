@@ -10,33 +10,57 @@ test("projects list: a project is listed and opens", async ({ page, request }) =
   await expect(page.getByRole("heading", { level: 1, name: "Listed project" })).toBeVisible();
 });
 
-test("upload step: uploaded views are shown and the run can be started", async ({ page, request }) => {
+// Issue #56: each part of the project screen now lives in its phase (?phase=model|look|render|deliver).
+
+test("upload step (Model): uploaded views are shown", async ({ page, request }) => {
   const project = await seedProject(request, { views: ["street-side.jpg", "from-above.jpg"] });
-  await page.goto(project.url);
-  await expect(page.getByRole("img", { name: "street-side.jpg", exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: "from-above.jpg", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Create renders" })).toBeEnabled();
+  await page.goto(`${project.url}?phase=model`);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: "Model", exact: true })).toBeVisible();
+  await expect(main.getByRole("img", { name: "street-side.jpg", exact: true })).toBeVisible();
+  await expect(main.getByRole("img", { name: "from-above.jpg", exact: true })).toBeVisible();
 });
 
-test("brief: the brief the agent wrote is shown", async ({ page, request }) => {
+test("first renders (Look): the run can be started once there are views", async ({ page, request }) => {
+  const project = await seedProject(request, { views: ["street-side.jpg", "from-above.jpg"] });
+  // Views but no brief and no renders: the project opens in Look.
+  await page.goto(project.url);
+  await expect(page.getByRole("main").getByRole("heading", { name: "Look", exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button", { name: "Create renders" })).toBeEnabled();
+});
+
+test("brief: it stays in the data for the agent, and the page no longer shows it as a section", async ({ page, request }) => {
   const project = await seedProject(request, { views: ["street-side.jpg"], renders: true });
-  await page.goto(project.url);
-  const brief = page.getByRole("region", { name: "Render brief" });
-  await expect(brief.getByText("Building, site and materials")).toBeVisible();
-  await expect(brief.getByText("Look", { exact: true })).toBeVisible();
+  const state = (await (await request.get(`/api/projects/${project.id}/state`)).json()) as { project: { briefScene: string; briefLook: string } };
+  expect(state.project.briefScene.length, "the agent wrote the brief").toBeGreaterThan(0);
+  expect(state.project.briefLook.length, "the agent wrote the look").toBeGreaterThan(0);
+  for (const phase of ["model", "look", "render", "deliver"]) {
+    await page.goto(`${project.url}?phase=${phase}`);
+    await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
+    await expect(page.getByRole("region", { name: "Render brief" }), `${phase}: the brief as a section`).toHaveCount(0);
+  }
 });
 
-test("gallery: every view has its render", async ({ page, request }) => {
+test("gallery (Render): every view has its render", async ({ page, request }) => {
   const project = await seedProject(request, { views: ["street-side.jpg", "from-above.jpg"], renders: true });
-  await page.goto(project.url);
-  const gallery = page.getByRole("region", { name: /^Renders/ });
-  await expect(gallery.getByRole("img", { name: /^Render: / })).toHaveCount(2);
+  await page.goto(`${project.url}?phase=render`);
+  await expect(page.getByRole("main").getByRole("heading", { name: "Render", exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("img", { name: /^Render: / })).toHaveCount(2);
+});
+
+test("deliver: one row per view with its chosen render", async ({ page, request }) => {
+  const project = await seedProject(request, { views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  await page.goto(`${project.url}?phase=deliver`);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: "Deliver", exact: true })).toBeVisible();
+  await expect(main.getByText(/street.side/i).first()).toBeVisible();
+  await expect(main.getByText(/from.above/i).first()).toBeVisible();
 });
 
 test("viewer: a render opens with the original to compare and the 4K download", async ({ page, request }) => {
   const project = await seedProject(request, { views: ["from-above.jpg"], renders: true });
-  await page.goto(project.url);
-  await page.getByRole("region", { name: /^Renders/ }).getByRole("img", { name: /^Render: / }).first().click();
+  await page.goto(`${project.url}?phase=render`);
+  await page.getByRole("main").getByRole("img", { name: /^Render: / }).first().click();
   const viewer = page.getByRole("dialog");
   await expect(viewer.getByRole("img", { name: "Photoreal render" })).toBeVisible();
   await viewer.getByRole("button", { name: "Original" }).click();

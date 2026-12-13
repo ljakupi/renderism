@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { SAMPLE_VIEWS, sampleViewPath, expect, pngSize, test } from "./support/harness.ts";
 
-test("whole flow: create a project, upload the sample views, get the brief and renders, compare, download 4K", async ({ page }) => {
+test("whole flow: create a project, upload the sample views in Model, start the renders in Look, see them in Render, compare, download 4K", async ({ page }) => {
   // Create a project.
   await page.goto("/");
   const form = page.getByRole("dialog");
@@ -20,27 +20,29 @@ test("whole flow: create a project, upload the sample views, get the brief and r
   // Choose the start mode.
   await page.getByRole("button", { name: /I already have a design/ }).click();
 
-  // Upload the sample-building fixture's views.
+  // A new project opens in Model (issue #56). Upload the sample-building fixture's views there.
+  await expect(page.getByRole("navigation", { name: "Phases" }).getByRole("link", { name: "Model", exact: true })).toHaveAttribute("aria-current", "page");
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: /Views of your design/ }).click();
   await (await chooser).setFiles(SAMPLE_VIEWS.map(sampleViewPath));
-  for (const name of SAMPLE_VIEWS) await expect(page.getByRole("img", { name, exact: true })).toBeVisible();
+  for (const name of SAMPLE_VIEWS) await expect(page.getByRole("main").getByRole("img", { name, exact: true })).toBeVisible();
 
-  // Start the run.
-  await page.getByRole("button", { name: "Create renders" }).click();
+  // Start the run from Look.
+  await page.getByRole("navigation", { name: "Phases" }).getByRole("link", { name: "Look", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]phase=look(&|$)/);
+  await page.getByRole("main").getByRole("button", { name: "Create renders" }).click();
 
-  // The brief appears.
-  const brief = page.getByRole("region", { name: "Render brief" });
-  await expect(brief.getByText("Building, site and materials")).toBeVisible({ timeout: 60_000 });
-  await expect(brief.getByText(/Not written yet/)).toHaveCount(0);
-
-  // Renders arrive in the gallery: one per uploaded view, and each image actually loads.
-  const gallery = page.getByRole("region", { name: /^Renders/ });
-  const renders = gallery.getByRole("img", { name: /^Render: / });
+  // Renders arrive in Render: one per uploaded view, and each image actually loads. The brief is
+  // written for the agent but is no longer a section of the page.
+  await page.getByRole("navigation", { name: "Phases" }).getByRole("link", { name: "Render", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]phase=render(&|$)/);
+  const renders = page.getByRole("main").getByRole("img", { name: /^Render: / });
   await expect(renders).toHaveCount(SAMPLE_VIEWS.length, { timeout: 90_000 });
   for (const image of await renders.all()) {
     await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { message: "the render image loads" }).toBe(true);
   }
+
+  await expect(page.getByRole("heading", { name: /render brief/i })).toHaveCount(0);
 
   // Open the viewer.
   await renders.first().click();

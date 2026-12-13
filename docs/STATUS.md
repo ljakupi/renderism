@@ -110,7 +110,27 @@ Not done: the layout itself (phases as navigation, tool rail, floating panels) i
 
 ## Redesign of the working area (2026-12-13)
 
-The owner rejected the structure of the project screen and agreed a new one: phases across the top, the tool rail and the list of views on the left, the canvas, and the assistant alone on the right; the render brief and the activity list leave the page. Pictures: `docs/design/redesign/index.html`. Issues #56 to #61. Nothing of it is built.
+The owner rejected the structure of the project screen and agreed a new one: phases across the top, the tool rail and the list of views on the left, the canvas, and the assistant alone on the right; the render brief and the activity list leave the page. Pictures: `docs/design/redesign/index.html`. Issues #56 to #61. The frame (#56) is built, see below; the content of each phase (#57 to #61) is not.
+
+## App shell (#56, 2026-12-13)
+
+What exists:
+- **Project screen** (`apps/web/components/workspace.tsx`): top bar (mark, project name, the phases Model, Look, Render and Deliver, the running indicator, the spend, settings), the tool rail and the views panel floating on the left, the canvas, the assistant column on the right. `.claude/rules/brand.md` and the picture on `/brand` describe this layout.
+- **Phases** decided in `apps/web/lib/phases.ts` (pure, unit-tested): the phases, the phase a project opens in (nothing added: Model; views: Look; a brief or a render: Render), the tools of each phase and the running indicator's text. The phase and the selected view are kept in the address (`?phase=look&view=<id>`) and written with the browser's history (`lib/address.ts`), so changing them fetches nothing and keeps the one event stream.
+- **Tools that work today**: Select (V) in every phase, Add views (U) in Model, Compare with the original (C) in Render (opens the viewer in compare mode for the selected view, or the first; marked unavailable, with the reason in its tooltip, until a view has a render), and the assistant (A) at the foot of the rail. Keys do nothing while typing or while a dialog is open.
+- **Views panel**: every view (uploaded images of kind "view of the design") in the order added, with a thumbnail (its chosen render once it has one), its name and "Not rendered", "Rendering" or "Version n of m"; "Add views" at its foot opens Model. Collapsing it and closing the assistant are remembered in cookies, so the server draws the screen as it was left.
+- **Canvas**: Model holds the existing upload step and scene previews; Look the action that starts the first renders; Render the renders grid; Deliver one row per view with its chosen render, a working-size download and the viewer (with "Download 4K"). Each empty phase says what it will hold and what to do next.
+- **Running indicator**: "Rendering 1 of 2" while something runs or waits; it opens a list of what runs (with Stop), what waits and what failed since the screen was opened, each failure with its reason in plain words: the messages the render and job code stores in its own words (an unreadable file, a missing view or render, a restart of the app) are turned into what they mean and what to do (`failureReason` in `lib/phases.ts`); a message already written for people is kept; anything else gets a general sentence. The render brief and the activity list are no longer on the page; the brief stays in the data and the agent uses it.
+- **Thumbnails** (`packages/render/src/thumbnails.ts`, `thumbnailJpeg` in `images.ts`): one size today, `panel`, 104 × 72 px (the 52 × 36 px box at twice its size), in `THUMBNAIL_SIZES`. Made on first request, kept under `thumbs/<size>/<path>.jpg`, served by `/api/projects/<id>/thumbs/<size>/<path>` with the same immutable caching as other files; only images under `inputs/` or `renders/`; anything else answers "not found" Sources above 50 megapixels are refused before decoding and show the placeholder. Removing a view removes its thumbnails (`removeThumbnails` in `@renderism/core`).
+- **Literal colours**: a unit test fails when a file under `apps/web/app` or `apps/web/components` other than `globals.css` and `icon.svg` holds a hex, `rgb(` or `hsl(` colour; `/brand` reads the token values from `globals.css`.
+
+Measured: the panel thumbnail of the sample building's street-side view is 104 × 72 px and 1.8 KB. The browser tests of the shell (`e2e/shell.spec.ts`) include layout shift under 0.02 at 1440 and 1280 px on load and when switching phases, and nothing overlapping or cut off at 1024 px.
+
+Known limits:
+- When only failures are left, the indicator stays as "1 render failed" (or "n renders failed") until it is cleared from its list, so a failure is not lost when nothing else runs.
+- A new failure message in the render or job code that is not written for people shows the general sentence until `failureReason` learns it.
+- The Model phase still shows full-size images in its upload grid (#57 replaces it); the thumbnails are used in the views panel and Deliver only.
+- The views panel shows file names; naming, grouping and leaving out views are #39.
 
 ## Testing starts again from nothing (2026-12-13)
 
