@@ -739,3 +739,225 @@ test("view size: a view saved before this issue gets its size the first time its
   const [measured] = await inputsOf(request, project.id);
   expect({ width: measured?.width, height: measured?.height }, "the state route measured the view before answering").toEqual({ width: 1480, height: 740 });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Added after the implementation, from the issue's text: the drag indication, files the server
+// refuses or fails on, turning a view into a reference photo, and Blender previews under the card.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What the canvas looks like at this moment: the visible elements anywhere on the page whose box
+ * covers at least 90 % of the canvas's visible box in both directions, and the canvas's own outline,
+ * border and background.
+ */
+async function canvasLook(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const main = document.querySelector("main");
+    if (!main) throw new Error("no main region");
+    const box = main.getBoundingClientRect();
+    const seen = { left: Math.max(0, box.left), top: Math.max(0, box.top), right: Math.min(window.innerWidth, box.right), bottom: Math.min(window.innerHeight, box.bottom) };
+    const width = seen.right - seen.left;
+    const height = seen.bottom - seen.top;
+    const covering = [...document.querySelectorAll("body *")].filter((element) => {
+      if (element === main || !element.checkVisibility()) return false;
+      const r = element.getBoundingClientRect();
+      const across = Math.min(r.right, seen.right) - Math.max(r.left, seen.left);
+      const down = Math.min(r.bottom, seen.bottom) - Math.max(r.top, seen.top);
+      return across >= 0.9 * width && down >= 0.9 * height && element.contains(main) === false;
+    });
+    const style = getComputedStyle(main);
+    return JSON.stringify({
+      covering: covering.map((element) => {
+        const s = getComputedStyle(element);
+        return `${element.tagName}|${s.outlineStyle}|${s.outlineColor}|${s.borderTopStyle}|${s.borderTopColor}|${s.backgroundColor}|${s.opacity}`;
+      }),
+      main: [style.outlineStyle, style.outlineColor, style.borderTopStyle, style.borderTopColor, style.backgroundColor, style.boxShadow],
+    });
+  });
+}
+
+/** Start dragging a file over the canvas, as a browser does: dragenter, then dragover every 50 ms until stopped. */
+async function startDraggingFile(page: Page) {
+  await page.evaluate(() => {
+    const main = document.querySelector("main");
+    if (!main) throw new Error("no main region");
+    const box = main.getBoundingClientRect();
+    const at = document.elementFromPoint(box.left + box.width / 2, Math.min(box.bottom, window.innerHeight) - 60) ?? main;
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], "garden-side.jpg", { type: "image/jpeg" }));
+    const fire = (type: string) => at.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    fire("dragenter");
+    fire("dragover");
+    const timer = setInterval(() => fire("dragover"), 50);
+    (window as unknown as { __stopDrag: () => void }).__stopDrag = () => {
+      clearInterval(timer);
+      fire("dragleave");
+    };
+  });
+}
+const stopDragging = (page: Page) => page.evaluate(() => (window as unknown as { __stopDrag: () => void }).__stopDrag());
+
+test("drag: while files are dragged over the page the whole Model canvas shows that it will take them, and stops showing it when they leave; nothing is added", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Dragging", views: ["street-side.jpg"] });
+  await openModel(page, project.url);
+  await imageLoaded(tile(page, "street-side.jpg").locator("img").first());
+  const atRest = await canvasLook(page);
+
+  await startDraggingFile(page);
+  try {
+    await expect.poll(() => canvasLook(page), { message: "the whole canvas shows that it will take the files", timeout: 5_000 }).not.toBe(atRest);
+  } finally {
+    await stopDragging(page);
+  }
+  await expect.poll(() => canvasLook(page), { message: "the canvas goes back to how it was once the files have left", timeout: 5_000 }).toBe(atRest);
+  expect((await inputsOf(request, project.id)).map((input) => input.filename), "dragging over the page adds nothing").toEqual(["street-side.jpg"]);
+});
+
+test("drag: an empty project's canvas also shows that it will take dragged files", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Dragging on empty" });
+  await openModel(page, project.url);
+  await expect(canvas(page).getByRole("heading", { name: "Start with your design" })).toBeVisible();
+  const atRest = await canvasLook(page);
+  await startDraggingFile(page);
+  try {
+    await expect.poll(() => canvasLook(page), { message: "the whole canvas shows that it will take the files", timeout: 5_000 }).not.toBe(atRest);
+  } finally {
+    await stopDragging(page);
+  }
+  await expect.poll(() => canvasLook(page), { timeout: 5_000 }).toBe(atRest);
+});
+
+/** Whether a tile, or anything in it, is shown in the `bad` colour. */
+const inBadColour = (item: Locator) =>
+  item.evaluate((root) => {
+    const resolve = (token: string) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(${token})`;
+      document.body.append(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value;
+    };
+    const colours = [resolve("--color-bad"), resolve("--color-bad-soft")];
+    return [root, ...root.querySelectorAll("*")].some((element) => {
+      const style = getComputedStyle(element);
+      return element.checkVisibility() && [style.color, style.borderTopColor, style.backgroundColor, style.outlineColor].some((colour) => colours.includes(colour));
+    });
+  });
+
+/** The words of a tile other than the file's name: what it says about the file. */
+const saysOf = async (item: Locator, name: string) => (await item.innerText()).replace(name, "").trim();
+const PROGRAM_WORDS = /\b(500|502|503|internal server error|request failed|failed to fetch|networkerror|xhr|undefined|null|stack|exception|status)\b/i;
+
+test.describe("files the server refuses or fails on", () => {
+  // The browser reports the failed upload request in the console; that is the failure under test.
+  test.use({ allowedConsoleErrors: [/Failed to load resource: .*\/api\/projects\/[^/]+\/inputs/] });
+
+  for (const failure of ["the server fails", "the connection breaks"] as const) {
+    test(`upload: when ${failure} on one file, its tile stays in the bad colour with one plain sentence and can be dismissed; the other files carry on`, async ({ page, request }) => {
+      const project = await seedProject(request, { title: `Upload fails: ${failure}` });
+      await openModel(page, project.url);
+      const FAILING = "terrace-view.jpg";
+      await page.route((url) => url.pathname === `/api/projects/${project.id}/inputs`, async (route) => {
+        const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
+        if (route.request().method() === "POST" && body.includes(FAILING)) {
+          if (failure === "the server fails") await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "SqliteError: disk I/O error at inputs.ts:42" }) });
+          else await route.abort("connectionreset");
+          return;
+        }
+        await route.continue();
+      });
+      await dropFiles(page, [jpeg("street-side.jpg", STREET), jpeg(FAILING, ABOVE), jpeg("from-above.jpg", ABOVE)]);
+
+      for (const name of ["street-side.jpg", "from-above.jpg"]) {
+        await imageLoaded(tile(page, name).locator("img").first());
+        await expect(tile(page, name)).toContainText(SIZE_1480);
+      }
+      const failed = tile(page, FAILING);
+      await expect(failed, "the file that failed keeps its tile").toBeVisible();
+      await expect(failed.getByRole("progressbar"), "it no longer shows progress").toHaveCount(0);
+      await expect(failed.locator("img"), "it shows no image").toHaveCount(0);
+      expect(await inBadColour(failed), "the tile is shown in the bad colour").toBe(true);
+      const says = await saysOf(failed, FAILING);
+      expect(says, "the tile says what went wrong in a sentence").toMatch(/^[A-Z][\s\S]*[.!]$/);
+      expect(says.match(/[.!](\s|$)/g)?.length ?? 0, `"${says}" is one sentence, or two at most`).toBeLessThanOrEqual(2);
+      expect(says, `"${says}" is in plain words, not the program's`).not.toMatch(PROGRAM_WORDS);
+      expect(says, `"${says}" passes on the server's own fault text`).not.toMatch(/sqlite|i\/o|inputs\.ts/i);
+      expect((await inputsOf(request, project.id)).map((input) => input.filename).sort(), "the other files were added").toEqual(["from-above.jpg", "street-side.jpg"]);
+
+      await failed.getByRole("button", { name: /dismiss|close|remove|clear/i }).click();
+      await expect(failed, "dismissing removes the tile").toHaveCount(0);
+      await expect(tile(page, "street-side.jpg")).toBeVisible();
+      await expect(tile(page, "from-above.jpg")).toBeVisible();
+    });
+  }
+
+  test("upload: a file the server refuses with a reason in words keeps its tile with that reason, in the bad colour", async ({ page, request }) => {
+    const project = await seedProject(request, { title: "Upload refused" });
+    await openModel(page, project.url);
+    const REFUSED = "too-large-for-the-server.jpg";
+    const REASON = "This file is larger than the app can take. Export a smaller image and add it again.";
+    await page.route((url) => url.pathname === `/api/projects/${project.id}/inputs`, async (route) => {
+      const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
+      if (route.request().method() === "POST" && body.includes(REFUSED)) {
+        await route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ error: REASON }) });
+        return;
+      }
+      await route.continue();
+    });
+    await dropFiles(page, [jpeg(REFUSED, STREET), jpeg("from-above.jpg", ABOVE)]);
+    await imageLoaded(tile(page, "from-above.jpg").locator("img").first());
+    const refused = tile(page, REFUSED);
+    await expect(refused).toContainText(REASON);
+    expect(await inBadColour(refused)).toBe(true);
+    await refused.getByRole("button", { name: /dismiss|close|remove|clear/i }).click();
+    await expect(refused).toHaveCount(0);
+  });
+});
+
+test("reference: a tile's control turns its view into a reference photo; it leaves the canvas and the views panel, and appears in Look, not in Model", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "To reference", views: ["street-side.jpg", "from-above.jpg"] });
+  await openModel(page, project.url);
+  const control = tile(page, "street-side.jpg").getByRole("button", { name: /reference/i });
+  await expect(control).toHaveCount(1);
+  await control.click();
+
+  await expect(tile(page, "street-side.jpg"), "gone from the contact sheet").toHaveCount(0);
+  await expect(viewItem(page, "street-side.jpg"), "gone from the views panel").toHaveCount(0);
+  await expect(canvas(page).getByText("street-side.jpg"), "not shown anywhere in Model").toHaveCount(0);
+  await expect(tile(page, "from-above.jpg")).toBeVisible();
+  await expect
+    .poll(async () => (await inputsOf(request, project.id)).map((input) => `${input.filename}:${input.kind}`).sort())
+    .toEqual(["from-above.jpg:snapshot", "street-side.jpg:reference"]);
+
+  await page.getByRole("navigation", { name: "Phases" }).getByRole("link", { name: "Look", exact: true }).click();
+  await expect(canvas(page).getByRole("heading", { name: "Look", exact: true })).toBeVisible();
+  await expect(canvas(page).getByRole("img", { name: /street-side/i }).or(canvas(page).getByText(/street-side/i)).first(), "the photo is in Look").toBeVisible();
+});
+
+test("previews: a project with Blender model previews still shows them under the model file card", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "With previews" });
+  await upload(request, project.id, { name: SKP_NAME, mimeType: "application/octet-stream", buffer: readFileSync(SKP_PATH) });
+  // A preview as the Blender worker leaves one: a PNG under previews/ and an artifact of kind "preview".
+  const relPath = "previews/preview-living-room.png";
+  const folder = join(process.env.RENDERISM_E2E_DIR ?? "", "data", "projects", project.id);
+  await solid(640, 360, "#9aa4ad").png().toFile(join(folder, relPath));
+  const database = new DatabaseSync(join(process.env.RENDERISM_E2E_DIR ?? "", "data", "renderism.sqlite"));
+  try {
+    database
+      .prepare("INSERT INTO artifacts (id, project_id, kind, rel_path, label, meta, job_id, created_at) VALUES (?, ?, 'preview', ?, ?, '{}', NULL, ?)")
+      .run(`preview-${project.id.slice(0, 8)}`, project.id, relPath, "Living room from the door", Date.now());
+  } finally {
+    database.close();
+  }
+
+  await openModel(page, project.url);
+  const card = modelCard(page, SKP_NAME);
+  await expect(card).toBeVisible();
+  const preview = canvas(page).getByRole("img", { name: "Living room from the door" });
+  await expect(preview, "the preview is shown on the Model canvas").toBeVisible();
+  await imageLoaded(preview);
+  const cardBox = (await card.boundingBox())!;
+  const previewBox = (await preview.boundingBox())!;
+  expect(previewBox.y, "the preview sits under the model file card").toBeGreaterThanOrEqual(cardBox.y + cardBox.height - 0.5);
+});
