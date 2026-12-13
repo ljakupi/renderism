@@ -1,16 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import type { InputFile } from "@renderism/core";
 import { useAddress } from "@/lib/address";
 import { api } from "@/lib/client";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
 import { payloadText, phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
 import type { ProjectState } from "@/lib/state";
 import { reduce, type ViewState } from "@/lib/store";
-import { AddViews, type AddViewsHandle } from "./add-views";
-import { LookCanvas, ModelCanvas, RenderCanvas } from "./canvas";
+import { createUploads } from "@/lib/uploads";
+import { LookCanvas, RenderCanvas } from "./canvas";
 import { Chat } from "./chat";
 import { DeliverCanvas } from "./deliver";
+import { DropTarget } from "./drop-target";
+import { FileChoosers, type FileChoosersHandle } from "./file-choosers";
+import { isModelFile, ModelCanvas, type ModelActions } from "./model-canvas";
 import { Lightbox } from "./previews";
 import { ProjectSettings } from "./project-form";
 import { groupRenders, RenderViewer, type ViewerMode } from "./renders";
@@ -45,7 +49,8 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const [opened, setOpened] = useState<{ relPath: string; mode: ViewerMode } | null>(null);
   /** Failures before this moment are not listed in the running indicator. */
   const [failuresSince, setFailuresSince] = useState(() => Date.now());
-  const addViews = useRef<AddViewsHandle>(null);
+  const choosers = useRef<FileChoosersHandle>(null);
+  const [modelError, setModelError] = useState("");
   const projectId = initial.project.id;
 
   useEffect(() => {
@@ -69,9 +74,26 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   }, [projectId]);
 
   const { project, inputs, artifacts, jobs } = state;
+
+  // Adding files settles how a project that has not said so yet starts: from an existing design.
+  const startMode = useRef(project.startMode);
+  useEffect(() => {
+    startMode.current = project.startMode;
+  }, [project.startMode]);
+  const uploads = useMemo(
+    () =>
+      createUploads(projectId, {
+        onAdded: (input) => dispatch({ type: "input.created", input }),
+        beforeFirst: async () => {
+          if (!startMode.current) await api(`/api/projects/${projectId}`, { method: "PATCH", json: { startMode: "existing" } }).catch(() => {});
+        },
+      }),
+    [projectId],
+  );
+  const adding = useSyncExternalStore(uploads.subscribe, () => uploads.snapshot().length > 0, () => false);
   const groups = useMemo(() => groupRenders(artifacts, inputs), [artifacts, inputs]);
   const views = useMemo(() => inputs.filter((input) => input.kind === "snapshot"), [inputs]);
-  const references = useMemo(() => inputs.filter((input) => input.kind === "reference").length, [inputs]);
+  const references = useMemo(() => inputs.filter((input) => input.kind === "reference"), [inputs]);
   const previews = useMemo(() => artifacts.filter((artifact) => artifact.kind === "preview"), [artifacts]);
   // Job progress arrives many times a second; the panel only needs to know which views are rendering.
   const renderingKey = jobs
@@ -102,7 +124,8 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
           rememberLayout("assistantOpen", !open);
           return !open;
         });
-      } else if (tool.id === "add-views") addViews.current?.choose();
+      } else if (tool.id === "add-views") choosers.current?.chooseViews();
+      else if (tool.id === "add-model-file") choosers.current?.chooseModelFile();
       else if (tool.id === "compare" && compareGroup) setOpened({ relPath: compareGroup.chosen.relPath, mode: "compare" });
     },
     [compareGroup],
@@ -121,7 +144,32 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [phase, applyTool, unavailable]);
 
-  const empty = { model: inputs.length === 0, look: views.length === 0, render: groups.length === 0, deliver: groups.length === 0 }[phase];
+  const modelActions = useMemo((): ModelActions => {
+    const call = (run: () => Promise<void>) => {
+      setModelError("");
+      run().catch((error: unknown) => setModelError(error instanceof Error ? error.message : String(error)));
+    };
+    return {
+      open: openImage,
+      remove: (input: InputFile) =>
+        call(async () => {
+          await api(`/api/inputs/${input.id}`, { method: "DELETE" });
+          dispatch({ type: "input.deleted", inputId: input.id });
+        }),
+      useAsReference: (input: InputFile) =>
+        call(async () => {
+          const { input: changed } = await api<{ input: InputFile }>(`/api/inputs/${input.id}`, { method: "PATCH", json: { kind: "reference" } });
+          dispatch({ type: "input.created", input: changed });
+        }),
+      dismiss: uploads.dismiss,
+      choose: () => choosers.current?.chooseViews(),
+      chooseModelFile: () => choosers.current?.chooseModelFile(),
+      error: modelError,
+    };
+  }, [openImage, uploads, modelError]);
+
+  const nothingBrought = !adding && !inputs.some((input) => input.kind === "snapshot" || isModelFile(input));
+  const empty = { model: nothingBrought, look: views.length === 0, render: groups.length === 0, deliver: groups.length === 0 }[phase];
   const openedGroup = opened ? groups.find((group) => group.versions.some((version) => version.relPath === opened.relPath)) ?? null : null;
 
   return (
@@ -142,15 +190,26 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
         <ToolRail tools={phaseTools(phase)} mode={mode} assistantOpen={assistantOpen} unavailable={unavailable} onUse={applyTool} />
         <ViewsPanel projectId={projectId} rows={rows} selected={selected} open={viewsOpen} onToggle={toggleViews} hrefFor={hrefFor} />
 
-        <main className={cx("min-w-0 flex-1 overflow-y-auto px-6 py-5", empty && "drafting-grid")}>
-          <AddViews project={project} ref={addViews} />
-          {phase === "model" && <ModelCanvas project={project} inputs={inputs} previews={previews} onOpenImage={openImage} />}
-          {phase === "look" && (
-            <LookCanvas project={project} views={views} references={references} hasRenders={groups.length > 0} agentRunning={state.agent.running} hrefFor={hrefFor} />
-          )}
-          {phase === "render" && <RenderCanvas projectId={projectId} groups={groups} onOpen={openImage} hrefFor={hrefFor} />}
-          {phase === "deliver" && <DeliverCanvas projectId={projectId} groups={groups} onOpen={openImage} hrefFor={hrefFor} />}
-        </main>
+        <div className="relative flex min-w-0 flex-1">
+          <main className={cx("min-w-0 flex-1 overflow-y-auto px-6 py-5", empty && "drafting-grid")}>
+            {phase === "model" && <ModelCanvas project={project} inputs={inputs} previews={previews} uploads={uploads} actions={modelActions} />}
+            {phase === "look" && (
+              <LookCanvas
+                project={project}
+                views={views}
+                references={references}
+                hasRenders={groups.length > 0}
+                agentRunning={state.agent.running}
+                hrefFor={hrefFor}
+                onOpenImage={openImage}
+              />
+            )}
+            {phase === "render" && <RenderCanvas projectId={projectId} groups={groups} onOpen={openImage} hrefFor={hrefFor} />}
+            {phase === "deliver" && <DeliverCanvas projectId={projectId} groups={groups} onOpen={openImage} hrefFor={hrefFor} />}
+          </main>
+          {phase === "model" && <DropTarget onFiles={uploads.add} />}
+        </div>
+        <FileChoosers onChosen={uploads.add} ref={choosers} />
 
         {/* Hidden rather than removed, so a message being typed survives closing the column. */}
         <aside aria-label="Assistant" hidden={!assistantOpen} className="flex w-[360px] shrink-0 flex-col border-l border-line bg-surface">

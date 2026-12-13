@@ -102,3 +102,18 @@ export function ErrorNote({ children }: { children: ReactNode }) {
   if (!children) return null;
   return <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad">{children}</p>;
 }
+
+/** A quiet icon-only button: the icon in `ink-faint`, darker on hover; `danger` turns it `bad` on hover. Its label is its name and tooltip. */
+export function IconButton({ label, danger, onClick, children }: { label: string; danger?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={cx("flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-faint transition-colors", danger ? "hover:bg-bad-soft hover:text-bad" : "hover:bg-sunken hover:text-ink")}
+    >
+      {children}
+    </button>
+  );
+}

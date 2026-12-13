@@ -1,0 +1,124 @@
+"use client";
+
+import { Box, Images, Trash2 } from "lucide-react";
+import { memo, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import type { Artifact, InputFile, Project } from "@renderism/core";
+import { fileExtension } from "@renderism/core/files";
+import { fileSize } from "@/lib/client";
+import type { PendingFile, Uploads } from "@/lib/uploads";
+import { PhaseHeader } from "./canvas";
+import { ContactSheet, PendingTile, type SheetActions } from "./contact-sheet";
+import { Previews } from "./previews";
+import { Button, ErrorNote, IconButton } from "./ui";
+
+export type ModelActions = SheetActions & { chooseModelFile: () => void; error: string };
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Views are the images of the design; model files are everything else the user brings, except reference photos (Look). */
+export const isModelFile = (input: InputFile) => input.kind !== "snapshot" && input.kind !== "reference";
+
+type Props = { project: Project; inputs: InputFile[]; previews: Artifact[]; uploads: Uploads; actions: ModelActions };
+
+/** Model: everything the user brings. The views as a contact sheet, and the model file as a card. */
+export const ModelCanvas = memo(function ModelCanvas({ project, inputs, previews, uploads, actions }: Props) {
+  const pending = useSyncExternalStore(uploads.subscribe, uploads.snapshot, uploads.snapshot);
+  const views = useMemo(() => inputs.filter((input) => input.kind === "snapshot"), [inputs]);
+  const modelFiles = useMemo(() => inputs.filter(isModelFile), [inputs]);
+  const pendingViews = useMemo(() => pending.filter((file) => file.becomes === "view"), [pending]);
+  const pendingModelFiles = useMemo(() => pending.filter((file) => file.becomes === "model-file"), [pending]);
+  const empty = views.length === 0 && modelFiles.length === 0 && pending.length === 0;
+  const summary = views.length + modelFiles.length > 0
+    ? [count(views.length, "view", "views"), modelFiles.length > 0 && count(modelFiles.length, "model file", "model files")].filter(Boolean).join(" · ")
+    : undefined;
+
+  return (
+    <>
+      <PhaseHeader title="Model" lead="What you bring. Every render keeps the exact camera and shape of its view." aside={summary} />
+      {actions.error && <div className="mb-4"><ErrorNote>{actions.error}</ErrorNote></div>}
+      {empty ? (
+        <StartScreen chooseViews={actions.choose} chooseModelFile={actions.chooseModelFile} />
+      ) : (
+        <div className="space-y-8">
+          <ContactSheet projectId={project.id} views={views} pending={pendingViews} actions={actions} />
+          {modelFiles.length + pendingModelFiles.length > 0 && (
+            <ModelFiles files={modelFiles} pending={pendingModelFiles} onRemove={actions.remove} onDismiss={actions.dismiss} />
+          )}
+        </div>
+      )}
+      {(previews.length > 0 || project.startMode === "scratch") && <div className="mt-8"><Previews projectId={project.id} artifacts={previews} onOpen={actions.open} /></div>}
+    </>
+  );
+});
+
+/** A new project: what to bring, and the two ways in. */
+function StartScreen({ chooseViews, chooseModelFile }: { chooseViews: () => void; chooseModelFile: () => void }) {
+  return (
+    <div className="@container mx-auto max-w-[640px] pt-6 text-center">
+      <h3 className="text-xl font-semibold">Start with your design</h3>
+      <p className="mt-2 text-[14px] text-ink-soft">Drop files anywhere on this page, or choose one of these.</p>
+      <div className="mt-7 grid gap-3.5 text-left @lg:grid-cols-2">
+        <WayIn
+          icon={<Images className="size-5" aria-hidden />}
+          title="Images of your design"
+          text="Screenshots or exports from SketchUp, Revit, ArchiCAD or any modelling program. One image per view you want rendered."
+          action={<Button variant="primary" onClick={chooseViews}>Add views</Button>}
+        />
+        <WayIn
+          icon={<Box className="size-5" aria-hidden />}
+          title="A SketchUp file"
+          text="Kept with your project beside the views. Its materials and saved scenes are not read yet, so add images of the views too."
+          action={<Button onClick={chooseModelFile}>Add a model file</Button>}
+        />
+      </div>
+    </div>
+  );
+}
+
+function WayIn({ icon, title, text, action }: { icon: ReactNode; title: string; text: string; action: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-2xl border border-line bg-surface p-[18px]">
+      <span className="text-accent">{icon}</span>
+      <h4 className="mt-1 text-[15px] font-semibold">{title}</h4>
+      <p className="mb-2 flex-1 text-[13px] text-ink-soft">{text}</p>
+      {action}
+    </div>
+  );
+}
+
+const FILE_TYPES: Record<string, string> = { ".skp": "SketchUp file", ".ifc": "IFC file", ".dwg": "CAD drawing", ".dxf": "CAD drawing", ".pdf": "PDF" };
+
+type ModelFilesProps = { files: InputFile[]; pending: readonly PendingFile[]; onRemove: (file: InputFile) => void; onDismiss: (key: string) => void };
+
+/** The model file, one card each. Reading the file (materials, saved scenes) adds to the card later. */
+function ModelFiles({ files, pending, onRemove, onDismiss }: ModelFilesProps) {
+  return (
+    <div>
+      <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <h3 id="model-file-heading" className="text-[15px] font-semibold">Model file</h3>
+        <p className="text-[13px] text-ink-soft">Optional. Kept with the project beside the views</p>
+      </div>
+      <ul aria-labelledby="model-file-heading" className="space-y-2.5">
+        {files.map((file) => (
+          <li key={file.id} className="flex items-center gap-3.5 rounded-2xl border border-line bg-surface px-4 py-3.5">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <Box className="size-5" aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1 leading-tight">
+              <p className="truncate text-[15px] font-medium" title={file.filename}>{file.filename}</p>
+              <p className="figures mt-1 text-xs text-ink-faint">{FILE_TYPES[fileExtension(file.filename)] ?? "Model file"} · {fileSize(file.sizeBytes)}</p>
+            </div>
+            <IconButton label={`Remove ${file.filename}`} danger onClick={() => onRemove(file)}>
+              <Trash2 className="size-4" aria-hidden />
+            </IconButton>
+          </li>
+        ))}
+      </ul>
+      {pending.length > 0 && (
+        <ul aria-label="Model files being added" className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5">
+          {pending.map((file) => <PendingTile key={file.key} file={file} onDismiss={onDismiss} />)}
+        </ul>
+      )}
+    </div>
+  );
+}

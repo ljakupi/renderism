@@ -1,6 +1,6 @@
 import {
-  Camera, Check, CircleAlert, Download, Eye, EyeOff, Images, Layers, MessageSquare, MousePointer2, PanelLeftClose, PencilRuler, Ruler, Settings2,
-  Sofa, SquareDashedMousePointer, SquareSplitHorizontal, Sun, SwatchBook, Trees, Upload, ZoomIn, type LucideIcon,
+  ArrowLeftRight, Box, Camera, Check, CircleAlert, Download, Eye, EyeOff, Images, Layers, MessageSquare, MousePointer2, PanelLeftClose, PencilRuler, Ruler, Settings2,
+  Sofa, SquareDashedMousePointer, SquareSplitHorizontal, Sun, SwatchBook, Trash2, Trees, Upload, X, ZoomIn, type LucideIcon,
 } from "lucide-react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -52,6 +52,8 @@ const ICONS: Array<{ icon: LucideIcon; means: string }> = [
   { icon: Eye, means: "Included" }, { icon: EyeOff, means: "Left out" },
   { icon: MessageSquare, means: "Assistant" }, { icon: Settings2, means: "Project settings" },
   { icon: PanelLeftClose, means: "Hide a panel" }, { icon: CircleAlert, means: "Failed" },
+  { icon: Box, means: "Model file" }, { icon: Trash2, means: "Remove" },
+  { icon: X, means: "Close, dismiss" }, { icon: ArrowLeftRight, means: "Use a file as something else" },
 ];
 
 function Section({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
