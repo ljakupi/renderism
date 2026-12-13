@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncE
 import type { Artifact, InputFile } from "@renderism/core";
 import { navigate, useAddress, type Destination } from "@/lib/address";
 import { api, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
+import { deliveryRows } from "@/lib/deliver";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
 import { phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
 import { shownRender, viewRenders, viewRenderState, type RenderState } from "@/lib/render-states";
@@ -21,7 +22,7 @@ import { Lightbox } from "./previews";
 import { ProjectSettings } from "./project-form";
 import { RenderCanvas } from "./render-canvas";
 import type { OneViewEntry } from "./one-view";
-import { groupRenders } from "./renders";
+import { groupRenders, webOf } from "./renders";
 import { ToolRail } from "./tool-rail";
 import { TopBar } from "./top-bar";
 import { cx } from "./ui";
@@ -138,6 +139,8 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const linesKey = useMemo(() => states.map(stateLine).join("\n"), [states]);
   const rows = useMemo(() => viewRows(views, groups, linesKey.split("\n")), [views, groups, linesKey]);
   const selected = views.some((view) => view.id === viewId) ? viewId : null;
+  const delivery = useMemo(() => deliveryRows(groups, views), [groups, views]);
+  const notRendered = useMemo(() => rows.filter((row) => !groups.some((group) => group.source === row.relPath)), [rows, groups]);
   const { messages, approvals, streaming, agent, cost } = state;
   const jobMessage = agent.running ? (jobs.find((job) => job.status === "running")?.message ?? "") : "";
   const chatState = useMemo((): ChatState => ({ project, messages, approvals, streaming, agent, cost }), [project, messages, approvals, streaming, agent, cost]);
@@ -170,7 +173,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   }, [artifacts, views]);
   /** Opens a view on its own (One view) and selects it, at the version given or else its chosen one. */
   const openView = useCallback((view: InputFile, render: Artifact | null) => navigate(oneViewOf(view, latestArtifacts.current, render)), []);
-  /** An image chosen elsewhere (the transcript, Deliver, Model): a render opens in One view, anything else in a dialog. */
+  /** An image chosen elsewhere (the transcript, Model): a render opens in One view, anything else in a dialog. */
   const openImage = useCallback(
     (relPath: string) => {
       const render = latestArtifacts.current.find((artifact) => artifact.kind === "render" && artifact.relPath === relPath);
@@ -232,12 +235,16 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
       } else if (tool.id === "zoom-in") zoom.current?.zoomIn();
       else if (tool.id === "zoom-out") zoom.current?.zoomOut();
       else if (tool.id === "fit") zoom.current?.fit();
-      else if (tool.id === "download") {
+      else if (tool.id === "download" && phase === "deliver") {
+        // Deliver saves the selected row under its readable name; never its 4K file.
+        const row = delivery.find((candidate) => candidate.view?.id === selected);
+        if (row) saveFile(fileUrl(projectId, webOf(row.group.chosen)), row.name);
+      } else if (tool.id === "download") {
         const render = oneViewEntry ? shown : selectedGroup?.chosen;
         if (render) saveFile(fileUrl(projectId, render.relPath));
       }
     },
-    [oneViewEntry, shown, compareGroup, selectedGroup, views, openView, projectId],
+    [oneViewEntry, shown, compareGroup, selectedGroup, views, openView, projectId, phase, delivery, selected],
   );
   const unavailable = useMemo((): Partial<Record<string, string>> => {
     if (oneViewEntry) return shown ? {} : { compare: NO_RENDER_HERE, download: NO_RENDER_HERE };
@@ -340,7 +347,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
                 hrefFor={hrefFor}
               />
             )}
-            {phase === "deliver" && <DeliverCanvas projectId={projectId} groups={groups} onOpen={openImage} hrefFor={hrefFor} />}
+            {phase === "deliver" && <DeliverCanvas projectId={projectId} rows={delivery} notRendered={notRendered} selected={selected} hrefFor={hrefFor} />}
           </main>
           {phase === "model" && <DropTarget onFiles={uploads.add} />}
         </div>
