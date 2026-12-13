@@ -1,10 +1,10 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { memo, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Artifact, InputFile } from "@renderism/core";
-import { api, displayPath, fileUrl, timeAgo } from "@/lib/client";
-import { Badge, Button, cx, ErrorNote, Modal, Spinner } from "./ui";
+import { api, displayPath, fileUrl, saveFile, timeAgo } from "@/lib/client";
+import { Button, cx, ErrorNote, Modal, Spinner } from "./ui";
 
 export type RenderGroup = { source: string; title: string; versions: Artifact[]; chosen: Artifact };
 
@@ -24,42 +24,10 @@ export function groupRenders(artifacts: Artifact[], inputs: InputFile[]): Render
 }
 
 /** Below this, the outlines of a render differ enough from its source that it needs a human look. */
-const DOUBTFUL = 0.45;
-const structureOf = (artifact: Artifact) => (typeof artifact.meta.structure === "number" ? artifact.meta.structure : undefined);
+export const DOUBTFUL = 0.45;
+export const structureOf = (artifact: Artifact) => (typeof artifact.meta.structure === "number" ? artifact.meta.structure : undefined);
 /** The browser copy of a render, which its thumbnails are made from too. */
 export const webOf = (artifact: Artifact) => String(artifact.meta.web ?? displayPath(artifact.relPath));
-
-/** Every view's chosen render, as a grid; a render opens in the viewer. */
-export const Renders = memo(function Renders({ projectId, groups, onOpen }: { projectId: string; groups: RenderGroup[]; onOpen: (relPath: string) => void }) {
-  return (
-    <ul className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-      {groups.map((group) => {
-        const structure = structureOf(group.chosen);
-        return (
-          <li key={group.source} className="rise">
-            <button onClick={() => onOpen(group.chosen.relPath)} className="group block w-full overflow-hidden rounded-2xl border border-line bg-surface text-left transition-colors hover:border-line-strong">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={fileUrl(projectId, webOf(group.chosen))}
-                alt={`Render: ${group.title}`}
-                loading="lazy"
-                decoding="async"
-                className="w-full bg-sunken object-cover"
-                style={{ aspectRatio: `${group.chosen.meta.width ?? 16} / ${group.chosen.meta.height ?? 9}` }}
-              />
-              <span className="flex items-center gap-2 px-3 py-2">
-                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{group.title}</span>
-                {(group.chosen.meta.caveats || (structure !== undefined && structure < DOUBTFUL)) && <Badge tone="warn">{group.chosen.meta.caveats ? "See notes" : "Check geometry"}</Badge>}
-                {Boolean(group.chosen.meta.hires) && <Badge tone="accent">4K ready</Badge>}
-                {group.versions.length > 1 && <Badge>{group.versions.length} versions</Badge>}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
-  );
-});
 
 export type ViewerMode = "render" | "compare" | "original";
 type Hires = { relPath: string; width: number; height: number };
@@ -96,12 +64,7 @@ export function RenderViewer({ projectId, group, initial, initialMode, onClose }
     setMaking(relPath);
     try {
       const { hires: made } = await api<{ hires: Hires }>(`/api/projects/${projectId}/renders`, { method: "POST", json: { render: relPath } });
-      const link = document.createElement("a");
-      link.href = fileUrl(projectId, made.relPath);
-      link.download = "";
-      document.body.append(link);
-      link.click();
-      link.remove();
+      saveFile(fileUrl(projectId, made.relPath));
     } catch (e) {
       setError((e as Error).message);
     } finally {

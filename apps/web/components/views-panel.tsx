@@ -6,6 +6,7 @@ import type { InputFile } from "@renderism/core";
 import type { Destination } from "@/lib/address";
 import { followInPlace } from "@/lib/address";
 import { isImageName } from "@/lib/client";
+import type { RenderState } from "@/lib/render-states";
 import { webOf, type RenderGroup } from "./renders";
 import { Thumbnail } from "./thumbnail";
 import { cx } from "./ui";
@@ -13,21 +14,21 @@ import { cx } from "./ui";
 /** One row of the views panel. */
 export type ViewRow = { id: string; name: string; relPath: string; thumbnail: string | null; state: string };
 
+/** A view's one line of state in the panel: the same state as its tile in Render. */
+export function stateLine(state: RenderState): string {
+  return state.key === "rendered" ? `Version ${state.version} of ${state.versions}` : state.label;
+}
+
 /**
  * Every view of the project, in the order it was added, with the image its thumbnail is made from
- * (its chosen render once it has one) and one line of state.
+ * (its chosen render once it has one) and its line of state (`lines[i]` for `views[i]`).
  */
-export function viewRows(views: InputFile[], groups: RenderGroup[], rendering: ReadonlySet<string>): ViewRow[] {
+export function viewRows(views: InputFile[], groups: RenderGroup[], lines: readonly string[]): ViewRow[] {
   const bySource = new Map(groups.map((group) => [group.source, group]));
-  return views.map((view) => {
+  return views.map((view, index) => {
     const group = bySource.get(view.relPath);
-    const state = rendering.has(view.relPath)
-      ? "Rendering"
-      : group
-        ? `Version ${group.versions.indexOf(group.chosen) + 1} of ${group.versions.length}`
-        : "Not rendered";
     const thumbnail = group ? webOf(group.chosen) : isImageName(view.filename) ? view.relPath : null;
-    return { id: view.id, name: view.filename, relPath: view.relPath, thumbnail, state };
+    return { id: view.id, name: view.filename, relPath: view.relPath, thumbnail, state: lines[index] ?? "" };
   });
 }
 
@@ -41,10 +42,12 @@ type Props = {
   open: boolean;
   onToggle: () => void;
   hrefFor: (to: Destination) => string;
+  /** Called with the view chosen in the panel, after it is selected; the Render phase opens it. */
+  onChoose?: (viewId: string) => void;
 };
 
 /** The list of views beside the tool rail: the same place and order in every phase. */
-export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, open, onToggle, hrefFor }: Props) {
+export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, open, onToggle, hrefFor, onChoose }: Props) {
   if (!open) {
     return (
       <aside aria-label="Views" className="shrink-0 py-3 pl-3">
@@ -91,7 +94,10 @@ export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, 
                 <li key={row.id}>
                   <a
                     href={hrefFor({ view: row.id })}
-                    onClick={followInPlace}
+                    onClick={(event) => {
+                      followInPlace(event);
+                      if (event.defaultPrevented) onChoose?.(row.id);
+                    }}
                     aria-current={current ? "true" : undefined}
                     className={cx(
                       "flex items-center gap-2.5 rounded-xl border p-1.5",

@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUp, Check, ChevronRight, Square, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { createContext, memo, use, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import type { Approval, ChatMessage } from "@renderism/core";
 import { api, displayPath, fileUrl, money } from "@/lib/client";
@@ -32,7 +32,16 @@ const INTROS: Record<string, Intro> = {
   },
 };
 
-export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (relPath: string) => void }) {
+/** What the assistant's column shows. Jobs are not part of it: a render's progress must not re-render the chat. */
+export type ChatState = Pick<ViewState, "project" | "messages" | "approvals" | "streaming" | "agent" | "cost">;
+
+/**
+ * What the running job says, while the agent works ("" otherwise). Given through context, so a new
+ * status line re-renders the one line that shows it, not the transcript.
+ */
+export const RunningJobMessage = createContext("");
+
+export const Chat = memo(function Chat({ state, onOpenImage }: { state: ChatState; onOpenImage: (relPath: string) => void }) {
   const projectId = state.project.id;
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
@@ -46,8 +55,6 @@ export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (r
   // While a tool runs, its own row shows the spinner; the line below it then says what the
   // running job is doing (or nothing), not the tool's name a second time.
   const toolRunning = state.messages.some((m) => m.kind === "tool" && m.data.status === "running");
-  const activeJob = state.jobs.find((j) => j.status === "running");
-  const status = toolRunning ? activeJob?.message || "" : state.agent.activity ?? "Working";
 
   // Follow new content unless the user has scrolled up to read. Watching the content's
   // size also covers images that finish loading after their row was added.
@@ -134,12 +141,7 @@ export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (r
           <div key={id} className="prose-chat text-sm"><Markdown>{text}</Markdown></div>
         ))}
 
-        {running && status && (
-          <div className="flex items-center gap-2 text-[13px] text-ink-soft">
-            <Spinner className="size-3.5" />
-            <span className="truncate">{status}</span>
-          </div>
-        )}
+        {running && <AgentStatus fromJob={toolRunning} activity={state.agent.activity} />}
        </div>
       </div>
 
@@ -168,6 +170,19 @@ export function Chat({ state, onOpenImage }: { state: ViewState; onOpenImage: (r
         </div>
       </form>
     </>
+  );
+});
+
+/** The line under the transcript while the agent works: what its running job says, or what it is doing. */
+function AgentStatus({ fromJob, activity }: { fromJob: boolean; activity: string | undefined }) {
+  const jobMessage = use(RunningJobMessage);
+  const status = fromJob ? jobMessage : activity ?? "Working";
+  if (!status) return null;
+  return (
+    <div className="flex items-center gap-2 text-[13px] text-ink-soft">
+      <Spinner className="size-3.5" />
+      <span className="truncate">{status}</span>
+    </div>
   );
 }
 
@@ -221,10 +236,11 @@ function ToolRow({ data, projectId, onOpenImage }: { data: Record<string, any>; 
           {data.output && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-line p-2.5 font-mono text-[11.5px] leading-relaxed text-ink-soft">{data.output}</pre>}
         </div>
       )}
+      {/* The button gets its width up front: sized by its content, it would be 0 px wide until the image arrived and then jump. */}
       {images.map((relPath) => (
-        <button key={relPath} onClick={() => onOpenImage(relPath)} className="ml-8 mt-1.5 block overflow-hidden rounded-xl border border-line">
+        <button key={relPath} onClick={() => onOpenImage(relPath)} className="ml-8 mt-1.5 block w-[min(360px,calc(100%-2rem))] overflow-hidden rounded-xl border border-line">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={fileUrl(projectId, displayPath(relPath))} alt={data.summary} className="block aspect-[16/9] w-full max-w-[360px] bg-sunken object-cover" />
+          <img src={fileUrl(projectId, displayPath(relPath))} alt={data.summary} className="block aspect-[16/9] w-full bg-sunken object-cover" />
         </button>
       ))}
     </div>

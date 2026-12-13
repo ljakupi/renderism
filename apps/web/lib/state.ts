@@ -1,7 +1,8 @@
 import { isAgentRunning } from "@renderism/agent";
 import { measureViewSizes } from "@renderism/render";
+import { keepJobs, RECENT_JOBS } from "./render-states";
 import {
-  costSummary, listApprovals, listArtifacts, listInputs, listJobs, listMessages,
+  costSummary, listApprovals, listArtifacts, listInputs, listJobs, listJobsOfType, listMessages,
   type Approval, type Artifact, type ChatMessage, type CostSummary, type InputFile, type Job, type Project,
 } from "@renderism/core";
 
@@ -16,6 +17,12 @@ export type ProjectState = {
   agent: { running: boolean; activity?: string };
 };
 
+/** The newest jobs, and the latest render of every view however old (`keepJobs`), newest first. */
+function projectJobs(projectId: string): Job[] {
+  const byId = new Map([...listJobs(projectId, RECENT_JOBS), ...listJobsOfType(projectId, "render.view")].map((job) => [job.id, job]));
+  return keepJobs([...byId.values()].sort((a, b) => b.createdAt - a.createdAt));
+}
+
 /** Everything the project page shows, in one read. */
 export function projectState(project: Project): ProjectState {
   return {
@@ -24,7 +31,7 @@ export function projectState(project: Project): ProjectState {
     messages: listMessages(project.id),
     approvals: listApprovals(project.id),
     artifacts: listArtifacts(project.id),
-    jobs: listJobs(project.id, 30),
+    jobs: projectJobs(project.id),
     cost: costSummary(project.id),
     agent: { running: isAgentRunning(project.id) },
   };

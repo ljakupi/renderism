@@ -34,6 +34,18 @@ export function useAddress(fallbackPhase: PhaseKey) {
 }
 
 /**
+ * Select a view in the address, keeping the rest of it: one step in the history, none when the
+ * view is already selected (a link to it was just followed). It reads the address when called, so
+ * a handler that uses it stays the same function while the address changes.
+ */
+export function selectView(viewId: string) {
+  const search = new URLSearchParams(window.location.search);
+  if (search.get("view") === viewId) return;
+  search.set("view", viewId);
+  window.history.pushState(null, "", `?${search.toString()}`);
+}
+
+/**
  * Click handler for a link inside the project screen: follow it in place, unless the user asked
  * for a new tab or window.
  */

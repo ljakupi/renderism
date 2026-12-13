@@ -1,28 +1,16 @@
 "use client";
 
 import { ArrowLeftRight, Images, Trash2, Upload } from "lucide-react";
-import { memo, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { memo, useRef, useState } from "react";
 import type { InputFile } from "@renderism/core";
 import { thumbUrl } from "@/lib/client";
 import type { Uploads } from "@/lib/uploads";
-import { PendingTiles, TILE, UNKNOWN_RATIO } from "./pending-tiles";
+import { PendingTiles, TILE } from "./pending-tiles";
+import { tileBox, tileSources, useTileImageWidth } from "./tile-images";
 import { IconButton } from "./ui";
 
 /** Tiles whose images load at once: the first row at the widest canvas; the rest wait until scrolled to. */
 const EAGER = 6;
-/** The proportions of a tile's image box: the view's own, kept between these so a strip or a tower stays a usable tile. */
-const NARROWEST = 1 / 2;
-const WIDEST = 4;
-/** The tile's border and padding on each side, around its image. */
-const TILE_INSET = 7;
-
-/** The image box of a view, from its stored size, and whether the image is shown whole inside a box of other proportions. */
-export function tileBox(view: Pick<InputFile, "width" | "height">): { ratio: number; contain: boolean } {
-  if (!view.width || !view.height) return { ratio: UNKNOWN_RATIO, contain: false };
-  const own = view.width / view.height;
-  const ratio = Math.min(WIDEST, Math.max(NARROWEST, own));
-  return { ratio, contain: ratio !== own };
-}
 
 export type SheetActions = {
   open: (relPath: string) => void;
@@ -65,30 +53,6 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, uploa
 });
 
 /**
- * The width in CSS pixels of a tile's image, measured from the sheet's first tile and updated when
- * the canvas changes width. It tells the browser which thumbnail is sharp enough for the tile.
- * Null until the sheet is laid out in the browser: the tiles then load nothing yet, so the browser
- * chooses each thumbnail once, from the real width, instead of a guess and then again.
- */
-function useTileImageWidth(list: RefObject<HTMLUListElement | null>): number | null {
-  const [width, setWidth] = useState<number | null>(null);
-  // Measured before the first paint, so the first row starts loading at once.
-  useLayoutEffect(() => {
-    const element = list.current;
-    if (!element) return;
-    const measure = () => {
-      const first = element.firstElementChild;
-      if (first) setWidth(Math.round(first.getBoundingClientRect().width) - 2 * TILE_INSET);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [list]);
-  return width;
-}
-
-/**
  * Where the focus goes once a tile is removed: to what takes its place, the next tile or the drop
  * tile; or, when the last view went and the canvas shows how to start, to its first control.
  * Taken before the removal, since the page may drop the tile before the removal answers.
@@ -103,21 +67,6 @@ function placeOf(item: HTMLLIElement | null): () => void {
       const next = list.isConnected ? (list.children[index] ?? list.lastElementChild) : canvas;
       next?.querySelector<HTMLElement>("button")?.focus();
     });
-}
-
-/** The tile thumbnails, each at most twice the width of the narrowest tile image it may be used for (THUMBNAIL_SIZES). */
-const TILE_FILES = [
-  { size: "tile", width: 400 },
-  { size: "tile-large", width: 600 },
-] as const;
-
-/**
- * The thumbnails a tile may load: only those no wider than twice its image, so the browser picks
- * the sharpest one the screen needs within that limit.
- */
-function tileSources(projectId: string, relPath: string, imageWidth: number): string {
-  const allowed = TILE_FILES.filter((file) => file.width <= 2 * imageWidth);
-  return (allowed.length ? allowed : TILE_FILES.slice(0, 1)).map((file) => `${thumbUrl(projectId, file.size, relPath)} ${file.width}w`).join(", ");
 }
 
 type TileProps = { projectId: string; view: InputFile; eager: boolean; imageWidth: number | null; actions: SheetActions };
