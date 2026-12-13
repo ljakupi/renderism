@@ -8,7 +8,7 @@ import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
 import { phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
 import { viewRenderState } from "@/lib/render-states";
 import type { ProjectState } from "@/lib/state";
-import { reduce, type ViewState } from "@/lib/store";
+import { reduce, type Action, type ViewState } from "@/lib/store";
 import { createUploads } from "@/lib/uploads";
 import { LookCanvas } from "./canvas";
 import { Chat, RunningJobMessage, type ChatState } from "./chat";
@@ -62,13 +62,27 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     // the first mount would be closed again at once, leaving the server a connection to drop.
     const opening = setTimeout(() => {
       source = new EventSource(`/api/projects/${projectId}/events`);
+      /** Events that arrive while the full state is on its way; applied after it, so the older read cannot undo them. */
+      let held: Action[] | null = null;
+      const release = () => {
+        for (const action of held ?? []) dispatch(action);
+        held = null;
+      };
       // Events sent while the stream was down are gone, so every (re)connect reloads the full state.
       source.onopen = () => {
         dispatch({ type: "connection", connected: true });
-        api<ProjectState>(`/api/projects/${projectId}/state`).then((fresh) => dispatch({ type: "reset", state: fresh })).catch(() => {});
+        held = [];
+        api<ProjectState>(`/api/projects/${projectId}/state`)
+          .then((fresh) => dispatch({ type: "reset", state: fresh }))
+          .catch(() => {})
+          .finally(release);
       };
       source.onerror = () => dispatch({ type: "connection", connected: false });
-      source.onmessage = (event) => dispatch(JSON.parse(event.data));
+      source.onmessage = (event) => {
+        const action = JSON.parse(event.data) as Action;
+        if (held) held.push(action);
+        else dispatch(action);
+      };
     });
     return () => {
       clearTimeout(opening);
@@ -99,7 +113,8 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const references = useMemo(() => inputs.filter((input) => input.kind === "reference"), [inputs]);
   const previews = useMemo(() => artifacts.filter((artifact) => artifact.kind === "preview"), [artifacts]);
   // Job progress arrives many times a second; the panel only changes when a view's line of state does.
-  const linesKey = views.map((view) => stateLine(viewRenderState(view, artifacts, jobs))).join("\n");
+  const states = useMemo(() => views.map((view) => viewRenderState(view, artifacts, jobs)), [views, artifacts, jobs]);
+  const linesKey = useMemo(() => states.map(stateLine).join("\n"), [states]);
   const rows = useMemo(() => viewRows(views, groups, linesKey.split("\n")), [views, groups, linesKey]);
   const selected = views.some((view) => view.id === viewId) ? viewId : null;
   const { messages, approvals, streaming, agent, cost } = state;
@@ -240,6 +255,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
                 views={views}
                 artifacts={artifacts}
                 jobs={jobs}
+                states={states}
                 onOpen={openView}
                 onOneView={openOneView}
                 hrefFor={hrefFor}

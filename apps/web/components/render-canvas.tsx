@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { memo, useMemo, useRef } from "react";
 import type { Artifact, InputFile, Job } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
-import { activeRenderJob, renderFilters, viewRenderState, viewRenders, type RenderFilter } from "@/lib/render-states";
+import { activeRenderJob, renderFilters, viewRenderState, viewRenders, type RenderFilter, type RenderState } from "@/lib/render-states";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { RenderTile, type OpenView, type TileEntry } from "./render-tile";
 import { useTileImageWidth } from "./tile-images";
@@ -18,6 +18,8 @@ type Props = {
   views: InputFile[];
   artifacts: Artifact[];
   jobs: Job[];
+  /** Each view's state (`viewRenderState`), `states[i]` for `views[i]`, worked out once by the page. */
+  states: readonly RenderState[];
   onOpen: OpenView;
   /** Opens the selected view, or else the first, on its own. */
   onOneView: () => void;
@@ -25,15 +27,15 @@ type Props = {
 };
 
 /** Render, all views: one tile per view, in the order of the views panel, each saying where its view stands. */
-export const RenderCanvas = memo(function RenderCanvas({ projectId, views, artifacts, jobs, onOpen, onOneView, hrefFor }: Props) {
+export const RenderCanvas = memo(function RenderCanvas({ projectId, views, artifacts, jobs, states, onOpen, onOneView, hrefFor }: Props) {
   const entries = useMemo(
     (): TileEntry[] =>
-      views.map((view) => {
+      views.map((view, index) => {
         const { renders, chosen, version } = viewRenders(view, artifacts);
-        const state = viewRenderState(view, artifacts, jobs);
+        const state = states[index] ?? viewRenderState(view, artifacts, jobs);
         return { view, chosen, version, versions: renders.length, state, job: state.key === "rendering" ? activeRenderJob(view, jobs) : null };
       }),
-    [views, artifacts, jobs],
+    [views, artifacts, jobs, states],
   );
   const nothingYet = entries.every(({ state }) => state.key === "not-rendered" || state.key === "failed");
 

@@ -50,7 +50,7 @@ export function Lightbox({ projectId, relPath, view, onClose }: { projectId: str
       {relPath && unreadable === relPath ? (
         <p className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-lg bg-sunken px-6 text-center text-[13px] text-ink-soft">
           <CircleAlert className="size-4 text-bad" aria-hidden />
-          This image can&apos;t be shown: the file could not be read. Export the view again as JPEG or PNG and add it in Model.
+          This image can&apos;t be shown: its file could not be read.{view ? " Add it again as a JPEG or PNG file." : ""}
         </p>
       ) : relPath && (
         // eslint-disable-next-line @next/next/no-img-element
