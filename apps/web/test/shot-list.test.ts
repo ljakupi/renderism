@@ -387,3 +387,54 @@ test("uploads in list order: the views of the design follow the shot list, a vie
   assert.deepEqual(orderedUploads!(inputs, withoutGarden).map((input) => input.id), [street.id, above.id, garden.id]);
   assert.ok(!orderedUploads!(inputs, ordered).some((input) => input.id === mood.id), "a style reference is not a view");
 });
+
+// ---------------------------------------------------------------------------------------------
+// The owner's decision on issue #39 (after GREEN): in Look, when the project has both outside and
+// inside views and some views are not sorted yet, the user is asked to mark them Outside or Inside
+// before a group's renders can be started.
+//
+//   groupRun(views, group: "exterior" | "interior" | null): { views: V[]; unsorted: V[] }   (lib/shot-list.ts)
+//
+//     `group` is the group chosen with Look's switch, or null when there is no switch (the project
+//     does not have both outside and inside views).
+//     unsorted  the views the user must mark first: when the project has both exterior and interior
+//               views, every view whose group is null, in the list's order; otherwise none. A group's
+//               renders can be started only when this is empty.
+//     views     what the run covers, in the list's order: with a group, its views that are included;
+//               without one, every included view (sorted or not). Views left out are never in it.
+// ---------------------------------------------------------------------------------------------
+
+type GroupRun = (views: readonly Item[], group: Group | null) => { views: Item[]; unsorted: Item[] };
+async function groupRun(views: Item[], group: Group | null) {
+  const { groupRun: fn } = (await shotListModule) as unknown as { groupRun?: GroupRun };
+  assert.equal(typeof fn, "function", "lib/shot-list.ts exports groupRun");
+  const run = fn!(views, group);
+  return { views: run.views.map((view) => view.id), unsorted: run.unsorted.map((view) => view.id) };
+}
+
+test("group run: with outside and inside views and some not sorted yet, those views must be marked first, for either group", async () => {
+  const views = [item("s", "exterior"), item("u1", null), item("k", "interior"), item("u2", null)];
+  assert.deepEqual((await groupRun(views, "exterior")).unsorted, ["u1", "u2"]);
+  assert.deepEqual((await groupRun(views, "interior")).unsorted, ["u1", "u2"]);
+});
+
+test("group run: once every view is sorted, nothing is asked and a group's run covers its included views only, in the list's order", async () => {
+  const views = [item("k", "interior"), item("s", "exterior"), item("a", "exterior", false), item("g", "exterior"), item("l", "interior")];
+  assert.deepEqual(await groupRun(views, "exterior"), { views: ["s", "g"], unsorted: [] });
+  assert.deepEqual(await groupRun(views, "interior"), { views: ["k", "l"], unsorted: [] });
+});
+
+test("group run: with only outside views and some not sorted, nothing is asked and the run covers every included view", async () => {
+  const views = [item("s", "exterior"), item("u", null), item("a", "exterior", false)];
+  assert.deepEqual(await groupRun(views, null), { views: ["s", "u"], unsorted: [] });
+});
+
+test("group run: with only inside views and some not sorted, nothing is asked and the run covers every included view", async () => {
+  const views = [item("u", null), item("k", "interior")];
+  assert.deepEqual(await groupRun(views, null), { views: ["u", "k"], unsorted: [] });
+});
+
+test("group run: with no view sorted, nothing is asked and the run covers every included view", async () => {
+  const views = [item("u1", null), item("u2", null, false), item("u3", null)];
+  assert.deepEqual(await groupRun(views, null), { views: ["u1", "u3"], unsorted: [] });
+});

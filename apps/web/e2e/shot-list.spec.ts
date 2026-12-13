@@ -10,7 +10,8 @@
 //   "Move" and "down" (or "later") that moves the view one place down the list; and a button whose
 //   name contains "Leave out" (or "Exclude") that leaves the view out of the renders.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
-import { expect, seedProject, test, waitForRenders } from "./support/harness.ts";
+import { readFileSync } from "node:fs";
+import { expect, sampleViewPath, seedProject, test, waitForRenders } from "./support/harness.ts";
 
 type View = { id: string; name: string; relPath: string; included: boolean };
 type State = { views?: View[]; inputs: { id: string; filename: string; relPath: string }[]; artifacts: { kind: string; meta: { source?: string } }[] };
@@ -86,4 +87,36 @@ test("shot list: a view left out in the views panel is not rendered when the ren
   await page.reload();
   await expect(row(page, "From above"), "the view left out is still listed").toBeVisible();
   expect((await stateOf(request, project.id)).views?.find((view) => view.name === "From above")?.included, "and still left out").toBe(false);
+});
+
+// The owner's decision (after GREEN): with outside and inside views and some not sorted yet, Look
+// asks for them to be marked Outside or Inside before a group's renders can be started. How Look
+// asks is reviewed in the app; this test checks only that the start is not available until then.
+// The views are sorted through the app's own route (PATCH /api/views/<id>), as the panel does.
+test("shot list: with outside and inside views, Look's renders cannot be started while a view is not sorted, and can once it is", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Sort before starting", views: ["street-side.jpg", "from-above.jpg"] });
+  const upload = await request.post(`/api/projects/${project.id}/inputs`, {
+    multipart: { file: { name: "garden-side.jpg", mimeType: "image/jpeg", buffer: readFileSync(sampleViewPath("street-side.jpg")) }, kind: "snapshot" },
+  });
+  expect(upload.status(), await upload.text()).toBe(201);
+  const views = (await stateOf(request, project.id)).views ?? [];
+  const byName = (name: string) => {
+    const view = views.find((candidate) => candidate.name === name);
+    expect(view, `${name} is in the list`).toBeTruthy();
+    return view!;
+  };
+  const sort = async (name: string, group: "exterior" | "interior") => {
+    const response = await request.patch(`/api/views/${byName(name).id}`, { data: { group } });
+    expect(response.status(), await response.text()).toBe(200);
+  };
+  await sort("Street side", "exterior");
+  await sort("From above", "interior");
+
+  await page.goto(`${project.url}?phase=look`);
+  await expect(row(page, "Garden side")).toBeVisible();
+  const start = page.getByRole("main").getByRole("button", { name: /create renders/i, disabled: false });
+  await expect(start, "no group's renders can be started while Garden side is not sorted").toHaveCount(0);
+
+  await sort("Garden side", "exterior");
+  await expect(start, "once every view is sorted, the renders can be started").toBeVisible();
 });
