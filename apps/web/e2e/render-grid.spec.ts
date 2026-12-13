@@ -1018,3 +1018,174 @@ test("filters: when the chosen state loses its last view the filter is gone and 
   const chosenAgain = await Promise.all([filter(page, "All", 2), filter(page, "Rendered", 2)].map(isChosen));
   expect(chosenAgain.filter(Boolean).length, "one of the filters that exist is the chosen one").toBe(1);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Added after review, from the issue's criteria, at the coordinator's request.
+// ---------------------------------------------------------------------------------------------
+
+/** Layout shifts whose moved elements are in the canvas, summed; the top bar and the panels change on their own while renders run. */
+async function trackCanvasShift(page: Page) {
+  await page.addInitScript(() => {
+    const record = { total: 0 };
+    (window as unknown as { __canvasShift: typeof record }).__canvasShift = record;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean; sources?: { node?: Node | null }[] })[]) {
+        const main = document.querySelector("main");
+        if (!entry.hadRecentInput && main && (entry.sources ?? []).some((source) => source.node && main.contains(source.node))) record.total += entry.value;
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+}
+const canvasShift = (page: Page) => page.evaluate(() => (window as unknown as { __canvasShift: { total: number } }).__canvasShift.total);
+/** Every tile's box, in the grid's order. */
+const tileBoxes = (page: Page) => tiles(page).evaluateAll((items) => items.map((item) => {
+  const box = item.getBoundingClientRect();
+  return { x: box.x, y: box.y, width: box.width, height: box.height };
+}));
+
+// Criteria: "the tile's box did not change size" while rendering and finishing; "loading shifts nothing (layout shift under 0.02)".
+test("steady: when the first renders of a project land, no tile moves or changes size, and nothing in the canvas shifts", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "First renders land", views: ["street-side.jpg", "from-above.jpg"] });
+  await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
+  await upload(request, project.id, "courtyard.jpg", ABOVE_BYTES);
+  await trackCanvasShift(page);
+  await openRender(page, project.url);
+  await expect(tiles(page)).toHaveCount(4);
+  for (const name of [STREET, ABOVE, GARDEN]) await expect(tile(page, name)).toContainText("Not rendered");
+  await imagesSettled(page);
+  const before = await tileBoxes(page);
+  const shiftBefore = await canvasShift(page);
+
+  await renderAll(request, project.id, 4);
+  for (const name of [STREET, ABOVE, GARDEN]) await expect(tile(page, name)).toContainText(version(1, 1));
+  await imagesSettled(page);
+  const after = await tileBoxes(page);
+  const shift = (await canvasShift(page)) - shiftBefore;
+
+  for (const [index, box] of before.entries()) {
+    expect(sameBox(after[index]!, box), `tile ${index + 1}: ${show(after[index]!)} after the renders, ${show(box)} before`).toBe(true);
+  }
+  expect(shift, "layout shift in the canvas while the first renders land").toBeLessThan(0.02);
+});
+
+test.describe("a project with a view that cannot be read", () => {
+  test.use({ allowedConsoleErrors: [/Failed to load resource.*404.*\/thumbs\//] });
+
+  test("steady: when a render fails, its tile does not grow and the tiles below it do not move", async ({ page, request }) => {
+    // broken.jpg first, so its tile is in the first row (three across at 1440 px) with a row below it.
+    const project = await seedProject(request, { title: "A render fails" });
+    await upload(request, project.id, "broken.jpg", Buffer.from("this is not an image"));
+    await upload(request, project.id, "street-side.jpg", STREET_BYTES);
+    await upload(request, project.id, "from-above.jpg", ABOVE_BYTES);
+    await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
+    await trackCanvasShift(page);
+    await openRender(page, project.url);
+    await expect(tiles(page)).toHaveCount(4);
+    await imagesSettled(page);
+    const before = await tileBoxes(page);
+    expect(before[3]!.y, "the fourth tile is in a row below the failing one").toBeGreaterThan(before[0]!.y + before[0]!.height / 2);
+    const shiftBefore = await canvasShift(page);
+
+    await renderAll(request, project.id, 3);
+    await expect(tile(page, BROKEN)).toContainText("Failed");
+    for (const name of [STREET, ABOVE, GARDEN]) await expect(tile(page, name)).toContainText(version(1, 1));
+    await imagesSettled(page);
+    const after = await tileBoxes(page);
+    const shift = (await canvasShift(page)) - shiftBefore;
+
+    expect(sameBox(after[0]!, before[0]!), `the failed tile: ${show(after[0]!)} after, ${show(before[0]!)} before`).toBe(true);
+    for (const [index, box] of before.entries()) {
+      expect(sameBox(after[index]!, box), `tile ${index + 1}: ${show(after[index]!)} after, ${show(box)} before`).toBe(true);
+    }
+    expect(shift, "layout shift in the canvas while the renders land and one fails").toBeLessThan(0.02);
+  });
+
+  // Scope: one state per view; the views panel's line of state does not contradict the tile.
+  test('panel: a view whose render failed says "Failed" in the views panel too, not "Not rendered"', async ({ page, request }) => {
+    const { project } = await seedMixed(request, "Panel agrees with the tile");
+    await openRender(page, project.url);
+    await expect(tile(page, BROKEN)).toContainText("Failed");
+    await expect(viewItem(page, BROKEN)).toContainText("Failed");
+    await expect(viewItem(page, BROKEN)).not.toContainText(/not rendered|version\s+\d/i);
+    await expect(viewItem(page, GARDEN)).toContainText("Not rendered");
+  });
+
+  // Scope: "Choosing a tile ... opens that view": never as a broken image.
+  test("open: choosing a failed view whose image cannot be read shows no broken image: either it says it cannot be shown, or nothing opens", async ({ page, request }) => {
+    const { project } = await seedMixed(request, "Open an unreadable view");
+    await openRender(page, project.url);
+    await openControl(tile(page, BROKEN), BROKEN).click();
+    await page.waitForTimeout(1_000);
+    const viewer = page.getByRole("dialog");
+    if ((await viewer.count()) === 0) return;
+    await expect.poll(() => viewer.evaluate((dialog) => [...dialog.querySelectorAll("img")].every((img) => img.complete)), { message: "the viewer's images have settled" }).toBe(true);
+    const broken = await viewer.evaluate((dialog) => [...dialog.querySelectorAll("img")].filter((img) => img.getBoundingClientRect().width > 0 && img.naturalWidth === 0).map((img) => img.currentSrc || img.src));
+    expect(broken, "broken images in the viewer").toEqual([]);
+    await expect(viewer, "the viewer says the view cannot be shown").toContainText(/can.?t be shown|cannot be shown|could not be (read|shown)|can.?t be read|cannot be read/i);
+  });
+});
+
+// Scope (with #56): the address keeps the selected view; choosing one adds one step to the history.
+for (const where of ["the views panel", "a tile"] as const) {
+  test(`history: after choosing a view in ${where} and closing the viewer, one Back returns to the previous address`, async ({ page, request }) => {
+    const project = await seedProject(request, { title: `Back after ${where}`, views: ["street-side.jpg", "from-above.jpg"], renders: true });
+    await openRender(page, project.url);
+    const previous = page.url();
+    if (where === "the views panel") await viewItem(page, ABOVE).click();
+    else await openControl(tile(page, ABOVE), ABOVE).click();
+    const viewer = page.getByRole("dialog");
+    await expect(viewer).toBeVisible();
+    await expect(page).toHaveURL(/[?&]view=/);
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(previous);
+  });
+}
+
+// Criterion: "At 1280 px and 1024 px nothing overlaps or is cut off", with both side panels open.
+test("layout: at 1024 px with the views panel and the assistant open, the canvas does not scroll sideways, no state is cut off and the page's lead reads in lines, not word by word", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Narrow canvas", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await openRender(page, project.url);
+  await expect(viewsPanel(page).getByRole("heading", { name: /^Views/ }), "the views panel is open").toBeVisible();
+  await expect(messageBox(page), "the assistant is open").toBeVisible();
+  await expect(tiles(page)).toHaveCount(3);
+  await imagesSettled(page);
+
+  const main = await canvas(page).evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
+  expect(main.scrollWidth, `the canvas scrolls sideways (${main.scrollWidth} against ${main.clientWidth})`).toBeLessThanOrEqual(main.clientWidth + 1);
+
+  const cut = await grid(page).evaluate((list) => {
+    const found: string[] = [];
+    for (const [index, item] of [...list.querySelectorAll(":scope > li, :scope > [role=listitem]")].entries()) {
+      const box = item.getBoundingClientRect();
+      for (const element of item.querySelectorAll("*")) {
+        const text = element.textContent?.trim() ?? "";
+        if (element.children.length > 0 || !/^(Rendered|Rendering|Failed|Not rendered)$/.test(text)) continue;
+        const part = element.getBoundingClientRect();
+        if (part.left < box.left - 0.5 || part.right > box.right + 0.5) found.push(`tile ${index + 1}: "${text}" reaches outside the tile`);
+        if (element.scrollWidth > element.clientWidth + 1) found.push(`tile ${index + 1}: "${text}" is cut off`);
+      }
+    }
+    return found;
+  });
+  expect(cut).toEqual([]);
+
+  const squeezed = await canvas(page).evaluate((root) => {
+    const firstTile = root.querySelector("li, [role=listitem]");
+    const limit = firstTile ? firstTile.getBoundingClientRect().top : Number.POSITIVE_INFINITY;
+    return [...root.querySelectorAll("p")]
+      .filter((p) => p.getBoundingClientRect().bottom <= limit && (p.textContent ?? "").trim().split(/\s+/).length >= 6)
+      .map((p) => {
+        const words = (p.textContent ?? "").trim().split(/\s+/).length;
+        const style = getComputedStyle(p);
+        const lineHeight = Number.parseFloat(style.lineHeight) || 1.2 * Number.parseFloat(style.fontSize);
+        const lines = Math.round(p.getBoundingClientRect().height / lineHeight);
+        return { text: (p.textContent ?? "").trim(), words, lines };
+      })
+      .filter(({ words, lines }) => lines > words / 2);
+  });
+  expect(squeezed, "text above the grid set at fewer than two words a line").toEqual([]);
+});
