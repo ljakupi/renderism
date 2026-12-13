@@ -1,6 +1,6 @@
 // Shared helpers for the benchmark tests. No paid call anywhere: the image model and the agent are stubs.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -125,3 +125,38 @@ export function seeded(seed: number): () => number {
 export const approx = (actual: unknown, expected: number, what: string) => {
   if (typeof actual !== "number" || Math.abs(actual - expected) > 1e-9) throw new Error(`${what}: expected ${expected}, got ${JSON.stringify(actual)}`);
 };
+
+/**
+ * Fills a folder that stands in for evals/local (the owner's views): the fixture `owner-house`, a copy of the
+ * sample building (with `extraViews`, two more snapshots, so the fixture has four views), a brief and a list of
+ * two views, `owner-street` (hero) and `owner-above`.
+ */
+export function ownerFolder(local: string, opts: { extraViews?: boolean } = {}): void {
+  const fixture = join(local, "owner-house");
+  cpSync(join(evalsDir, "fixtures", "sample-building"), fixture, { recursive: true });
+  if (opts.extraViews) {
+    copyFileSync(join(fixture, "views", "street-side.jpg"), join(fixture, "views", "garden-side.jpg"));
+    copyFileSync(join(fixture, "views", "from-above.jpg"), join(fixture, "views", "courtyard.jpg"));
+    const manifest = JSON.parse(readFileSync(join(fixture, "fixture.json"), "utf8"));
+    manifest.inputs.push({ file: "views/garden-side.jpg", kind: "snapshot" }, { file: "views/courtyard.jpg", kind: "snapshot" });
+    writeFileSync(join(fixture, "fixture.json"), JSON.stringify(manifest, null, 2));
+  }
+  mkdirSync(join(local, "briefs"), { recursive: true });
+  writeFileSync(join(local, "briefs", "owner-house-exterior.json"), JSON.stringify({
+    scene: "OWNER SCENE: a two-storey house in pale lime render with a dark zinc roof and oak window frames.",
+    look: "OWNER LOOK: late afternoon, low sun from the left, soft shadows, natural colours.",
+    views: {
+      "owner-street": { viewNotes: "OWNER STREET NOTES: eye level from the street; the boundary wall runs across the foreground.", crops: [] },
+      "owner-above": {
+        viewNotes: "OWNER ABOVE NOTES: seen from above; the wing lies to the right of the main volume.",
+        crops: [{ box: [0, 0.4, 0.5, 1], what: "boundary wall in grey brick with a flat coping, lower left of this frame" }],
+      },
+    },
+  }, null, 2));
+  writeFileSync(join(local, "benchmark.json"), JSON.stringify({
+    views: [
+      { id: "owner-street", fixture: "owner-house", source: "views/street-side.jpg", kind: "exterior", hero: true, brief: "owner-house-exterior.json" },
+      { id: "owner-above", fixture: "owner-house", source: "views/from-above.jpg", kind: "exterior", hero: false, brief: "owner-house-exterior.json" },
+    ],
+  }, null, 2));
+}
