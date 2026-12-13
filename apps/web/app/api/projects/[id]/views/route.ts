@@ -1,4 +1,4 @@
-import { reorderViews } from "@renderism/core";
+import { reorderViews, ShotListError } from "@renderism/core";
 import { z } from "zod";
 import { HttpError, projectOr404, route, type IdParams } from "@/lib/server";
 
@@ -11,7 +11,8 @@ export const PATCH = route<IdParams>(async (request, { params }) => {
   try {
     return Response.json({ views: reorderViews(project.id, order) });
   } catch (error) {
-    // The list changed under the page (a view added or removed elsewhere): the page reloads it from the event.
-    throw new HttpError(409, `${error instanceof Error ? error.message : String(error)} Reload the page and try again.`);
+    // The list changed under the page (a view added or removed elsewhere), or the order is wrong.
+    if (error instanceof ShotListError) throw new HttpError(409, `${error.message} Reload the page and try again.`);
+    throw error;
   }
 });
