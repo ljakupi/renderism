@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeftRight, Images, Trash2, Upload } from "lucide-react";
-import { memo, useEffect, useRef, useState, type RefObject } from "react";
+import { memo, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { InputFile } from "@renderism/core";
 import { thumbUrl } from "@/lib/client";
 import type { Uploads } from "@/lib/uploads";
@@ -15,8 +15,6 @@ const NARROWEST = 1 / 2;
 const WIDEST = 4;
 /** The tile's border and padding on each side, around its image. */
 const TILE_INSET = 7;
-/** The width of a tile's image before the sheet is measured: three across at 1440 px with both side columns open. */
-const FIRST_GUESS = 224;
 
 /** The image box of a view, from its stored size, and whether the image is shown whole inside a box of other proportions. */
 export function tileBox(view: Pick<InputFile, "width" | "height">): { ratio: number; contain: boolean } {
@@ -69,16 +67,20 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, uploa
 /**
  * The width in CSS pixels of a tile's image, measured from the sheet's first tile and updated when
  * the canvas changes width. It tells the browser which thumbnail is sharp enough for the tile.
+ * Null until the sheet is laid out in the browser: the tiles then load nothing yet, so the browser
+ * chooses each thumbnail once, from the real width, instead of a guess and then again.
  */
-function useTileImageWidth(list: RefObject<HTMLUListElement | null>): number {
-  const [width, setWidth] = useState(FIRST_GUESS);
-  useEffect(() => {
+function useTileImageWidth(list: RefObject<HTMLUListElement | null>): number | null {
+  const [width, setWidth] = useState<number | null>(null);
+  // Measured before the first paint, so the first row starts loading at once.
+  useLayoutEffect(() => {
     const element = list.current;
     if (!element) return;
     const measure = () => {
       const first = element.firstElementChild;
       if (first) setWidth(Math.round(first.getBoundingClientRect().width) - 2 * TILE_INSET);
     };
+    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
@@ -118,18 +120,12 @@ function tileSources(projectId: string, relPath: string, imageWidth: number): st
   return (allowed.length ? allowed : TILE_FILES.slice(0, 1)).map((file) => `${thumbUrl(projectId, file.size, relPath)} ${file.width}w`).join(", ");
 }
 
-type TileProps = { projectId: string; view: InputFile; eager: boolean; imageWidth: number; actions: SheetActions };
+type TileProps = { projectId: string; view: InputFile; eager: boolean; imageWidth: number | null; actions: SheetActions };
 
 const ViewTile = memo(function ViewTile({ projectId, view, eager, imageWidth, actions }: TileProps) {
   const { ratio, contain } = tileBox(view);
   const [failed, setFailed] = useState(false);
   const item = useRef<HTMLLIElement>(null);
-  const image = useRef<HTMLImageElement>(null);
-  // An error that came before the page was hydrated never reached onError.
-  useEffect(() => {
-    const img = image.current;
-    if (img?.complete && img.naturalWidth === 0) setFailed(true);
-  }, []);
 
   async function remove() {
     const focusNext = placeOf(item.current);
@@ -145,17 +141,18 @@ const ViewTile = memo(function ViewTile({ projectId, view, eager, imageWidth, ac
             This image can&apos;t be shown
           </span>
         ) : (
+          // The box comes from the stored size, so it stands before there is anything to load into it.
+          // `loading`, `sizes` and `srcSet` come before `src`, so the browser has them when it chooses the file.
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            ref={image}
-            src={thumbUrl(projectId, "tile", view.relPath)}
-            srcSet={tileSources(projectId, view.relPath, imageWidth)}
-            sizes={`${imageWidth}px`}
+            loading={eager ? "eager" : "lazy"}
+            decoding="async"
+            sizes={imageWidth === null ? undefined : `${imageWidth}px`}
+            srcSet={imageWidth === null ? undefined : tileSources(projectId, view.relPath, imageWidth)}
+            src={imageWidth === null ? undefined : thumbUrl(projectId, "tile", view.relPath)}
             alt=""
             width={view.width ?? undefined}
             height={view.height ?? undefined}
-            loading={eager ? "eager" : "lazy"}
-            decoding="async"
             onError={() => setFailed(true)}
             className="block h-auto w-full rounded-md bg-sunken"
             style={{ aspectRatio: ratio, objectFit: contain ? "contain" : "cover" }}
