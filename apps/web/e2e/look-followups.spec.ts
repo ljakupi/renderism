@@ -189,7 +189,8 @@ test("references: adding a reference photo to a project with views leaves Model'
   await page.getByRole("navigation", { name: "Phases" }).getByRole("link", { name: "Model", exact: true }).click();
   const sheet = canvas(page).getByRole("list", { name: /^Views\b/i });
   await expect(sheet.getByRole("listitem").filter({ has: page.locator("img") }), "Model shows the one view").toHaveCount(1);
-  await expect(sheet.getByRole("listitem").filter({ hasText: "street-side.jpg" })).toHaveCount(1);
+  // Its file name, or its name in the shot list (issue #39: "Street side").
+  await expect(sheet.getByRole("listitem").filter({ hasText: /street[-_ ]side/i })).toHaveCount(1);
   await expect(canvas(page).getByText("board-cool.jpg"), "the reference photo is not shown in Model").toHaveCount(0);
   expect((await inputsOf(request, project.id)).filter((input) => input.kind === "snapshot").map((input) => input.filename)).toEqual(["street-side.jpg"]);
 });

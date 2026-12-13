@@ -120,3 +120,27 @@ test("shot list: with outside and inside views, Look's renders cannot be started
   await sort("Garden side", "exterior");
   await expect(start, "once every view is sorted, the renders can be started").toBeVisible();
 });
+
+// Criterion: "The gallery and the download file names follow the list." The interface review found
+// the tiles of Render (all views) and Model still showing the file name after a rename. A view's name
+// is the user's data, so this checks it is there, not how it looks. The contact sheet in Model and
+// the grid in Render are each the canvas's list named with "Views" (as in model.spec.ts and
+// render-grid.spec.ts); each view is one of its list items.
+test("shot list: after a rename, the view's tile in Render and in Model carries the new name, not the file name, also after a reload", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Tiles follow a rename", views: ["street-side.jpg", "from-above.jpg"], renders: true });
+  const street = ((await stateOf(request, project.id)).views ?? []).find((view) => view.name === "Street side");
+  expect(street, "Street side is in the list").toBeTruthy();
+  const renamed = await request.patch(`/api/views/${street!.id}`, { data: { name: "Entrance court" } });
+  expect(renamed.status(), await renamed.text()).toBe(200);
+
+  const tilesIn = (phase: string) => page.getByRole("main").getByRole("list", { name: /\bviews\b/i }).getByRole("listitem");
+  for (const phase of ["render", "model"]) {
+    await page.goto(`${project.url}?phase=${phase}`);
+    for (const pass of ["opened", "reloaded"]) {
+      if (pass === "reloaded") await page.reload();
+      await expect(tilesIn(phase).filter({ hasText: "Entrance court" }), `${phase}, ${pass}: the tile carries the view's new name`).toHaveCount(1);
+      await expect(tilesIn(phase).filter({ hasText: /street-side/i }), `${phase}, ${pass}: no tile carries the file name instead`).toHaveCount(0);
+      await expect(tilesIn(phase).filter({ hasText: /from.above/i }), `${phase}, ${pass}: the other view is still there`).toHaveCount(1);
+    }
+  }
+});

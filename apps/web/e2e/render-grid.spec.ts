@@ -47,8 +47,6 @@ const STREET = /street.side/i;
 const ABOVE = /from.above/i;
 const BROKEN = /broken/i;
 const GARDEN = /garden.side/i;
-/** A view name of 60 characters, as modelling programs export them: no space to break at. */
-const LONG_NAME = "Strassenansicht_Nordwest_Hauptfassade_mit_Vordach_Vari_B.jpg";
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const version = (n: number, m: number) => new RegExp(`Version\\s+${n}\\s+of\\s+${m}\\b`);
@@ -756,87 +754,10 @@ test("heavy: with 20 views, three across at 1440 px, loading moves nothing (layo
 // Criterion: at 1280 px and 1024 px nothing overlaps or is cut off. Everything works from the keyboard.
 // ---------------------------------------------------------------------------------------------
 
-for (const width of [1280, 1024]) {
-  test(`layout: at ${width} px nothing in the Render canvas overlaps or is cut off; a 60-character view name is shortened with its full name available`, async ({ page, request }) => {
-    const project = await seedProject(request, { title: `Render layout ${width}` });
-    await upload(request, project.id, LONG_NAME, STREET_BYTES);
-    await upload(request, project.id, "portrait.jpg", await solidJpeg(800, 1200, "#7a8a72"));
-    await upload(request, project.id, "panorama.jpg", await solidJpeg(3000, 600, "#72808a"));
-    await upload(request, project.id, "from-above.jpg", ABOVE_BYTES);
-    await renderAll(request, project.id, 4);
-    await upload(request, project.id, "garden-side.jpg", STREET_BYTES);
-    await page.setViewportSize({ width, height: 800 });
-    await openRender(page, project.url);
-    await expect(tiles(page)).toHaveCount(5);
-    for (const image of await grid(page).locator("img").all()) {
-      await image.scrollIntoViewIfNeeded();
-      await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
-    }
-    await canvas(page).evaluate((element) => element.scrollTo(0, 0));
+// The layout test that stood here (nothing overlaps or is cut off at 1280 and 1024 px; a 60-character
+// view name is shortened with its full name available) was removed with issue #39: it tested the
+// look of the tiles, which is reviewed in the app (rule 11).
 
-    expect(await page.evaluate(() => document.documentElement.scrollWidth), "the page scrolls sideways").toBeLessThanOrEqual(width);
-    const main = await canvas(page).evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
-    expect(main.scrollWidth, `the canvas is wider than its column (${main.scrollWidth} against ${main.clientWidth})`).toBeLessThanOrEqual(main.clientWidth + 1);
-
-    const parts: [string, Locator][] = [
-      ["the page title", canvas(page).getByRole("heading", { name: "Render", exact: true })],
-      ['the filter "All"', filter(page, "All", 5)],
-      ['the filter "Rendered"', filter(page, "Rendered", 4)],
-      ['the filter "Not rendered"', filter(page, "Not rendered", 1)],
-    ];
-    for (let index = 0; index < 5; index++) parts.push([`tile ${index + 1}`, tiles(page).nth(index)]);
-    const column = (await canvas(page).boundingBox())!;
-    const boxes: [string, Box][] = [];
-    for (const [name, locator] of parts) {
-      const box = await locator.boundingBox();
-      expect(box, `${name} is on the page`).not.toBeNull();
-      expect(box!.x, `${name} is cut off on the left`).toBeGreaterThanOrEqual(column.x - 0.5);
-      expect(box!.x + box!.width, `${name} is cut off on the right`).toBeLessThanOrEqual(column.x + column.width + 0.5);
-      boxes.push([name, box!]);
-    }
-    for (let i = 0; i < boxes.length; i++) {
-      for (let j = i + 1; j < boxes.length; j++) {
-        const [nameA, a] = boxes[i]!;
-        const [nameB, b] = boxes[j]!;
-        const overlap = a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
-        expect(overlap, `${nameA} (${show(a)}) and ${nameB} (${show(b)}) overlap`).toBe(false);
-      }
-    }
-    const outside = await grid(page).evaluate((list) => {
-      const found: string[] = [];
-      for (const [index, item] of [...list.querySelectorAll(":scope > li, :scope > [role=listitem]")].entries()) {
-        const box = item.getBoundingClientRect();
-        // Text is checked below, with the long name; a clipped run of text may extend past its box unseen.
-        for (const inner of item.querySelectorAll("img, svg, button, a, [role=progressbar], progress")) {
-          const part = inner.getBoundingClientRect();
-          if (part.width === 0 || part.height === 0) continue;
-          if (part.left < box.left - 0.5 || part.right > box.right + 0.5 || part.top < box.top - 0.5 || part.bottom > box.bottom + 0.5) {
-            found.push(`tile ${index + 1}: a ${inner.tagName.toLowerCase()} reaches outside the tile`);
-          }
-        }
-      }
-      return found;
-    });
-    expect(outside).toEqual([]);
-
-    const longTile = tile(page, new RegExp(escape(LONG_NAME.slice(0, 24))));
-    await expect(longTile).toHaveCount(1);
-    const naming = await longTile.evaluate((item, full) => {
-      const names = [full, full.replace(/\.[^.]+$/, "")];
-      const elements = [item, ...item.querySelectorAll("*")];
-      const available = elements.some((element) => names.some((name) => element.getAttribute("title") === name || (element.getAttribute("aria-label") ?? "").includes(name)));
-      const shortened = elements.some((element) => {
-        if (!names.some((name) => element.textContent?.includes(name))) return false;
-        const style = getComputedStyle(element);
-        const clamp = style.getPropertyValue("-webkit-line-clamp");
-        return (style.textOverflow === "ellipsis" && element.scrollWidth > element.clientWidth + 1) || (clamp !== "" && clamp !== "none" && element.scrollHeight > element.clientHeight + 1);
-      });
-      return { available, shortened };
-    }, LONG_NAME);
-    expect(naming.shortened, "the 60-character name is shortened on its tile").toBe(true);
-    expect(naming.available, "the full name is available (as a tooltip or in the tile's accessible name)").toBe(true);
-  });
-}
 
 test("keyboard: the filters and the tiles are reached with Tab, show a focus ring, and work with Enter", async ({ page, request }) => {
   const project = await seedProject(request, { title: "Keyboard", views: ["street-side.jpg", "from-above.jpg"], renders: true });
@@ -1393,8 +1314,10 @@ for (const width of [1440, 1024]) {
     const reason = failureReason(LONG_REASON);
 
     // Soft checks, so a failure reports both tiles and the tiles' sizes, not only the first.
-    for (const [name, filename] of [[WIDE_RENDERED, "wide-garden-front"], [WIDE_UNRENDERED, "wide-street-front"]] as const) {
-      const found = await tile(page, name).evaluate((item, { sentence, viewName }) => {
+    // The caption holds the view's file name or its name in the shot list (issue #39: "Wide garden front").
+    for (const [name, viewPattern] of [[WIDE_RENDERED, "wide[-_ ]garden[-_ ]front"], [WIDE_UNRENDERED, "wide[-_ ]street[-_ ]front"]] as const) {
+      const found = await tile(page, name).evaluate((item, { sentence, viewPattern }) => {
+        const viewName = new RegExp(viewPattern, "i");
         const flat = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
         const all = [...item.querySelectorAll<HTMLElement>("*")];
         const innermost = (test: (text: string) => boolean) => {
@@ -1417,7 +1340,7 @@ for (const width of [1440, 1024]) {
 
         // The image box: the tile's picture where it has one, else the part of the tile above its caption.
         const tileBox = item.getBoundingClientRect();
-        const nameHolder = innermost((text) => text.includes(viewName) && !text.includes(sentence));
+        const nameHolder = innermost((text) => viewName.test(text) && !text.includes(sentence));
         const captionTop = nameHolder ? nameHolder.getBoundingClientRect().top : tileBox.bottom;
         const picture = [...item.querySelectorAll("img")].map((img) => img.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).sort((a, b) => b.width * b.height - a.width * a.height)[0];
         const imageBox = picture ?? new DOMRect(tileBox.left, tileBox.top, tileBox.width, captionTop - tileBox.top);
@@ -1429,14 +1352,14 @@ for (const width of [1440, 1024]) {
         for (const element of all) {
           if (element === holder || element.contains(holder) || holder.contains(element) || element.children.length > 0) continue;
           const text = flat(element.textContent);
-          if (!text || !(text.includes(viewName) || /^(Failed|Rendered|Rendering|Not rendered)$/.test(text) || /Version\s+\d/.test(text))) continue;
+          if (!text || !(viewName.test(text) || /^(Failed|Rendered|Rendering|Not rendered)$/.test(text) || /Version\s+\d/.test(text))) continue;
           const part = element.getBoundingClientRect();
           if (box.left < part.right - 0.5 && part.left < box.right - 0.5 && box.top < part.bottom - 0.5 && part.top < box.bottom - 0.5) problems.push(`the reason covers "${text}" in the caption`);
         }
         const style = getComputedStyle(holder);
         const shown = style.visibility !== "hidden" && style.display !== "none" && box.width > 0 && box.height > 0 && flat((item as HTMLElement).innerText).includes(sentence);
         return { visible: shown, problems };
-      }, { sentence: reason, viewName: filename });
+      }, { sentence: reason, viewPattern });
       expect.soft(found.visible, `${name}: the whole reason is visible text on the tile`).toBe(true);
       expect.soft(found.problems, `${name}: the reason is readable in full, inside the image box`).toEqual([]);
     }
