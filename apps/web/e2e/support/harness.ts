@@ -131,9 +131,15 @@ export function pngSize(bytes: Buffer): { width: number; height: number } {
 
 const isLocal = (url: URL) => ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) || url.protocol === "data:" || url.protocol === "blob:";
 
-export const test = base.extend<{ staysOffline: void }>({
+export const test = base.extend<{ staysOffline: void; allowedConsoleErrors: RegExp[] }>({
+  /**
+   * Console errors a test expects and accepts, matched against "console: <text> (<url>)". Default
+   * none. Use it only for an error the specification itself calls for, scoped with test.use() to
+   * the tests that need it (issue #56: the thumbnail of a file that is not an image answers 404).
+   */
+  allowedConsoleErrors: [[], { option: true }],
   staysOffline: [
-    async ({ context }, use) => {
+    async ({ context, allowedConsoleErrors }, use) => {
       // The browser stays on this machine too.
       await context.route((url) => !isLocal(url), (route) => route.abort("blockedbyclient"));
       const pageErrors: string[] = [];
@@ -142,7 +148,7 @@ export const test = base.extend<{ staysOffline: void }>({
         if (message.type() === "error") pageErrors.push(`console: ${message.text()} (${message.location().url})`);
       });
       await use();
-      expect(pageErrors, "the page logged errors").toEqual([]);
+      expect(pageErrors.filter((error) => !allowedConsoleErrors.some((allowed) => allowed.test(error))), "the page logged errors").toEqual([]);
       const seen = outsideConnections();
       expect(seen.guardLoaded, "the network guard is loaded into the app under test").toBe(true);
       expect(seen.hosts.filter((host) => PAID_SERVICE.test(host)), "the app tried to reach Anthropic or Google").toEqual([]);
