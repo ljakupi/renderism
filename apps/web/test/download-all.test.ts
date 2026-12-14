@@ -12,6 +12,13 @@
 //     version yet, it is refused with 409 and { error } in a sentence. 404 for a project that does
 //     not exist.
 //
+//   GET  /api/projects/<id>/download/plan[?views=<view id>,<view id>]
+//     What "Download all in 4K" would make and charge, from the server (downloadAllPlan), so that
+//     what the page's question states is what the POST below will charge: 200 JSON
+//     { files, new4k, priceUsd }. A 4K version counts as made only when its file is on the disk;
+//     one whose file is gone is new again. Makes and charges nothing. 404 for a project that does
+//     not exist; a view that is not one of this project's is refused with a 4xx and { error }.
+//
 //   POST /api/projects/<id>/download   { size: "4k", confirmedNew4k: number, views?: string[] }
 //     Makes the missing 4K versions of the chosen views (deliveryVersion, one charge each; a view
 //     that already has one is not charged again) and answers 200 with JSON { made: <how many were
@@ -20,12 +27,16 @@
 //     price. Refused with a 4xx status and { error } in a sentence, with nothing made or charged:
 //     without `confirmedNew4k`, with fewer than would now be made, when their total is more than
 //     the budget has left, and for a view that is not one of this project's.
+//     When making one of them fails part-way, the 4K versions made before it stay made and are
+//     charged once: the answer is an error status with { error }, a sentence that names the view
+//     that failed and is not in the program's words; asking again makes only what is still
+//     missing, and charges nothing again for what was made.
 //
 // The image model is stubbed: the render job's client is replaced, and the 4K upscale runs on the
 // image model stand-in (RENDERISM_STUB_IMAGE_MODEL, no key set).
 import "./support/route-loader.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -267,4 +278,108 @@ test("GET 4K: with views ticked, only those views, and a view that is not ticked
   assert.ok(fourKFile(id, renders[1]!).equals(files[0]!.data));
   assert.equal(upscaleCharges(id), 1, "nothing more was made");
   assert.equal(spent(id), before, "nothing was charged");
+});
+
+// ---------------------------------------------------------------------------------------------
+// GET .../download/plan: the count and the price the question states come from the server.
+// ---------------------------------------------------------------------------------------------
+
+const planRoute = import("../app/api/projects/[id]/download/plan/route.ts");
+planRoute.catch(() => {});
+async function getPlan(projectId: string, query = ""): Promise<Response> {
+  const { GET } = (await planRoute) as { GET?: Handler };
+  assert.equal(typeof GET, "function", "the plan route answers GET");
+  return GET!(new Request(`http://${HOST}/api/projects/${projectId}/download/plan${query}`, { headers: { host: HOST } }), { params: Promise.resolve({ id: projectId }) });
+}
+type Plan = { files: number; new4k: number; priceUsd: number };
+async function planIn(response: Response): Promise<Plan> {
+  assert.equal(response.status, 200, await response.clone().text());
+  const plan = (await response.json()) as Plan;
+  assert.deepEqual(Object.keys(plan).sort(), ["files", "new4k", "priceUsd"], JSON.stringify(plan));
+  return plan;
+}
+const closeTo = (actual: number, expected: number, what: string) => assert.ok(Math.abs(actual - expected) < 1e-9, `${what}: ${actual}, not ${expected}`);
+
+test("plan: states how many 4K versions are new and their total price, and makes or charges nothing", async () => {
+  const { id, renders } = await project();
+  await render.deliveryVersion(id, renders[0]!);
+  const before = spent(id);
+
+  const plan = await planIn(await getPlan(id));
+
+  assert.equal(plan.files, 2);
+  assert.equal(plan.new4k, 1);
+  closeTo(plan.priceUsd, PRICE_4K, "the price of one 4K version");
+  assert.equal(upscaleCharges(id), 1, "nothing was made");
+  assert.equal(spent(id), before, "nothing was charged");
+});
+
+test("plan: with views ticked, for those views only", async () => {
+  const { id, views, renders } = await project();
+  await render.deliveryVersion(id, renders[0]!);
+  const plan = await planIn(await getPlan(id, `?views=${views[1]!.id}`));
+  assert.deepEqual({ files: plan.files, new4k: plan.new4k }, { files: 1, new4k: 1 });
+  closeTo(plan.priceUsd, PRICE_4K, "the price of one 4K version");
+});
+
+test("plan: a project that does not exist is not found, and a view of another project is refused", async () => {
+  assert.equal((await getPlan("0123456789abcdef0123")).status, 404);
+  const { id } = await project();
+  const other = await project();
+  await assertRefused(await getPlan(id, `?views=${other.views[0]!.id}`), "a foreign view");
+});
+
+test("plan: a 4K version whose file is gone from the disk counts as new, so the yes the page asks for is the one the server accepts, and the 4K zip can then be saved", async () => {
+  const { id, renders } = await project();
+  for (const relPath of renders) await render.deliveryVersion(id, relPath);
+  const hires = core.getArtifactByPath(id, renders[0]!)?.meta.hires as { relPath: string } | undefined;
+  assert.ok(hires?.relPath);
+  rmSync(core.resolveInProject(id, hires.relPath));
+  const before = spent(id);
+
+  const plan = await planIn(await getPlan(id));
+  assert.deepEqual({ files: plan.files, new4k: plan.new4k }, { files: 2, new4k: 1 }, "street side's 4K file is gone: it is new again");
+  closeTo(plan.priceUsd, PRICE_4K, "the price of one 4K version");
+
+  const made = await post(id, { size: "4k", confirmedNew4k: plan.new4k });
+  assert.equal(made.status, 200, await made.clone().text());
+  assert.deepEqual(await made.json(), { made: 1 });
+  closeTo(spent(id) - before, PRICE_4K, "one 4K version was charged");
+
+  const files = images(await zipIn(await get(id, "?size=4k")));
+  assert.equal(files.length, 2);
+  assert.ok(fourKFile(id, renders[0]!).equals(files[0]!.data), "street side's new 4K file is in the zip");
+});
+
+// ---------------------------------------------------------------------------------------------
+// POST: making the 4K versions fails part-way.
+// ---------------------------------------------------------------------------------------------
+
+test("POST 4K: when the second view's 4K version cannot be made, the first stays made and charged once, the answer names the failed view in plain words, and asking again charges only what is still missing", async () => {
+  const { id, renders } = await project();
+  // From above's render becomes a PNG whose header reads but whose picture is cut off: the image
+  // model's stand-in fails on it, as the real image model fails on a picture it cannot use.
+  const file = core.resolveInProject(id, renders[1]!);
+  const original = readFileSync(file);
+  writeFileSync(file, original.subarray(0, Math.floor(original.length / 3)));
+  const before = spent(id);
+
+  const failed = await post(id, { size: "4k", confirmedNew4k: 2 });
+
+  assert.ok(failed.status >= 400, `the request failed: ${failed.status}`);
+  const { error } = (await failed.json()) as { error?: string };
+  assert.ok(typeof error === "string" && /[A-Z][^.!?]{8,}[.!?]/.test(error), `the answer is a sentence: ${error}`);
+  assert.ok(error.includes("From above"), `it names the view whose 4K version failed: ${error}`);
+  assert.doesNotMatch(error, /pngload|libspng|vips|end of stream|renders\/|\.png\b|Error:|\bat \S+:\d+/i, `not in the program's words: ${error}`);
+  assert.equal(upscaleCharges(id), 1, "street side's 4K version was made");
+  fourKFile(id, renders[0]!);
+  closeTo(spent(id) - before, PRICE_4K, "and charged once; the failed one was not charged");
+  assert.equal((await planIn(await getPlan(id))).new4k, 1, "one 4K version is still to be made");
+
+  writeFileSync(file, original);
+  const again = await post(id, { size: "4k", confirmedNew4k: 1 });
+  assert.equal(again.status, 200, await again.clone().text());
+  assert.deepEqual(await again.json(), { made: 1 });
+  assert.equal(upscaleCharges(id), 2, "street side's 4K version was not made again");
+  closeTo(spent(id) - before, 2 * PRICE_4K, "two charges in all");
 });

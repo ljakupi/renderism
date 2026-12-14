@@ -17,9 +17,12 @@
 // - Both zips are saved by the browser straight from GET /api/projects/<id>/download (the 4K one
 //   with size=4k), as a link does, never from a copy fetched into the page (a blob: address): a
 //   zip of 4K files is too large to hold in the page's memory.
+// - The count and the price the question states come from the server
+//   (GET /api/projects/<id>/download/plan), so they are what the server will make and charge.
 // The image model is the stand-in: a 4K file is free and immediate here, and the project is still
 // charged the estimate for each ($0.11), which is what the charges are read from.
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, pngSize, sampleViewPath, seedProject, test, waitForRenders } from "./support/harness.ts";
 import { readZip, type ZipEntry } from "../../../packages/render/test/support/read-zip.ts";
@@ -202,4 +205,41 @@ test("download all in 4K: states how many 4K versions are new and their total pr
   const after = await stateOf(request, project.id);
   expect(upscales(after), "two new 4K versions; street side's was not made again").toBe(3);
   expect(after.cost.spentUsd - spent, "two 4K versions were charged").toBeCloseTo(2 * PRICE_4K_USD, 6);
+});
+
+// =============================================================================================
+// Criterion: the 4K option states count and total price before anything is charged. What the
+// page states is what the server makes: a 4K file gone from the disk is new again, so the page asks
+// for it and the download goes through, instead of a yes to nothing that the server refuses.
+// =============================================================================================
+
+test("download all in 4K: when a 4K file is gone from the disk, the question states it as new, and yes makes it with one charge and saves the zip", async ({ page, request }) => {
+  const project = await seed(request, "Download all, a 4K file gone", false);
+  let state = await stateOf(request, project.id);
+  for (const name of [STREET, ABOVE]) {
+    const made = await request.post(`/api/projects/${project.id}/renders`, { data: { render: chosenOf(state, viewNamed(state, name))!.relPath } });
+    expect(made.ok(), await made.text()).toBe(true);
+  }
+  state = await stateOf(request, project.id);
+  const hires = chosenOf(state, viewNamed(state, STREET))!.meta.hires as { relPath?: string } | undefined;
+  expect(hires?.relPath, "street side has its 4K file").toBeTruthy();
+  rmSync(join(process.env.RENDERISM_E2E_DIR ?? "", "data", "projects", project.id, hires!.relPath!));
+  const spent = state.cost.spentUsd;
+  expect(upscales(state)).toBe(2);
+
+  await openDeliver(page, project.url);
+  await (await zipControl(page, DOWNLOAD_4K)).click();
+  await expect(question(page), "a question first: one 4K version is to be made again").toBeVisible();
+  await expect(question(page), "it states the one new 4K version").toContainText(/\b1\b/);
+  await expect(question(page), "it states its price").toContainText(`$${PRICE_4K_USD.toFixed(2)}`);
+  expect(upscales(await stateOf(request, project.id)), "nothing is made while the question is open").toBe(2);
+
+  const download = page.waitForEvent("download", { timeout: 90_000 });
+  await question(page).getByRole("button", { name: /download|4k|yes/i }).first().click();
+  const zip = await savedZip(download);
+  fromTheServer(zip.url, project.id);
+  expect(images(zip.entries), "both 4K files").toHaveLength(2);
+  const after = await stateOf(request, project.id);
+  expect(upscales(after), "street side's 4K file was made again, from above's was not").toBe(3);
+  expect(after.cost.spentUsd - spent, "one charge").toBeCloseTo(PRICE_4K_USD, 6);
 });

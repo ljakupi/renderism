@@ -411,3 +411,14 @@ test("4K zip: a yes to more than is now needed (one was made in the meantime) ch
   await zipOf(projectId, { size: "4k", confirmedNew4k: 2 });
   assert.ok(Math.abs(spent(projectId) - before - PRICE_4K) < 1e-9, `one 4K version was charged: ${spent(projectId) - before}`);
 });
+
+test("4K plan (regression guard): a 4K version whose file is gone from the disk counts as new", async () => {
+  const { projectId, rendered } = await project(["Street side", "From above"]);
+  for (const { chosen } of rendered) await deliveryVersion(projectId, chosen);
+  const hires = core.getArtifactByPath(projectId, rendered[0]!.chosen)?.meta.hires as { relPath: string } | undefined;
+  assert.ok(hires?.relPath);
+  rmSync(core.resolveInProject(projectId, hires.relPath));
+  const result = await plan(projectId);
+  assert.equal(result.new4k, 1);
+  assert.ok(Math.abs(result.priceUsd - PRICE_4K) < 1e-9, String(result.priceUsd));
+});
