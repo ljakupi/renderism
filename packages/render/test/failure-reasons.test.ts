@@ -172,6 +172,25 @@ test("failure path render.view: a reference crop that is too small stores a plai
   assertPlainReason(job, { specific: true });
 });
 
+test("failure path render.view: a sample box that is not a valid rectangle stores a plain sentence, not the sentence for an unreadable file", async () => {
+  useStandIn();
+  // The sentence a file that cannot be read gets, measured here rather than copied.
+  const unreadableProject = core.createProject({ title: "Unreadable, for comparison" });
+  const broken = core.saveInput(unreadableProject.id, { filename: "broken.png", mime: "image/png", bytes: new TextEncoder().encode("this is not an image"), kind: "snapshot" });
+  const unreadable = (await failedJob(unreadableProject.id, "render.view", { source: broken.relPath })).reason;
+
+  const { projectId, view } = projectWithView("Bad box");
+  // Right edge left of the left edge: the assistant's mistake, the file itself is fine.
+  const job = await failedJob(projectId, "render.view", {
+    source: view.relPath,
+    samples: [{ from: view.relPath, box: [0.6, 0, 0.2, 1], what: "wall" }],
+  });
+  assert.match(job.error!, /box/, "the technical error, which tells the assistant what to correct, is still stored");
+  assertPlainReason(job, { specific: true });
+  assert.ok(unreadable, "the unreadable-file path stored a sentence to compare with");
+  assert.notEqual(job.reason, unreadable, "the view's file is fine, so the architect is not told to export it again");
+});
+
 test("failure path render.view: a request that is not a valid render request stores a plain sentence", async () => {
   useStandIn();
   const { projectId } = projectWithView("Invalid request");
