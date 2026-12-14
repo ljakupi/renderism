@@ -2,17 +2,24 @@
 // the zip is specified in packages/render/test/download-all.test.ts (downloadAll, downloadAllPlan);
 // this file checks the route that serves it:
 //
-//   GET  /api/projects/<id>/download[?views=<view id>,<view id>]
-//     The working-size zip (downloadAll size "working"): 200, Content-Type application/zip,
-//     Content-Disposition "attachment" with a file name ending in ".zip"; the body is the zip,
-//     sent as a stream. `views` narrows it to the ticked rows; without it, every included view
-//     with a render. Makes and charges nothing. 404 for a project that does not exist.
+//   GET  /api/projects/<id>/download[?size=working|4k][&views=<view id>,<view id>]
+//     The zip, as a plain link the browser saves straight to disk: 200, Content-Type
+//     application/zip, Content-Disposition "attachment" with a file name ending in ".zip"; the body
+//     is the zip, sent as a stream. Without `size`, or with size=working, the working-size zip
+//     (downloadAll size "working"). With size=4k, the 4K zip of the chosen views' existing 4K
+//     versions. `views` narrows it to the ticked rows; without it, every included view with a
+//     render. A GET never makes or charges anything: with size=4k, when a chosen view has no 4K
+//     version yet, it is refused with 409 and { error } in a sentence. 404 for a project that does
+//     not exist.
 //
 //   POST /api/projects/<id>/download   { size: "4k", confirmedNew4k: number, views?: string[] }
-//     The 4K zip (downloadAll size "4k"), answered the same way once the missing 4K versions are
-//     made. `confirmedNew4k` is the number of new 4K versions the user said yes to, after the page
-//     stated the count and the total price. Without it, or with fewer than would now be made, it
-//     is refused with a 4xx status and { error } in a sentence, and nothing is made or charged.
+//     Makes the missing 4K versions of the chosen views (deliveryVersion, one charge each; a view
+//     that already has one is not charged again) and answers 200 with JSON { made: <how many were
+//     made now> }; no zip. The page then saves the zip with the GET above. `confirmedNew4k` is the
+//     number of new 4K versions the user said yes to, after the page stated the count and the total
+//     price. Refused with a 4xx status and { error } in a sentence, with nothing made or charged:
+//     without `confirmedNew4k`, with fewer than would now be made, when their total is more than
+//     the budget has left, and for a view that is not one of this project's.
 //
 // The image model is stubbed: the render job's client is replaced, and the 4K upscale runs on the
 // image model stand-in (RENDERISM_STUB_IMAGE_MODEL, no key set).
@@ -48,6 +55,7 @@ const HOST = "127.0.0.1:3100";
 const PRICE_4K = render.ESTIMATED_PRICE_USD[render.DELIVERY_SIZE];
 type View = { id: string; inputId: string | null; relPath: string; name: string };
 const shot = core as unknown as { listViews(projectId: string): View[]; updateView(viewId: string, patch: { name?: string }): View };
+const spent = (projectId: string) => core.costSummary(projectId).spentUsd;
 type Handler = (request: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
 
 let calls = 0;
@@ -64,9 +72,10 @@ async function stubImageModel() {
 }
 
 /** A project with two views, "Street side" then "From above", each rendered once. */
-async function project() {
+async function project(budgetUsd?: number) {
   await stubImageModel();
   const id = core.createProject({ title: "Download all route" }).id;
+  if (budgetUsd !== undefined) core.updateProject(id, { budgetUsd });
   const bytes = await sharp({ create: { width: 600, height: 300, channels: 3, background: "#b8a999" } }).png().toBuffer();
   const renders: string[] = [];
   const views: View[] = [];
@@ -125,9 +134,9 @@ test("GET: serves the working-size zip of every view with a render, in shot-list
   assert.equal(upscaleCharges(id), 0, "no 4K version was made");
 });
 
-test("GET: with views ticked, only those views", async () => {
+test("GET: with views ticked (and size=working said outright), only those views", async () => {
   const { id, views } = await project();
-  const files = images(await zipIn(await get(id, `?views=${views[1]!.id}`)));
+  const files = images(await zipIn(await get(id, `?size=working&views=${views[1]!.id}`)));
   assert.equal(files.length, 1, files.map((e) => e.name).join(", "));
   assert.ok(files[0]!.name.includes("from-above"), files[0]!.name);
 });
@@ -137,33 +146,125 @@ test("GET: a project that does not exist is not found", async () => {
   assert.equal(response.status, 404);
 });
 
-test("POST 4K: without the user's yes it is refused in a sentence, and nothing is made or charged", async () => {
+/** A refusal: a 4xx status with { error } in a sentence. */
+async function assertRefused(response: Response, what: string) {
+  assert.ok(response.status >= 400 && response.status < 500, `${what} is refused: ${response.status}`);
+  const { error } = (await response.json()) as { error?: string };
+  assert.ok(typeof error === "string" && error.trim().length > 0, `${what}: the refusal says why`);
+}
+/** The 4K file of a render, as stored. */
+function fourKFile(projectId: string, renderPath: string): Buffer {
+  const hires = core.getArtifactByPath(projectId, renderPath)?.meta.hires as { relPath: string } | undefined;
+  assert.ok(hires?.relPath, `${renderPath} has a 4K version`);
+  return readFileSync(core.resolveInProject(projectId, hires.relPath));
+}
+
+// ---------------------------------------------------------------------------------------------
+// POST: makes the missing 4K versions after the user's yes, and nothing else.
+// ---------------------------------------------------------------------------------------------
+
+test("POST 4K: without the user's yes, or with a yes to fewer than would be made, it is refused in a sentence, and nothing is made or charged", async () => {
   const { id } = await project();
-  const before = core.costSummary(id).spentUsd;
-  for (const body of [{ size: "4k" }, { size: "4k", confirmedNew4k: 1 }]) {
-    const response = await post(id, body);
-    assert.ok(response.status >= 400 && response.status < 500, `${JSON.stringify(body)} is refused: ${response.status}`);
-    const { error } = (await response.json()) as { error?: string };
-    assert.ok(typeof error === "string" && error.trim().length > 0, "the refusal says why");
+  const before = spent(id);
+  for (const body of [{ size: "4k" }, { size: "4k", confirmedNew4k: 1 }, { size: "4k", confirmedNew4k: 0 }]) {
+    await assertRefused(await post(id, body), JSON.stringify(body));
   }
   assert.equal(upscaleCharges(id), 0, "no 4K version was made");
-  assert.equal(core.costSummary(id).spentUsd, before, "nothing was charged");
+  assert.equal(spent(id), before, "nothing was charged");
 });
 
-test("POST 4K: with the user's yes, makes the missing 4K versions once each and serves their zip", async () => {
+test("POST 4K: a total larger than what the budget has left is refused before any 4K version is made", async () => {
+  // The two renders cost 2 x $0.03; $0.15 is left: enough for one 4K version, not for two.
+  const { id } = await project(2 * render.ESTIMATED_PRICE_USD["1K"] + 0.15);
+  const before = spent(id);
+  await assertRefused(await post(id, { size: "4k", confirmedNew4k: 2 }), "over the budget");
+  assert.equal(upscaleCharges(id), 0, "no 4K version was made");
+  assert.equal(spent(id), before, "nothing was charged");
+});
+
+test("POST 4K: a view that is not one of this project's is refused, and nothing is made or charged", async () => {
+  const { id, views } = await project();
+  const other = await project();
+  const before = spent(id);
+  await assertRefused(await post(id, { size: "4k", confirmedNew4k: 2, views: [views[0]!.id, other.views[0]!.id] }), "a foreign view");
+  assert.equal(upscaleCharges(id), 0, "no 4K version was made");
+  assert.equal(upscaleCharges(other.id), 0, "nothing was made in the other project");
+  assert.equal(spent(id), before, "nothing was charged");
+});
+
+test("POST 4K: with the user's yes, makes only the missing 4K versions, once each, and answers how many it made, without a zip; again, it makes and charges nothing", async () => {
   const { id, renders } = await project();
   await render.deliveryVersion(id, renders[0]!); // street side already has its 4K version
-  const before = core.costSummary(id).spentUsd;
+  const before = spent(id);
 
-  const entries = await zipIn(await post(id, { size: "4k", confirmedNew4k: 1 }));
+  const response = await post(id, { size: "4k", confirmedNew4k: 1 });
 
-  assert.equal(upscaleCharges(id), 2, "one new 4K version, street side's was not made again");
-  assert.ok(Math.abs(core.costSummary(id).spentUsd - before - PRICE_4K) < 1e-9, "one 4K version was charged");
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.doesNotMatch(response.headers.get("content-type") ?? "", /zip/i, "the request that makes the 4K versions does not carry the zip");
+  assert.deepEqual(await response.json(), { made: 1 });
+  assert.equal(upscaleCharges(id), 2, "one new 4K version; street side's was not made again");
+  assert.ok(Math.abs(spent(id) - before - PRICE_4K) < 1e-9, "one 4K version was charged");
+  fourKFile(id, renders[1]!);
+
+  const again = await post(id, { size: "4k", confirmedNew4k: 0 });
+  assert.equal(again.status, 200, await again.clone().text());
+  assert.deepEqual(await again.json(), { made: 0 });
+  assert.equal(upscaleCharges(id), 2, "nothing was made again");
+  assert.ok(Math.abs(spent(id) - before - PRICE_4K) < 1e-9, "nothing was charged again");
+});
+
+test("POST 4K: with views ticked, only their missing 4K versions are made", async () => {
+  const { id, views, renders } = await project();
+  const response = await post(id, { size: "4k", confirmedNew4k: 1, views: [views[1]!.id] });
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.deepEqual(await response.json(), { made: 1 });
+  assert.equal(upscaleCharges(id), 1);
+  assert.equal(core.getArtifactByPath(id, renders[0]!)?.meta.hires, undefined, "street side was not ticked: no 4K version made");
+});
+
+// ---------------------------------------------------------------------------------------------
+// GET ?size=4k: the 4K zip as a plain link, which makes and charges nothing.
+// ---------------------------------------------------------------------------------------------
+
+test("GET 4K: once every chosen view has its 4K version, serves their zip as a download and makes or charges nothing", async () => {
+  const { id, renders } = await project();
+  for (const relPath of renders) await render.deliveryVersion(id, relPath);
+  const before = spent(id);
+
+  const entries = await zipIn(await get(id, "?size=4k"));
+
   const files = images(entries);
-  assert.equal(files.length, 2);
-  files.forEach((entry, i) => {
-    const hires = core.getArtifactByPath(id, renders[i]!)?.meta.hires as { relPath: string } | undefined;
-    assert.ok(hires?.relPath);
-    assert.ok(readFileSync(core.resolveInProject(id, hires.relPath)).equals(entry.data), `${entry.name} is the 4K file`);
-  });
+  assert.equal(files.length, 2, entries.map((e) => e.name).join(", "));
+  files.forEach((entry, i) => assert.ok(fourKFile(id, renders[i]!).equals(entry.data), `${entry.name} is the 4K file of view ${i + 1}`));
+  assert.equal(entries.filter((entry) => /\.txt$/i.test(entry.name)).length, 1, "one notes file");
+  assert.equal(upscaleCharges(id), 2, "nothing more was made");
+  assert.equal(spent(id), before, "nothing was charged");
+});
+
+test("GET 4K: when a chosen view has no 4K version yet it is refused in a sentence, and nothing is made or charged", async () => {
+  const { id, renders } = await project();
+  await render.deliveryVersion(id, renders[0]!); // from above has none
+  const before = spent(id);
+
+  const response = await get(id, "?size=4k");
+
+  assert.equal(response.status, 409, `refused, not served: got ${response.status} ${response.headers.get("content-type") ?? ""}`);
+  const { error } = (await response.json()) as { error?: string };
+  assert.ok(typeof error === "string" && error.trim().length > 0, "the refusal says why");
+  assert.equal(upscaleCharges(id), 1, "nothing was made");
+  assert.equal(spent(id), before, "nothing was charged");
+});
+
+test("GET 4K: with views ticked, only those views, and a view that is not ticked need not have a 4K version", async () => {
+  const { id, views, renders } = await project();
+  await render.deliveryVersion(id, renders[1]!); // only from above has one
+  const before = spent(id);
+
+  const files = images(await zipIn(await get(id, `?size=4k&views=${views[1]!.id}`)));
+
+  assert.equal(files.length, 1, files.map((e) => e.name).join(", "));
+  assert.ok(files[0]!.name.includes("from-above"), files[0]!.name);
+  assert.ok(fourKFile(id, renders[1]!).equals(files[0]!.data));
+  assert.equal(upscaleCharges(id), 1, "nothing more was made");
+  assert.equal(spent(id), before, "nothing was charged");
 });

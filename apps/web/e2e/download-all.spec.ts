@@ -12,7 +12,11 @@
 //   not 4K (working size), and one whose name says download and 4K.
 // - The 4K one first asks, in a dialog (role dialog or alertdialog) that states the number of new
 //   4K versions and their total price; Escape closes it and nothing is made; its button whose
-//   name says download, 4K or yes makes the missing 4K versions and saves the zip.
+//   name says download, 4K or yes makes the missing 4K versions (POST .../download) and then saves
+//   the zip.
+// - Both zips are saved by the browser straight from GET /api/projects/<id>/download (the 4K one
+//   with size=4k), as a link does, never from a copy fetched into the page (a blob: address): a
+//   zip of 4K files is too large to hold in the page's memory.
 // The image model is the stand-in: a 4K file is free and immediate here, and the project is still
 // charged the estimate for each ($0.11), which is what the charges are read from.
 import { readFileSync } from "node:fs";
@@ -93,9 +97,19 @@ async function openDeliver(page: Page, url: string) {
   await page.goto(`${url}?phase=deliver`);
   await expect(row(page, STREET)).toBeVisible();
 }
-async function savedZip(download: Promise<import("@playwright/test").Download>): Promise<{ name: string; entries: ZipEntry[] }> {
+/**
+ * The zip the browser saved, and the address it saved it from. A zip of 4K files is large, so the
+ * browser must save it from the server as it arrives (a link to the download route), not from a
+ * copy fetched into the page's memory first (a blob: or data: address).
+ */
+async function savedZip(download: Promise<import("@playwright/test").Download>): Promise<{ name: string; url: URL; entries: ZipEntry[] }> {
   const saved = await download;
-  return { name: saved.suggestedFilename(), entries: readZip(readFileSync(await saved.path())) };
+  return { name: saved.suggestedFilename(), url: new URL(saved.url()), entries: readZip(readFileSync(await saved.path())) };
+}
+/** The download came straight from the project's download route, not from the page's memory. */
+function fromTheServer(url: URL, projectId: string) {
+  expect(url.protocol, `the browser saved ${url.href} from the server, not from a copy in the page`).toMatch(/^https?:$/);
+  expect(url.pathname, "the browser saved it from the project's download route").toBe(`/api/projects/${projectId}/download`);
 }
 const images = (entries: ZipEntry[]) => entries.filter((entry) => /\.(png|jpe?g)$/i.test(entry.name));
 
@@ -120,6 +134,7 @@ test("download all: the working-size zip holds the ticked views in shot-list ord
   const all = await savedZip(first);
 
   expect(all.name, "saved as a zip").toMatch(/\.zip$/i);
+  fromTheServer(all.url, project.id);
   const files = images(all.entries).map((entry) => entry.name);
   expect(files, "one file per view").toHaveLength(2);
   expect(files[0], "from above comes first, as in the shot list").toMatch(/from-above/);
@@ -175,6 +190,8 @@ test("download all in 4K: states how many 4K versions are new and their total pr
   const download = page.waitForEvent("download", { timeout: 90_000 });
   await question(page).getByRole("button", { name: /download|4k|yes/i }).first().click();
   const zip = await savedZip(download);
+  fromTheServer(zip.url, project.id);
+  expect(zip.url.searchParams.get("size"), "the 4K zip").toBe("4k");
 
   const files = images(zip.entries);
   expect(files, "one 4K file per view").toHaveLength(3);
