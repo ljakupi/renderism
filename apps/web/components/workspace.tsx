@@ -8,7 +8,7 @@ import { api, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
 import { deliveryRows, fourKInProgress } from "@/lib/deliver";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
 import { phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
-import { approvalCount, shownRender, viewRenders, viewReviewState, type ReviewState } from "@/lib/render-states";
+import { approvalCount, followNewRender, shownRender, viewRenders, viewReviewState, type ReviewState, type ViewRenders } from "@/lib/render-states";
 import type { ProjectState } from "@/lib/state";
 import { reduce, type Action, type ViewState } from "@/lib/store";
 import { movedOrder, orderedUploads } from "@/lib/shot-list";
@@ -210,6 +210,16 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     return { view: oneViewView, listId: oneViewListId, name: oneViewName ?? oneViewView.filename, state: oneViewState, ...oneViewRenders };
   }, [oneViewView, oneViewListId, oneViewName, oneViewState, oneViewRenders]);
   const shown = oneViewEntry ? shownRender(oneViewEntry, version) : null;
+  // A new render that becomes the chosen one takes the place of the chosen version the user was
+  // looking at; a user looking at another version on purpose stays on it.
+  const seenRenders = useRef<{ viewId: string; renders: ViewRenders } | null>(null);
+  useEffect(() => {
+    const before = seenRenders.current;
+    seenRenders.current = oneViewView && oneViewRenders ? { viewId: oneViewView.id, renders: oneViewRenders } : null;
+    if (!before || !seenRenders.current || before.viewId !== seenRenders.current.viewId) return;
+    const next = followNewRender(version, before.renders, seenRenders.current.renders);
+    if (next !== null) navigate({ version: next }, { replace: true });
+  }, [oneViewView, oneViewRenders, version]);
 
   // Read when a view is opened, so the handlers given to every tile stay the same while renders arrive.
   const latestArtifacts = useRef(artifacts);
