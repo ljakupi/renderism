@@ -1,7 +1,7 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { useCallback, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "@/lib/client";
 import type { ReviewState } from "@/lib/render-states";
 import { PRICE_4K } from "./renders";
@@ -27,7 +27,7 @@ export function useApproval(listId: string | null, state: ReviewState, chosen: s
     setError("");
     setClaim({ render: chosen, from: state.key });
     try {
-      await api(`/api/views/${listId}`, { method: "PATCH", json: { review: "approved" } });
+      await api(`/api/views/${listId}`, { method: "PATCH", json: { review: "approved", render: chosen } });
     } catch (e) {
       setClaim(null);
       setError(e instanceof Error ? e.message : String(e));
@@ -52,6 +52,13 @@ type Props = {
 export function ReviewActions({ projectId, listId, state, approval }: Props) {
   const [writing, setWriting] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  const settled = approval.approved && !approval.busy;
+  // "Approve" gives way to the "Approved" mark: the focus moves to "Needs changes" rather than being lost.
+  const approving = useRef(false);
+  useEffect(() => {
+    if (settled && approving.current) opener.current?.focus();
+    approving.current = false;
+  }, [settled]);
   if (!listId || (state.key !== "to-review" && state.key !== "approved" && state.key !== "needs-changes")) return null;
 
   const close = () => {
@@ -74,13 +81,16 @@ export function ReviewActions({ projectId, listId, state, approval }: Props) {
           Needs changes
         </button>
       )}
-      {approval.approved && !approval.busy ? (
+      {settled ? (
         <Badge tone="good">
           <Check className="mr-1 size-3.5" aria-hidden />
           Approved
         </Badge>
       ) : (
-        <Button variant="primary" size="sm" busy={approval.busy} onClick={() => void approval.approve()}>
+        <Button variant="primary" size="sm" busy={approval.busy} onClick={() => {
+            approving.current = true;
+            void approval.approve();
+          }}>
           {!approval.busy && <Check className="size-4" aria-hidden />}
           Approve
         </Button>

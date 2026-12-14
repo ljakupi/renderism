@@ -34,6 +34,8 @@ export function route<Ctx>(handler: (request: Request, ctx: Ctx) => Promise<Resp
       return await handler(request, ctx);
     } catch (error) {
       if (error instanceof HttpError) return Response.json({ error: error.message }, { status: error.status });
+      // A body that is not JSON (empty, or cut off) is the request's fault, not the app's.
+      if (error instanceof SyntaxError) return Response.json({ error: "The request could not be read. Reload the page and try again." }, { status: 400 });
       if (error instanceof ZodError) {
         const first = error.issues[0];
         return Response.json({ error: first ? `${first.path.join(".") || "input"}: ${first.message}` : "Invalid input" }, { status: 400 });

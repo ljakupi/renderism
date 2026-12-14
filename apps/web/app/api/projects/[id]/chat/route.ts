@@ -30,6 +30,7 @@ function onScreen(projectId: string, relPath: string): OnScreen {
 function viewToChange(projectId: string, viewId: string): { view: View; render: string; version: number } {
   const view = getView(viewId);
   if (!view || view.projectId !== projectId) throw new HttpError(404, "That view is not in this project any more. Reload the page to see the current list.");
+  if (!view.included) throw new HttpError(409, `"${view.name}" is left out of the renders, so it is not rendered again. Include it in the list of views first.`);
   const { chosen, version } = viewRenders(view, listArtifactsOfKind(projectId, "render"));
   if (!chosen) throw new HttpError(409, `"${view.name}" has no render yet, so there is nothing to change. Render it first.`);
   return { view, render: chosen.relPath, version };

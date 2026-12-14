@@ -141,24 +141,24 @@ function DeliveryTable({ projectId, rows, offset, selected, hrefFor, fourK, onAs
 /** The views that have no render yet, each with a way to it in Render. */
 function NotRenderedList({ projectId, views, hrefFor }: { projectId: string; views: ViewRow[]; hrefFor: (to: Destination) => string }) {
   return (
-        <ul aria-label="Not rendered yet" className="mt-2 divide-y divide-line">
-          {views.map((view) => (
-            <li key={view.id} className="flex items-center gap-3 px-1 py-2 text-[13px]">
-              <Thumbnail key={view.thumbnail} projectId={projectId} relPath={view.thumbnail} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium text-ink" title={view.name}>{view.name}</span>
-                <span className="block truncate text-xs text-ink-faint">{view.state}</span>
-              </span>
-              <a
-                href={hrefFor({ phase: "render", view: view.id, one: true, version: null })}
-                onClick={followInPlace}
-                className="shrink-0 rounded-lg px-2.5 py-1 font-medium text-accent hover:bg-accent-soft hover:text-accent-deep"
-              >
-                Open in Render
-              </a>
-            </li>
-          ))}
-        </ul>
+    <ul aria-label="Not rendered yet" className="mt-2 divide-y divide-line">
+      {views.map((view) => (
+        <li key={view.id} className="flex items-center gap-3 px-1 py-2 text-[13px]">
+          <Thumbnail key={view.thumbnail} projectId={projectId} relPath={view.thumbnail} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium text-ink" title={view.name}>{view.name}</span>
+            <span className="block truncate text-xs text-ink-faint">{view.state}</span>
+          </span>
+          <a
+            href={hrefFor({ phase: "render", view: view.id, one: true, version: null })}
+            onClick={followInPlace}
+            className="shrink-0 rounded-lg px-2.5 py-1 font-medium text-accent hover:bg-accent-soft hover:text-accent-deep"
+          >
+            Open in Render
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 

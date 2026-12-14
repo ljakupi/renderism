@@ -47,7 +47,19 @@ const LOWEST_BOX = 108;
 const STATE_TONE = { "not-rendered": "neutral", rendering: "accent", "to-review": "neutral", approved: "good", "needs-changes": "warn", failed: "bad" } as const;
 
 /** Tiles compare their entries field by field: a progress event replaces only the entry of the view it is about. */
-const sameState = (a: ReviewState, b: ReviewState) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** What a state says beside its key: the version and how many, the user's note, the reason a render failed. */
+const detailsOf = (state: ReviewState) => [
+  "version" in state ? state.version : 0,
+  "versions" in state ? state.versions : 0,
+  state.key === "needs-changes" ? state.note : "",
+  state.key === "failed" ? state.reason : "",
+];
+const sameState = (a: ReviewState, b: ReviewState) => {
+  if (a === b) return true;
+  if (a.key !== b.key) return false;
+  const [before, after] = [detailsOf(a), detailsOf(b)];
+  return before.every((value, index) => value === after[index]);
+};
 export const sameEntry = (a: TileEntry, b: TileEntry) =>
   a.view === b.view && a.name === b.name && a.chosen === b.chosen && a.version === b.version && a.versions === b.versions && a.job === b.job && a.leftOut === b.leftOut && sameState(a.state, b.state);
 
