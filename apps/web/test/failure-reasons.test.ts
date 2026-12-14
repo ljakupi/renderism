@@ -57,8 +57,8 @@ test("the indicator shows each failed job's own stored sentence", async () => {
   const { runningIndicator } = await phases;
   const first = job("failed", { error: "inputs/0a1b2c3d-front.jpg does not exist in this project", reason: "The view is no longer in the project. Add it again in Model." });
   const second = job("failed", { error: "Interrupted: the app was restarted.", reason: "The app was closed while this ran. Start it again." });
-  const reasons = runningIndicator([first, second], OPENED).failed.map((entry) => [entry.job.id, entry.reason]);
-  assert.deepEqual(new Map(reasons), new Map([[first.id, first.reason], [second.id, second.reason]]));
+  const reasons = runningIndicator([first, second], OPENED).failed.map((entry): [string, string] => [entry.job.id, entry.reason]);
+  assert.deepEqual(new Map(reasons), new Map<string, string | null | undefined>([[first.id, first.reason], [second.id, second.reason]]));
 });
 
 test("regression guard: a job stored before this change still gets a plain sentence from the old fallback", async () => {

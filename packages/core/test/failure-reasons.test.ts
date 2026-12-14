@@ -160,3 +160,35 @@ test("regression guard: a failed job stored before this change still reads back 
   assert.equal(job?.error, "inputs/0a1b2c3d-front.png does not exist in this project");
   assert.ok(job?.reason === null || job?.reason === undefined || typeof job?.reason === "string");
 });
+
+// A handler that runs until it is stopped, then throws as an aborted call does.
+core.registerJobHandler("test.until-stopped", async (_job, ctx) => {
+  await new Promise<void>((resolve) => ctx.signal.addEventListener("abort", () => resolve(), { once: true }));
+  throw Object.assign(new Error("This operation was aborted"), { reason: "A sentence that must not be stored for a stop." });
+});
+
+test("a job that is stopped while it runs is canceled and stores no failure sentence", async () => {
+  const project = core.createProject({ title: "Stopped while running" });
+  const queued = core.enqueueJob({ projectId: project.id, type: "test.until-stopped", lane: "stop-running" });
+  while (core.getJob(queued.id)?.status !== "running") await new Promise((resolve) => setImmediate(resolve));
+  core.cancelJob(queued.id);
+  const job = await core.waitForJob(queued.id);
+  assert.equal(job.status, "canceled");
+  assert.equal(job.reason ?? null, null, "a stop is not a failure, so it has no reason");
+  assert.equal(job.error, null);
+  assert.equal(core.getJob(job.id)?.reason ?? null, null);
+});
+
+test("a job that is stopped while it waits is canceled and stores no failure sentence", async () => {
+  const project = core.createProject({ title: "Stopped while waiting" });
+  // The first job holds the lane, so the second waits its turn.
+  const first = core.enqueueJob({ projectId: project.id, type: "test.until-stopped", lane: "stop-waiting" });
+  const second = core.enqueueJob({ projectId: project.id, type: "test.until-stopped", lane: "stop-waiting" });
+  core.cancelJob(second.id);
+  core.cancelJob(first.id);
+  for (const id of [first.id, second.id]) {
+    const job = await core.waitForJob(id);
+    assert.equal(job.status, "canceled");
+    assert.equal(job.reason ?? null, null);
+  }
+});

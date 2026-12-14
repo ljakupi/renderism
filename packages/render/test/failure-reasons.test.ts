@@ -219,6 +219,52 @@ test("failure path render.view: the image model refuses the request stores a pla
   assertPlainReason(job, { specific: true });
 });
 
+/** A request to the image model answered with an HTTP error, as the service sends one. */
+async function answeredWith(status: number, code: string, message: string) {
+  render.registerRenderJobs();
+  process.env.GEMINI_API_KEY = "fake-key-for-tests-only";
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    return new Response(JSON.stringify({ error: { code: status, message, status: code } }), {
+      status, headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  const { projectId, view } = projectWithView(`Answered ${status}`);
+  const job = await failedJob(projectId, "render.view", { source: view.relPath });
+  assert.ok(fetchCalls > 0, "the request reached the replaced fetch");
+  assert.match(job.error!, new RegExp(String(status)), "the technical error keeps what the service answered");
+  return job;
+}
+
+for (const [status, code, message] of [
+  [401, "UNAUTHENTICATED", "API key not valid. Please pass a valid API key."],
+  [403, "PERMISSION_DENIED", "The caller does not have permission."],
+] as const) {
+  test(`failure path render.view: the image model does not accept the key (HTTP ${status}) stores a plain sentence`, async () => {
+    const job = await answeredWith(status, code, message);
+    assertPlainReason(job, { specific: true });
+  });
+}
+
+// The client retries a usage limit and a problem on the service's side before it gives up (about six
+// seconds each), so these two are answered once each, in this one test.
+test("failure path render.view: the image model's usage limit (HTTP 429) and a problem on its side (HTTP 500) store plain sentences, each different from a refused key and no connection", async () => {
+  const limitJob = await answeredWith(429, "RESOURCE_EXHAUSTED", "Resource has been exhausted (e.g. check quota).");
+  assertPlainReason(limitJob, { specific: true });
+  const serverJob = await answeredWith(500, "INTERNAL", "An internal error has occurred.");
+  assertPlainReason(serverJob, { specific: true });
+  const key = (await answeredWith(401, "UNAUTHENTICATED", "API key not valid.")).reason;
+  const limit = limitJob.reason;
+  const server = serverJob.reason;
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    throw new Error("network access is not allowed in tests");
+  }) as typeof fetch;
+  const { projectId, view } = projectWithView("Unreachable again");
+  const unreachable = (await failedJob(projectId, "render.view", { source: view.relPath })).reason;
+  assert.equal(new Set([key, limit, server, unreachable]).size, 4, `each tells the architect what happened: ${JSON.stringify([key, limit, server, unreachable])}`);
+});
+
 test("failure path render.view: the image model cannot be reached stores a plain sentence", async () => {
   render.registerRenderJobs();
   process.env.GEMINI_API_KEY = "fake-key-for-tests-only";

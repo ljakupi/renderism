@@ -57,7 +57,7 @@ test("the technical error still reaches the assistant: render_view's failed resu
 
   const result = await tools.render_view.handler({
     source: view.relPath, view_notes: "", style_references: [], label: "Front",
-    samples: [{ from: view.relPath, box: [0, 0, 0.02, 0.02], what: "facade render" }],
+    samples: [{ from: view.relPath, box: [0, 0, 0.02, 0.02], what: "facade render" }], fix: undefined,
   }, undefined);
 
   const job = core.listJobsOfType(project.id, "render.view")[0];
@@ -90,4 +90,47 @@ test("the chat shows the stored sentence of a failed render, and the assistant's
   const row = rows[0]!;
   assert.equal(row.data.reason, job.reason, "the chat row carries the stored sentence");
   assert.ok(String(row.data.output ?? "").includes(job.error!), "what the assistant was given still has the technical error");
+});
+
+// A real turn: the SDK hands the session the tool's result, either as its text parts or as one
+// string, and the session stores the chat row from its text with splitToolOutput(text) from
+// src/tool-failures.ts: `{ output, reason? }`, where `output` is what the assistant was given (the
+// technical error) and `reason` the sentence for the architect, when the failure carried one.
+test("a real turn's chat row gets the stored sentence from the tool's result, whether it arrives as text parts or as one string", async () => {
+  process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
+  registerRenderJobs();
+  const { splitToolOutput } = await import("../src/tool-failures.ts");
+  const project = core.createProject({ title: "Real turn" });
+  const view = core.saveInput(project.id, { filename: "front.jpg", mime: "image/jpeg", bytes: fixture("front.jpg"), kind: "snapshot" });
+  const tools = toolsModule.projectTools(project.id, new AbortController().signal);
+  const result = await tools.render_view.handler({
+    source: view.relPath, view_notes: "", style_references: [], label: "Front", fix: undefined,
+    samples: [{ from: view.relPath, box: [0, 0, 0.02, 0.02], what: "facade render" }],
+  }, undefined);
+  const job = core.listJobsOfType(project.id, "render.view")[0]!;
+  assert.equal(typeof job.reason, "string");
+  const texts = result.content.map((part: { type: string; text?: string }) => (part.type === "text" ? part.text ?? "" : ""));
+
+  // As the session joins the parts of a result.
+  const fromParts = splitToolOutput(texts.join("\n"));
+  assert.equal(fromParts.reason, job.reason, "the chat row carries the stored sentence");
+  assert.ok(fromParts.output.includes(job.error!), "the output keeps the technical error the assistant was given");
+  assert.ok(!fromParts.output.includes(job.reason!), "the sentence is not repeated in the technical output");
+
+  // As one string, with the trailing whitespace a transport may add.
+  const fromString = splitToolOutput(`${texts.join("\n")}\n`);
+  assert.equal(fromString.reason, job.reason);
+  assert.ok(fromString.output.includes(job.error!));
+});
+
+test("a tool result without a sentence for the architect is stored as it is", async () => {
+  const { splitToolOutput } = await import("../src/tool-failures.ts");
+  const done = "Render saved as renders/0a1b2c3d.png (1424x712, attempt 1 of this view, 2.1 s).\nThe source follows, then the render.";
+  const kept = splitToolOutput(done);
+  assert.equal(kept.output, done);
+  assert.equal(kept.reason ?? null, null);
+  const failed = "Error: the agent is already working on this project";
+  const split = splitToolOutput(failed);
+  assert.equal(split.output, failed);
+  assert.equal(split.reason ?? null, null);
 });
