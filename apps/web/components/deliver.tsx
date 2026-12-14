@@ -1,16 +1,16 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
-import type { Artifact } from "@renderism/core";
+import { memo, useMemo, useState } from "react";
 import { followInPlace, type Destination } from "@/lib/address";
-import { api, fileUrl, saveFile } from "@/lib/client";
-import { fourKName, fourKOf, type DeliveryRow, type FourK } from "@/lib/deliver";
-import { failureReason, UNREADABLE_IMAGE } from "@/lib/phases";
+import { fileUrl, saveFile } from "@/lib/client";
+import { deliverySections, fourKName, type DeliveryRow } from "@/lib/deliver";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { PRICE_4K, webOf } from "./renders";
+import { FourKQuestion } from "./review-actions";
 import { Thumbnail } from "./thumbnail";
 import { Badge, cx, Spinner } from "./ui";
+import { useMake4k, type Make4k } from "./use-make-4k";
 import type { ViewRow } from "./views-panel";
 
 type Props = {
@@ -26,12 +26,16 @@ type Props = {
 
 /** Thumbnails that load at once; the rest wait until they are scrolled into the canvas. */
 const EAGER = 12;
-/** A 4K file is made from the render, not from the view, so an unreadable file means the render's. */
-const UNREADABLE_RENDER = "The render's file could not be read. Make a new version of the view in Render, then try again.";
 
-/** Deliver: each view's chosen render with its downloads, then the views that have no render yet. */
+/**
+ * Deliver: the chosen render of each approved view with its downloads, then under "Not approved
+ * yet" the other views with a render (their 4K asks first) and the views that have no render yet.
+ */
 export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notRendered, selected, inProgress, hrefFor }: Props) {
   const fourK = useMake4k(projectId, inProgress);
+  const { approved, notApproved } = useMemo(() => deliverySections(rows), [rows]);
+  /** The row whose "Download 4K" asks first, while the question is open. */
+  const [asking, setAsking] = useState<DeliveryRow | null>(null);
   if (rows.length === 0) {
     return (
       <>
@@ -45,77 +49,131 @@ export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notR
     );
   }
   const withFourK = rows.filter((row) => fourK.fileOf(row.group.chosen)).length;
+  const table = (part: DeliveryRow[], offset: number) => (
+    <DeliveryTable projectId={projectId} rows={part} offset={offset} selected={selected} hrefFor={hrefFor} fourK={fourK} onAsk={setAsking} />
+  );
+  const waiting = notApproved.length + notRendered.length;
+  const askingFile = asking ? fourK.fileOf(asking.group.chosen) : null;
   return (
     <>
-      <PhaseHeader title="Deliver" lead="The chosen render of each view, ready to download. A 4K file is made only when you ask for it." />
-      <div className="@container overflow-hidden rounded-2xl border border-line bg-surface">
-        {/* Fixed layout: the name column takes what the others leave, and long names are cut there, never the downloads. */}
-        <table className="w-full table-fixed text-left text-[13px]">
-          <thead className="text-xs text-ink-faint">
-            <tr>
-              <th scope="col" className="py-2 pr-3 pl-4 font-normal">Render</th>
-              <th scope="col" className="hidden w-20 px-3 py-2 font-normal @3xl:table-cell">Version</th>
-              <th scope="col" className="hidden w-36 px-3 py-2 font-normal @3xl:table-cell">Working size</th>
-              <th scope="col" className="hidden w-44 px-3 py-2 font-normal @xl:table-cell">4K</th>
-              <th scope="col" className="w-32 py-2 pr-4 pl-3 font-normal @md:w-48 @3xl:w-72"><span className="sr-only">Downloads</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, index) => (
-              <DeliveryRowView
-                key={row.group.source}
-                projectId={projectId}
-                row={row}
-                current={row.view !== undefined && row.view.inputId === selected}
-                eager={index < EAGER}
-                hrefFor={hrefFor}
-                fourK={fourK}
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <PhaseHeader title="Deliver" lead="Approved renders, ready to download. A 4K file is made only when you ask for it." />
+      {approved.length > 0 ? (
+        table(approved, 0)
+      ) : (
+        <p className="rounded-2xl border border-line bg-surface px-5 py-4 text-[14px] text-ink">
+          No view is approved yet.{" "}
+          <span className="mt-1 block text-[13px] text-ink-soft">Approve a view in Render once its render is right; its renders below can be downloaded all the same.</span>
+        </p>
+      )}
       <p className="mt-3 px-1 text-[13px] text-ink-soft">
-        <span className="figures">{rows.length}</span> {rows.length === 1 ? "render" : "renders"} · <span className="figures">{withFourK}</span> with a 4K file
+        <span className="figures">{rows.length}</span> {rows.length === 1 ? "render" : "renders"} · <span className="figures">{approved.length}</span> approved · <span className="figures">{withFourK}</span> with a 4K file
       </p>
       {/* Starting and finishing a 4K file is said aloud; a failure is said by its row. */}
       <p aria-live="polite" className="sr-only">{fourK.announcement}</p>
 
-      {notRendered.length > 0 && (
-        <section aria-labelledby="not-rendered" className="mt-8">
-          <h3 id="not-rendered" className="px-1 text-[15px] font-semibold">
-            Not rendered yet <span className="figures font-normal text-ink-faint">{notRendered.length}</span>
+      {waiting > 0 && (
+        <section aria-labelledby="not-approved" className="mt-8">
+          <h3 id="not-approved" className="mb-2 px-1 text-[15px] font-semibold">
+            Not approved yet <span className="figures font-normal text-ink-faint">{waiting}</span>
           </h3>
-          <ul className="mt-2 divide-y divide-line">
-            {notRendered.map((view) => (
-              <li key={view.id} className="flex items-center gap-3 px-1 py-2 text-[13px]">
-                <Thumbnail key={view.thumbnail} projectId={projectId} relPath={view.thumbnail} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-ink" title={view.name}>{view.name}</span>
-                  {/* "Not rendered" would repeat the heading; a render running or failed is worth saying. */}
-                  {view.state !== "Not rendered" && <span className="block truncate text-xs text-ink-faint">{view.state}</span>}
-                </span>
-                <a
-                  href={hrefFor({ phase: "render", view: view.id, one: true, version: null })}
-                  onClick={followInPlace}
-                  className="shrink-0 rounded-lg px-2.5 py-1 font-medium text-accent hover:bg-accent-soft hover:text-accent-deep"
-                >
-                  Open in Render
-                </a>
-              </li>
-            ))}
-          </ul>
+          {notApproved.length > 0 && table(notApproved, approved.length)}
+          {notRendered.length > 0 && <NotRenderedList projectId={projectId} views={notRendered} hrefFor={hrefFor} />}
         </section>
+      )}
+      {asking && (
+        <FourKQuestion
+          open
+          name={asking.title}
+          made={askingFile !== null}
+          onConfirm={() => (askingFile ? saveFile(fileUrl(projectId, askingFile.relPath), fourKName(asking.name, askingFile.relPath)) : fourK.make(asking.group.chosen, asking.title, asking.name))}
+          onClose={() => setAsking(null)}
+        />
       )}
     </>
   );
 });
 
-type Make4k = ReturnType<typeof useMake4k>;
+type TableProps = {
+  projectId: string;
+  rows: DeliveryRow[];
+  /** How many rows come before this table, for which thumbnails load at once. */
+  offset: number;
+  selected: string | null;
+  hrefFor: (to: Destination) => string;
+  fourK: Make4k;
+  onAsk: (row: DeliveryRow) => void;
+};
 
-type RowProps = { projectId: string; row: DeliveryRow; current: boolean; eager: boolean; hrefFor: (to: Destination) => string; fourK: Make4k };
+/** A table of chosen renders with their downloads. */
+function DeliveryTable({ projectId, rows, offset, selected, hrefFor, fourK, onAsk }: TableProps) {
+  return (
+    <div className="@container overflow-hidden rounded-2xl border border-line bg-surface">
+      {/* Fixed layout: the name column takes what the others leave, and long names are cut there, never the downloads. */}
+      <table className="w-full table-fixed text-left text-[13px]">
+        <thead className="text-xs text-ink-faint">
+          <tr>
+            <th scope="col" className="py-2 pr-3 pl-4 font-normal">Render</th>
+            <th scope="col" className="hidden w-20 px-3 py-2 font-normal @3xl:table-cell">Version</th>
+            <th scope="col" className="hidden w-36 px-3 py-2 font-normal @3xl:table-cell">Working size</th>
+            <th scope="col" className="hidden w-44 px-3 py-2 font-normal @xl:table-cell">4K</th>
+            <th scope="col" className="w-32 py-2 pr-4 pl-3 font-normal @md:w-48 @3xl:w-72"><span className="sr-only">Downloads</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <DeliveryRowView
+              key={row.group.source}
+              projectId={projectId}
+              row={row}
+              current={row.view !== undefined && row.view.inputId === selected}
+              eager={offset + index < EAGER}
+              hrefFor={hrefFor}
+              fourK={fourK}
+              onAsk={row.view?.review === "approved" ? null : () => onAsk(row)}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
-function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK }: RowProps) {
+/** The views that have no render yet, each with a way to it in Render. */
+function NotRenderedList({ projectId, views, hrefFor }: { projectId: string; views: ViewRow[]; hrefFor: (to: Destination) => string }) {
+  return (
+        <ul aria-label="Not rendered yet" className="mt-2 divide-y divide-line">
+          {views.map((view) => (
+            <li key={view.id} className="flex items-center gap-3 px-1 py-2 text-[13px]">
+              <Thumbnail key={view.thumbnail} projectId={projectId} relPath={view.thumbnail} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-ink" title={view.name}>{view.name}</span>
+                <span className="block truncate text-xs text-ink-faint">{view.state}</span>
+              </span>
+              <a
+                href={hrefFor({ phase: "render", view: view.id, one: true, version: null })}
+                onClick={followInPlace}
+                className="shrink-0 rounded-lg px-2.5 py-1 font-medium text-accent hover:bg-accent-soft hover:text-accent-deep"
+              >
+                Open in Render
+              </a>
+            </li>
+          ))}
+        </ul>
+  );
+}
+
+type RowProps = {
+  projectId: string;
+  row: DeliveryRow;
+  current: boolean;
+  eager: boolean;
+  hrefFor: (to: Destination) => string;
+  fourK: Make4k;
+  /** Asks before "Download 4K" of a view that is not approved; null for an approved view. */
+  onAsk: (() => void) | null;
+};
+
+function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK, onAsk }: RowProps) {
   const { group, view, title, version, name } = row;
   const { chosen } = group;
   const file = fourK.fileOf(chosen);
@@ -186,6 +244,11 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK }: Row
             <a
               href={fileUrl(projectId, file.relPath)}
               download={fourKName(name, file.relPath)}
+              onClick={(event) => {
+                if (!onAsk) return;
+                event.preventDefault();
+                onAsk();
+              }}
               aria-label="Download 4K"
               title={`${file.width} × ${file.height} px, already made: free`}
               className={cx(link, "border-accent text-accent hover:bg-accent-soft")}
@@ -196,7 +259,7 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK }: Row
           ) : (
             <button
               type="button"
-              onClick={() => fourK.make(chosen, title, name)}
+              onClick={onAsk ?? (() => fourK.make(chosen, title, name))}
               disabled={making}
               aria-label={making ? "Making 4K" : `Download 4K, about ${PRICE_4K}`}
               title={`Makes the 4K version of this render (about half a minute, about ${PRICE_4K}, charged once) and downloads it`}
@@ -211,52 +274,4 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK }: Row
       </td>
     </tr>
   );
-}
-
-/**
- * Making 4K files, several at a time: each is made when the user asks for it and nowhere else, and
- * saved under its row's name while Deliver is open. Whether one is being made comes from the
- * project's jobs too, so it survives leaving Deliver and a reload; a file that is finished after
- * the user left is not saved, and its row shows it ready to download. A file made here counts as
- * made until the project's state says so.
- */
-function useMake4k(projectId: string, inProgress: ReadonlySet<string>) {
-  /** Renders asked for here whose reply has not come yet. */
-  const [requested, setRequested] = useState<Partial<Record<string, true>>>({});
-  const [failed, setFailed] = useState<Partial<Record<string, string>>>({});
-  const [made, setMade] = useState<Partial<Record<string, FourK>>>({});
-  const [announcement, setAnnouncement] = useState("");
-  const open = useRef(false);
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-    };
-  }, []);
-
-  const make = useCallback(
-    (render: Artifact, title: string, name: string) => {
-      const key = render.relPath;
-      setFailed(({ [key]: _gone, ...rest }) => rest);
-      setRequested((now) => ({ ...now, [key]: true }));
-      setAnnouncement(`Making the 4K file of ${title}, about half a minute.`);
-      api<{ hires: FourK }>(`/api/projects/${projectId}/renders`, { method: "POST", json: { render: key } })
-        .then(({ hires }) => {
-          if (!open.current) return;
-          setMade((now) => ({ ...now, [key]: hires }));
-          setAnnouncement(`The 4K file of ${title} is ready and is being saved.`);
-          saveFile(fileUrl(projectId, hires.relPath), fourKName(name, hires.relPath));
-        })
-        .catch((error: unknown) => {
-          const said = failureReason(error instanceof Error ? error.message : String(error));
-          const reason = said === UNREADABLE_IMAGE ? UNREADABLE_RENDER : said;
-          setFailed((now) => ({ ...now, [key]: `The 4K file could not be made. ${reason}` }));
-        })
-        .finally(() => setRequested(({ [key]: _done, ...rest }) => rest));
-    },
-    [projectId],
-  );
-  const fileOf = useCallback((render: Artifact) => fourKOf(render) ?? made[render.relPath] ?? null, [made]);
-  const isMaking = useCallback((render: Artifact) => requested[render.relPath] === true || inProgress.has(render.relPath), [requested, inProgress]);
-  return { failed, announcement, make, fileOf, isMaking };
 }

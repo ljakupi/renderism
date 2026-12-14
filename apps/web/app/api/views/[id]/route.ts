@@ -1,16 +1,35 @@
-import { getView, ShotListError, updateView, viewPatch } from "@renderism/core";
+import { getView, listArtifactsOfKind, setViewReview, ShotListError, updateView, viewPatch, type View } from "@renderism/core";
+import { z } from "zod";
+import { rendersOf } from "@/lib/render-states";
 import { HttpError, route, type IdParams } from "@/lib/server";
 
-/** Rename a view, sort it as outside or inside, or leave it out of the renders or include it again. */
+const GONE = "That view is not in the project any more. Reload the page to see the current list.";
+
+/** "Approve" on a view. Needing changes goes to the assistant with a note, through the chat route. */
+const approval = z.object({
+  review: z.literal("approved", { error: "A view can only be approved here. To ask for changes, use \"Needs changes\" and say what to change." }),
+});
+
+function approve(view: View): View {
+  if (!rendersOf(view, listArtifactsOfKind(view.projectId, "render")).length) {
+    throw new HttpError(409, `"${view.name}" has no render yet, so there is nothing to approve. Render it first.`);
+  }
+  return setViewReview(view.id, { review: "approved" });
+}
+
+/** Rename a view, sort it as outside or inside, leave it out of the renders or include it again, or approve its chosen render. */
 export const PATCH = route<IdParams>(async (request, { params }) => {
   const id = (await params).id;
-  const patch = viewPatch.parse(await request.json());
-  if (!getView(id)) throw new HttpError(404, "That view is not in the project any more. Reload the page to see the current list.");
+  const body: unknown = await request.json();
+  const isReview = typeof body === "object" && body !== null && "review" in body;
+  const change = isReview ? approval.parse(body) : viewPatch.parse(body);
+  const view = getView(id);
+  if (!view) throw new HttpError(404, GONE);
   try {
-    return Response.json({ view: updateView(id, patch) });
+    return Response.json({ view: "review" in change ? approve(view) : updateView(id, change) });
   } catch (error) {
     // Removed between the check above and the change.
-    if (error instanceof ShotListError) throw new HttpError(404, "That view is not in the project any more. Reload the page to see the current list.");
+    if (error instanceof ShotListError) throw new HttpError(404, GONE);
     throw error;
   }
 });

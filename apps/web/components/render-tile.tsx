@@ -4,7 +4,7 @@ import { CircleAlert, Images } from "lucide-react";
 import { memo, useEffect, useId, useState } from "react";
 import type { Artifact, InputFile, Job } from "@renderism/core";
 import { isImageName, thumbUrl } from "@/lib/client";
-import { secondsLeft, statedSeconds, timeLeft, type RenderState } from "@/lib/render-states";
+import { secondsLeft, statedSeconds, timeLeft, type ReviewState } from "@/lib/render-states";
 import { TILE } from "./pending-tiles";
 import { DOUBTFUL, structureOf, webOf } from "./renders";
 import { tileBox, tileSources } from "./tile-images";
@@ -19,7 +19,7 @@ export type TileEntry = {
   /** The chosen render's place among the view's renders, oldest first, from 1; 0 without renders. */
   version: number;
   versions: number;
-  state: RenderState;
+  state: ReviewState;
   /** The render of the view that runs or waits, while its state is "Rendering". */
   job: Job | null;
   /** Whether the user left the view out of the renders (the shot list). */
@@ -44,11 +44,10 @@ function noteOf(render: Artifact): string | null {
  */
 const LOWEST_BOX = 108;
 
-const STATE_TONE = { "not-rendered": "neutral", rendering: "accent", rendered: "neutral", failed: "bad" } as const;
+const STATE_TONE = { "not-rendered": "neutral", rendering: "accent", "to-review": "neutral", approved: "good", "needs-changes": "warn", failed: "bad" } as const;
 
 /** Tiles compare their entries field by field: a progress event replaces only the entry of the view it is about. */
-const sameState = (a: RenderState, b: RenderState) =>
-  a.key === b.key && (a.key !== "rendered" || (b.key === "rendered" && a.version === b.version && a.versions === b.versions)) && (a.key !== "failed" || (b.key === "failed" && a.reason === b.reason));
+const sameState = (a: ReviewState, b: ReviewState) => a === b || JSON.stringify(a) === JSON.stringify(b);
 export const sameEntry = (a: TileEntry, b: TileEntry) =>
   a.view === b.view && a.name === b.name && a.chosen === b.chosen && a.version === b.version && a.versions === b.versions && a.job === b.job && a.leftOut === b.leftOut && sameState(a.state, b.state);
 

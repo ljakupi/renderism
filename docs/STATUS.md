@@ -239,6 +239,22 @@ Known limits:
 - What the real agent writes about views in its own messages has not been checked; that needs a paid run.
 - Views of other origins (saved scenes, proposed cameras) have no way into the list yet; the table allows them (`input_id` null).
 
+## Per-view review state (#41, 2026-12-14)
+
+What exists:
+- **Stored decision** (`packages/core/src/views.ts`, migration 6: `views.review`, `views.review_note`): each view of the shot list is approved, needs changes (with a note, trimmed, 1 to 10,000 characters, refused rather than cut), or has no decision (`setViewReview`). The decision belongs to the view, not to a render file, and survives renaming, moving and leaving out. Every change emits `views.updated`.
+- **A new render sends the view back to review**: the render job clears the decision of the view it rendered (`clearViewReview`), whoever started it. Making a 4K file is not a new render.
+- **Needs changes** goes through the chat route (`POST /api/projects/[id]/chat` with `needsChanges: { view }`): the note is the user's message, the agent's turn gets a `<needs_changes>` block naming the view, the version judged and its file, and a PreToolUse guard (`onlyViewGuard` in `packages/agent/src/hooks.ts`) refuses `render_view` of any other view in that turn, with a reason the agent can read. A view of another project, a view with no render and an empty note are refused before anything is stored. The browser test's stand-in agent renders only that view in such a turn.
+- **Approve** is `PATCH /api/views/[id]` with `{ review: "approved" }`; a view with no render is refused. Needing changes cannot be set there (it needs the note and the turn).
+- **App**: One view has "Needs changes" and "Approve" in its heading while the chosen version is shown; "Needs changes" opens a note on canary paper under the buttons (Enter sends, Escape puts it away, the price of a render is said). Render's tiles say To review, Approved (good), Needs changes (warn), Rendering, Failed or Not rendered; the filters follow those states; the heading says "n of m approved" (included views only). The views panel's line is "Version n of m · approved" (or to review, needs changes). Deliver lists approved views first and the rest under "Not approved yet", with the views not rendered at its end. "Download 4K" of a view that is not approved, or of a version other than the approved one, asks first in a dialog that says the price (or that the file is already made); approved views download at once.
+
+Measured: unit tests and the full browser test, all free (image model and agent stubbed); see the pull request for counts.
+
+Known limits:
+- A real "needs changes" round trip with the real agent and image model (about $0.03) has not been run.
+- Choosing another version ("Use this version") keeps the view's decision; only a new render clears it.
+- Approve shows as done from the click until the page's state says so; if the event stream is down at that moment the button stays busy until it reconnects.
+
 ## Testing starts again from nothing (2026-12-13)
 
 At the owner's request the images, results and records of the earlier trial runs were removed from the repository and from the issues, so that the next tests are made from scratch on the new interface. The general rules those runs led to remain (in the agent's instructions, `CLAUDE.md` and the issues).

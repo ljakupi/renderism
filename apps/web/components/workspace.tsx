@@ -8,7 +8,7 @@ import { api, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
 import { deliveryRows, fourKInProgress } from "@/lib/deliver";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
 import { phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
-import { shownRender, viewRenders, viewRenderState, type RenderState } from "@/lib/render-states";
+import { approvalCount, shownRender, viewRenders, viewReviewState, type ReviewState } from "@/lib/render-states";
 import type { ProjectState } from "@/lib/state";
 import { reduce, type Action, type ViewState } from "@/lib/store";
 import { movedOrder, orderedUploads } from "@/lib/shot-list";
@@ -168,7 +168,15 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const references = useMemo(() => inputs.filter((input) => input.kind === "reference"), [inputs]);
   const previews = useMemo(() => artifacts.filter((artifact) => artifact.kind === "preview"), [artifacts]);
   // Job progress arrives many times a second; the panel only changes when a view's line of state does.
-  const states = useMemo(() => views.map((view) => viewRenderState(view, artifacts, jobs)), [views, artifacts, jobs]);
+  const states = useMemo(
+    () =>
+      views.map((view) => {
+        const place = listed.get(view.id);
+        return viewReviewState({ relPath: view.relPath, review: place?.review ?? null, reviewNote: place?.reviewNote ?? "" }, artifacts, jobs);
+      }),
+    [views, listed, artifacts, jobs],
+  );
+  const approval = useMemo(() => approvalCount(shotList), [shotList]);
   const linesKey = useMemo(() => states.map(stateLine).join("\n"), [states]);
   const rows = useMemo(() => viewRows(views, groups, linesKey.split("\n"), listed), [views, groups, linesKey, listed]);
   const selected = views.some((view) => view.id === viewId) ? viewId : null;
@@ -192,13 +200,15 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   // change only when the state itself does, or the view's renders.
   const stateKey = JSON.stringify(states[oneViewIndex] ?? null);
   // Taken anew only when what it says changes; an object with the same content may stay in its place.
-  const oneViewState = useMemo((): RenderState | null => states[oneViewIndex] ?? null, [stateKey]);
-  const oneViewName = oneViewView ? listed.get(oneViewView.id)?.name : undefined;
+  const oneViewState = useMemo((): ReviewState | null => states[oneViewIndex] ?? null, [stateKey]);
+  const oneViewPlace = oneViewView ? listed.get(oneViewView.id) : undefined;
+  const oneViewName = oneViewPlace?.name;
+  const oneViewListId = oneViewPlace?.id ?? null;
   const oneViewRenders = useMemo(() => (oneViewView ? viewRenders(oneViewView, artifacts) : null), [oneViewView, artifacts]);
   const oneViewEntry = useMemo((): OneViewEntry | null => {
     if (!oneViewView || !oneViewState || !oneViewRenders) return null;
-    return { view: oneViewView, name: oneViewName ?? oneViewView.filename, state: oneViewState, ...oneViewRenders };
-  }, [oneViewView, oneViewName, oneViewState, oneViewRenders]);
+    return { view: oneViewView, listId: oneViewListId, name: oneViewName ?? oneViewView.filename, state: oneViewState, ...oneViewRenders };
+  }, [oneViewView, oneViewListId, oneViewName, oneViewState, oneViewRenders]);
   const shown = oneViewEntry ? shownRender(oneViewEntry, version) : null;
 
   // Read when a view is opened, so the handlers given to every tile stay the same while renders arrive.
@@ -429,6 +439,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
                 artifacts={artifacts}
                 jobs={jobs}
                 states={states}
+                approval={approval}
                 onOpen={openView}
                 onOneView={openOneView}
                 hrefFor={hrefFor}

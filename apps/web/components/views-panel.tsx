@@ -6,7 +6,7 @@ import type { InputFile, View } from "@renderism/core";
 import type { Destination } from "@/lib/address";
 import { followInPlace } from "@/lib/address";
 import { isImageName } from "@/lib/client";
-import type { RenderState } from "@/lib/render-states";
+import type { ReviewState } from "@/lib/render-states";
 import { groupLabel, viewGroups } from "@/lib/shot-list";
 import { webOf, type RenderGroup } from "./renders";
 import { ErrorNote } from "./ui";
@@ -14,9 +14,9 @@ import { ViewRowItem, type ShotListActions, type ViewRow } from "./view-row";
 
 export type { ViewRow, ShotListActions };
 
-/** A view's one line of state in the panel: the same state as its tile in Render. */
-export function stateLine(state: RenderState): string {
-  return state.key === "rendered" ? `Version ${state.version} of ${state.versions}` : state.label;
+/** A view's one line of state in the panel: the same state as its tile in Render, with the chosen version once it has one. */
+export function stateLine(state: ReviewState): string {
+  return "version" in state ? `Version ${state.version} of ${state.versions} · ${state.label.toLowerCase()}` : state.label;
 }
 
 /**
