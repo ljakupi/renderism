@@ -31,16 +31,28 @@ export function budgetGuard(projectId: string, paidTools = PAID_TOOLS): HookCall
 
 /**
  * PreToolUse: in a turn about one view (the user said it needs changes), refuse a render of any
- * other view, so the turn cannot spend on views nobody asked about.
+ * other view, so the turn cannot spend on views nobody asked about, and refuse any change to the
+ * shared brief (scene, look, view map), which drives every view: a note on one view must not
+ * change how the others are rendered.
  */
 export function onlyViewGuard(source: string, viewName: string): HookCallback {
   return async (input) => {
-    if (input.hook_event_name !== "PreToolUse" || input.tool_name !== qualified("render_view")) return {};
-    const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
-    if (toolInput.source === source) return {};
-    const reason = `This turn is about the view "${viewName}" only, which the user marked as needing changes: render it from ${source}. Other views are not rendered in this turn; if they need work too, say so to the user.`;
+    if (input.hook_event_name !== "PreToolUse") return {};
+    const reason = onlyViewRefusal(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, source, viewName);
+    if (!reason) return {};
     return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
   };
+}
+
+/** Why a tool call is refused in a turn about one view, or undefined when it may run. */
+function onlyViewRefusal(toolName: string, toolInput: Record<string, unknown>, source: string, viewName: string): string | undefined {
+  if (toolName === qualified("render_view") && toolInput.source !== source) {
+    return `This turn is about the view "${viewName}" only, which the user marked as needing changes: render it from ${source}. Other views are not rendered in this turn; if they need work too, say so to the user.`;
+  }
+  if (toolName === qualified("set_brief")) {
+    return `This turn is about the view "${viewName}" only, which the user marked as needing changes, so the shared brief (scene, look, view map) stays as it is: it drives every view. Put the change in this view's render instructions instead (render_view's view_notes, rendering from ${source}). If you think the change should apply to every view, ask the user first.`;
+  }
+  return undefined;
 }
 
 /** A turn that may render one view only: its source image and its name. */

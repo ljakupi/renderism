@@ -2,6 +2,7 @@
 
 import type { Artifact, InputFile } from "@renderism/core";
 import { displayPath } from "@/lib/client";
+import { fourKPrice } from "@/lib/deliver";
 
 export type RenderGroup = { source: string; title: string; versions: Artifact[]; chosen: Artifact };
 
@@ -26,9 +27,5 @@ export const structureOf = (artifact: Artifact) => (typeof artifact.meta.structu
 /** The browser copy of a render, which its thumbnails are made from too. */
 export const webOf = (artifact: Artifact) => String(artifact.meta.web ?? displayPath(artifact.relPath));
 
-/**
- * The price "Download 4K" states before the click; the server charges the project from the same
- * estimate (ESTIMATED_PRICE_USD in packages/render).
- */
-export const PRICE_4K_USD = 0.11;
-export const PRICE_4K = `$${PRICE_4K_USD.toFixed(2)}`;
+/** The price "Download 4K" states before the click: the one the server charges (PRICE_4K_USD in @renderism/core). */
+export const PRICE_4K = fourKPrice(1);

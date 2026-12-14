@@ -3,7 +3,7 @@
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { api, count, saveFile } from "@/lib/client";
-import { PRICE_4K_USD } from "./renders";
+import { fourKPrice } from "@/lib/deliver";
 import { Button, cx, ErrorNote, Modal, Spinner } from "./ui";
 
 type Props = {
@@ -68,7 +68,7 @@ export function DownloadAllBar({ projectId, views, all, new4k }: Props) {
 
   // Full width and free to wrap on a narrow canvas; side by side, on one line each, where there is room.
   const control = "inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium @lg:w-auto @lg:whitespace-nowrap";
-  const estimate = usd(new4k * PRICE_4K_USD);
+  const estimate = fourKPrice(new4k);
   return (
     <div className="@container sticky bottom-0 mt-6 bg-paper pt-2 pb-1">
       {failure && <div className="mb-2"><ErrorNote>{failure}</ErrorNote></div>}

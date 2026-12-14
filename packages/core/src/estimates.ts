@@ -6,3 +6,9 @@
  * An estimate until #21 and #27 have measured it.
  */
 export const AGENT_USD_PER_VIEW = 0.6;
+
+/**
+ * What one 4K version of a render costs. The only copy: the server charges it (ESTIMATED_PRICE_USD
+ * in packages/render), the 4K question of "Download all" totals it, and the page states it.
+ */
+export const PRICE_4K_USD = 0.11;

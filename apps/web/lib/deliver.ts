@@ -1,6 +1,7 @@
 // The decisions behind Deliver that need no browser (test/deliver.test.ts): the names its
 // downloads are saved under, and its rows.
 import type { Artifact, Job, View } from "@renderism/core";
+import { PRICE_4K_USD } from "@renderism/core/estimates";
 import { FALLBACK_FILE_WORDS, fileWords } from "@renderism/render/file-names";
 import { failureReason, payloadText, UNREADABLE_IMAGE } from "./phases.ts";
 import type { RenderGroup } from "@/components/renders";
@@ -36,6 +37,12 @@ export function fourKName(name: string, fourKPath: string): string {
   const extension = /\.[a-z0-9]+$/i.exec(fourKPath)?.[0].toLowerCase() ?? ".png";
   return `${name.replace(/\.jpg$/, "")}-4k${extension}`;
 }
+
+/**
+ * The price of `count` new 4K versions as the page states it, in dollars with two decimals ("$0.11"
+ * for one): the same total the server's plan states and its ledger records.
+ */
+export const fourKPrice = (count: number): string => `$${(count * PRICE_4K_USD).toFixed(2)}`;
 
 /** A render's 4K file, once it has been made. */
 export type FourK = { relPath: string; width: number; height: number };
