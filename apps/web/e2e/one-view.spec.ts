@@ -369,7 +369,7 @@ test("keys: left and right move through the versions, up and down through the vi
 // take while the divider is dragged is measured for issue #55, not asserted here: issue #82.)
 // =============================================================================================
 
-test("compare: the rail's Compare and its key show the original with the render, and its key turns it off again", async ({ page, request }) => {
+test("compare: the rail's Compare and its key show the original with the render, and its key turns it off again; dragging the divider changes how much of the picture is the original", async ({ page, request }) => {
   const { project } = await seed(request, "Compare", [["from-above.jpg", ABOVE_BYTES]], 1);
   await openOneView(page, project.url, ABOVE);
   await loaded(renderImage(page));
@@ -382,6 +382,32 @@ test("compare: the rail's Compare and its key show the original with the render,
   await expect(originalImage(page), "its key turns compare off").toBeHidden();
   await pressKey(page, key);
   await loaded(originalImage(page));
+
+  // Dragging the divider: the picture the user sees at a point of the frame is the original on one
+  // side of the divider and the render on the other. Positions are read only to drag and to point.
+  const frame = (await renderImage(page).boundingBox())!;
+  const y = frame.y + frame.height / 2;
+  const at = (share: number) => ({ x: frame.x + frame.width * share, y });
+  const originalAt = (share: number) =>
+    originalImage(page).evaluate((img, point) => document.elementFromPoint(point.x, point.y) === img, at(share));
+  const dragDividerTo = async (share: number) => {
+    const handle = (await divider(page).boundingBox())!;
+    await page.mouse.move(handle.x + handle.width / 2, y);
+    await page.mouse.down();
+    for (let step = 1; step <= 8; step++) {
+      await page.mouse.move(handle.x + handle.width / 2 + (at(share).x - handle.x - handle.width / 2) * (step / 8), y);
+    }
+    await page.mouse.up();
+    await nextFrames(page);
+  };
+
+  expect(await originalAt(0.3), "before the drag, the original shows left of the divider").toBe(true);
+  expect(await originalAt(0.7), "and the render right of it").toBe(false);
+  await dragDividerTo(0.15);
+  await expect.poll(() => originalAt(0.3), { message: "dragged to the left, the render shows where the original was" }).toBe(false);
+  await dragDividerTo(0.85);
+  await expect.poll(() => originalAt(0.7), { message: "dragged to the right, the original shows where the render was" }).toBe(true);
+  expect(await originalAt(0.3), "and still left of the divider").toBe(true);
 });
 
 // =============================================================================================
