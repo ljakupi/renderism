@@ -256,6 +256,16 @@ Known limits:
 - From "Approved" the only way back is "Needs changes" (or a new render, or another version); there is no plain "undo approval".
 - The chat transcript now orders messages written in the same millisecond by the order they were written (rowid), not by their random id.
 
+## One view follows a new render (#86, 2026-12-14)
+
+What exists:
+- When One view shows the chosen version of a view (the address names it, or no version) and a new render of that view arrives and becomes the chosen one (the newest, or the one the assistant marks final), the screen and the address move to it; the address is replaced, not a new step in the history. A user looking at any other version stays on it, and so does everyone when the new render does not become the chosen one, when another existing version becomes the chosen one, or when a render's record only changes (a 4K file made). The decision is `followNewRender` in `apps/web/lib/render-states.ts`; `components/workspace.tsx` compares the view's renders with those it last saw and calls it.
+
+Measured: unit tests `apps/web/test/follow-new-render.test.ts` (9) and the browser test `e2e/follow-new-render.spec.ts` (2), free (image model and agent stubbed).
+
+Known limits:
+- The page decides from what it held before the change; after the event stream reconnects (a full reload of the state), a render that arrived while it was down counts as new and is followed the same way.
+
 ## Download all (#44, 2026-12-14)
 
 What exists:
