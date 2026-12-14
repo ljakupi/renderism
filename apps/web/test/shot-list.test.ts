@@ -438,3 +438,53 @@ test("group run: with no view sorted, nothing is asked and the run covers every 
   const views = [item("u1", null), item("u2", null, false), item("u3", null)];
   assert.deepEqual(await groupRun(views, null), { views: ["u1", "u3"], unsorted: [] });
 });
+
+// ---------------------------------------------------------------------------------------------
+// The owner's decision on issue #39 (after the review): views left out do not count when deciding
+// whether a project has both outside and inside views. They decide neither whether Look shows its
+// Outside/Inside switch nor whether it asks for unsorted views to be marked, and a view left out
+// that is not sorted never holds up the start.
+//
+//   hasBothGroups(views: { group, included }[]): boolean   (lib/shot-list.ts)
+//     true only when at least one included view is exterior and at least one included view is interior.
+//   groupRun(views, group)   as above; `unsorted` holds only included views, and is empty unless the
+//     included views are both outside and inside.
+// ---------------------------------------------------------------------------------------------
+
+type HasBothGroups = (views: readonly Item[]) => boolean;
+async function hasBothGroups(views: Item[]) {
+  const { hasBothGroups: fn } = (await shotListModule) as unknown as { hasBothGroups?: HasBothGroups };
+  assert.equal(typeof fn, "function", "lib/shot-list.ts exports hasBothGroups");
+  return fn!(views);
+}
+
+test("both groups: included outside and inside views make a project with both, as before (regression guard)", async () => {
+  assert.equal(await hasBothGroups([item("s", "exterior"), item("u", null), item("k", "interior")]), true);
+  assert.equal(await hasBothGroups([item("s", "exterior"), item("a", "exterior", false), item("k", "interior")]), true);
+});
+
+test("both groups: one left-out inside view in an otherwise outside project does not make it both, so Look shows no switch", async () => {
+  assert.equal(await hasBothGroups([item("s", "exterior"), item("k", "interior", false), item("g", "exterior")]), false);
+});
+
+test("both groups: left-out outside views in an otherwise inside project do not make it both", async () => {
+  assert.equal(await hasBothGroups([item("a", "exterior", false), item("k", "interior"), item("b", "exterior", false)]), false);
+});
+
+test("both groups: when every view of both groups is left out, the project is not both", async () => {
+  assert.equal(await hasBothGroups([item("s", "exterior", false), item("k", "interior", false), item("u", null)]), false);
+});
+
+test("group run: one left-out inside view in an otherwise outside project asks nothing of the unsorted views, and the run covers every included view", async () => {
+  const views = [item("s", "exterior"), item("u", null), item("k", "interior", false), item("g", "exterior")];
+  assert.deepEqual(await groupRun(views, null), { views: ["s", "u", "g"], unsorted: [] });
+});
+
+test("group run: with outside and inside views, an unsorted view that is left out is not asked for and never holds up the start", async () => {
+  const views = [item("s", "exterior"), item("u1", null), item("k", "interior"), item("u2", null, false)];
+  assert.deepEqual((await groupRun(views, "exterior")).unsorted, ["u1"]);
+  assert.deepEqual((await groupRun(views, "interior")).unsorted, ["u1"]);
+  const sortedButOne = [item("s", "exterior"), item("k", "interior"), item("u2", null, false)];
+  assert.deepEqual(await groupRun(sortedButOne, "exterior"), { views: ["s"], unsorted: [] });
+  assert.deepEqual(await groupRun(sortedButOne, "interior"), { views: ["k"], unsorted: [] });
+});

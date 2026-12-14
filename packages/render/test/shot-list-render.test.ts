@@ -165,3 +165,22 @@ test("excluded view: a render made from one of its renders, given as the source,
   shot.updateView(viewOf(above.id).id, { included: false });
   await assertRefusedFree(projectId, second.relPath, "a render of a render of the view");
 });
+
+// Added after the second code review: however long the chain of renders-of-renders, the last one
+// is still the left-out view's. (Building the chain while the view is included also shows that a
+// long chain of an included view keeps rendering: no depth limit refuses it.)
+
+test("excluded view: a render more than 10 renders down a chain from the view is refused, free, while the view is left out", async () => {
+  const { projectId, above, viewOf } = await projectWithTwoViews();
+  const chain: string[] = [];
+  let source = above.relPath;
+  for (let depth = 1; depth <= 12; depth++) {
+    const made = await renderView(projectId, { source });
+    chain.push(made.relPath);
+    source = made.relPath;
+  }
+  shot.updateView(viewOf(above.id).id, { included: false });
+  await assertRefusedFree(projectId, chain[9]!, "the 10th render down the chain");
+  await assertRefusedFree(projectId, chain[10]!, "the 11th render down the chain");
+  await assertRefusedFree(projectId, chain[11]!, "the 12th render down the chain");
+});
