@@ -147,7 +147,7 @@ function ChangeNote({ projectId, listId, onSent, onCancel }: NoteProps) {
       {error && <div className="mt-2"><ErrorNote>{error}</ErrorNote></div>}
       <div className="mt-2.5 flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" variant="primary" busy={sending} disabled={!text.trim()} onClick={() => void send()}>Send to the assistant</Button>
+        <Button size="sm" busy={sending} disabled={!text.trim()} onClick={() => void send()}>Send to the assistant</Button>
       </div>
     </div>
   );

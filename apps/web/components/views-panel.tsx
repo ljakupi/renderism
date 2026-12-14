@@ -14,9 +14,14 @@ import { ViewRowItem, type ShotListActions, type ViewRow } from "./view-row";
 
 export type { ViewRow, ShotListActions };
 
-/** A view's one line of state in the panel: the same state as its tile in Render, with the chosen version once it has one. */
+/**
+ * A view's one line of state in the panel: the same state as its tile in Render. A decision comes
+ * first, so a narrow panel cuts the version, not the decision; a view to review shows its version.
+ */
 export function stateLine(state: ReviewState): string {
-  return "version" in state ? `Version ${state.version} of ${state.versions} · ${state.label.toLowerCase()}` : state.label;
+  if (state.key === "to-review") return `Version ${state.version} of ${state.versions}`;
+  if (state.key === "approved") return `Approved · version ${state.version} of ${state.versions}`;
+  return state.label;
 }
 
 /**
