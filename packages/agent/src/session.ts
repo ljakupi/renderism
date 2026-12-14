@@ -8,6 +8,7 @@ import {
 import { projectHooks, type OnlyView } from "./hooks.ts";
 import { MODEL, SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
 import { runScriptedTurn } from "./scripted-agent.ts";
+import { splitToolOutput } from "./tool-failures.ts";
 import { SERVER_NAME, TOOL_NAMES, createProjectTools, qualified } from "./tools.ts";
 
 /** Most one chat turn may spend on the model, on top of the project budget check. */
@@ -232,13 +233,16 @@ async function consume(projectId: string, text: string, abort: AbortController, 
         if (!messageId) continue;
         toolMessages.delete(block.tool_use_id);
         const parts = Array.isArray(block.content) ? block.content : [{ type: "text" as const, text: String(block.content ?? "") }];
-        const output = parts.map((p: any) => (p.type === "text" ? p.text : "")).join("\n")
-          .replace(/\[Image: source: [^\]]*\]/g, "").trim(); // the SDK's note about where it cached the image
+        const { output, reason } = splitToolOutput(parts.map((p: any) => (p.type === "text" ? p.text : "")).join("\n")
+          .replace(/\[Image: source: [^\]]*\]/g, "")); // the SDK's note about where it cached the image
         // A call cut off by Stop comes back as an error carrying the SDK's own interrupt text.
         const stopped = abort.signal.aborted && Boolean(block.is_error);
+        const failed = !stopped && Boolean(block.is_error);
         updateMessage(messageId, {
-          status: stopped ? "stopped" : block.is_error ? "error" : "done",
+          status: stopped ? "stopped" : failed ? "error" : "done",
           output: stopped ? "" : output.slice(0, 4000),
+          // The sentence the architect reads in place of the technical output.
+          ...(failed && reason ? { reason } : {}),
           // Tools name the files they wrote; show those images in the transcript. (look_at names
           // files it only read, which the user has already seen.)
           images: toolNames.get(block.tool_use_id) === "look_at" ? [] : [...new Set(output.match(/\b(?:previews|renders|panoramas)\/[\w.\-]+\.(?:png|jpg)\b/g) ?? [])],

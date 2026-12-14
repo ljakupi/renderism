@@ -1,7 +1,7 @@
 // Where each view stands in the Render phase, and the filters above its grid. Kept pure so the
 // decisions are tested without a browser (test/render-states.test.ts).
 import type { Artifact, InputFile, Job, View } from "@renderism/core";
-import { failureReason, payloadText } from "./phases.ts";
+import { jobFailureReason, payloadText } from "./phases.ts";
 
 /** What these decisions need of a view: the image it is rendered from (an upload, or a view of the shot list). */
 type ViewImage = Pick<InputFile, "relPath">;
@@ -90,7 +90,7 @@ export function viewRenderState(view: ViewImage, artifacts: readonly Artifact[],
   const { renders, version } = viewRenders(view, artifacts);
   const latest = viewJobs.at(-1);
   if (latest?.status === "failed" && !renders.some((render) => render.createdAt > latest.createdAt)) {
-    return { key: "failed", label: "Failed", reason: failureReason(latest.error) };
+    return { key: "failed", label: "Failed", reason: jobFailureReason(latest) };
   }
   if (renders.length === 0) return { key: "not-rendered", label: "Not rendered" };
   return { key: "rendered", label: "Rendered", version, versions: renders.length };
