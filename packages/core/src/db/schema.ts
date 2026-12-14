@@ -47,6 +47,8 @@ export const jobs = sqliteTable("jobs", {
   payload: text("payload").notNull().default("{}"),
   result: text("result"),
   error: text("error"),
+  /** A failed job's reason for the architect; `error` keeps the technical text. */
+  reason: text("reason"),
   createdAt: createdAt(),
   startedAt: integer("started_at"),
   finishedAt: integer("finished_at"),

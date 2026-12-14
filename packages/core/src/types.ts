@@ -16,6 +16,8 @@ export type Job = {
   payload: unknown;
   result: unknown;
   error: string | null;
+  /** A failed job's reason in plain words, for the architect. Jobs that failed before it was stored have none. */
+  reason?: string | null;
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;

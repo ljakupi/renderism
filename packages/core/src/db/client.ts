@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { INTERRUPTED_REASON } from "../failures.ts";
 import { dataDir } from "../paths.ts";
 import * as schema from "./schema.ts";
 
@@ -72,6 +73,10 @@ const MIGRATIONS: string[] = [
   ALTER TABLE views ADD COLUMN review TEXT;
   ALTER TABLE views ADD COLUMN review_note TEXT NOT NULL DEFAULT '';
   `,
+  // A failed job's reason in plain words, next to its technical error (issue #74): older failures have none.
+  `
+  ALTER TABLE jobs ADD COLUMN reason TEXT;
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema>;
@@ -96,8 +101,8 @@ function migrate(raw: Database.Database) {
 function recoverAfterRestart(raw: Database.Database) {
   const t = Date.now();
   raw.prepare(
-    "UPDATE jobs SET status = 'failed', error = 'Interrupted: the app was restarted.', finished_at = ? WHERE status IN ('queued', 'running')",
-  ).run(t);
+    "UPDATE jobs SET status = 'failed', error = 'Interrupted: the app was restarted.', reason = ?, finished_at = ? WHERE status IN ('queued', 'running')",
+  ).run(INTERRUPTED_REASON, t);
   raw.prepare(
     "UPDATE approvals SET status = 'expired', note = 'The app was restarted before this was answered.', resolved_at = ? WHERE status = 'pending'",
   ).run(t);
