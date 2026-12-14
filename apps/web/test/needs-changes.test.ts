@@ -197,9 +197,13 @@ test("needs changes: the turn renders only that view: one render request, for th
   assert.ok(colour.r > colour.b + 60, `the request renders the view that needs changes (the red one), not the other: ${JSON.stringify(colour)}`);
   assert.equal(rendersOf(id, street.relPath), before.street + 1, "that view has one new render");
   assert.equal(rendersOf(id, above.relPath), before.above, "the other view has none");
+  // Both rows are written in the same moment, so their order in the transcript is not certain: each is found by its view.
   const rows = toolRows(id, "render_view");
-  assert.deepEqual(rows.map((row) => row.data.status), ["done", "error"], "the agent's render of the other view came back as an error it can read");
-  assert.ok(String(rows[1]!.data.output ?? "").trim().length > 0, "the refusal says why");
+  const statusOf = (name: string) => rows.filter((row) => String(row.data.summary ?? "").includes(name)).map((row) => row.data.status);
+  assert.deepEqual(statusOf("Main entrance"), ["done"], "the render of the view that needs changes went through");
+  assert.deepEqual(statusOf("From above"), ["error"], "the agent's render of the other view came back as an error it can read");
+  const refusal = rows.find((row) => String(row.data.summary ?? "").includes("From above"));
+  assert.ok(String(refusal?.data.output ?? "").trim().length > 0, "the refusal says why");
 });
 
 test('needs changes: when the agent delivers the new render, the view is "to review" again', async () => {
