@@ -18,7 +18,8 @@ const BRIEF = {
  * project's own tool calls, recorded in the transcript as the real agent's are. It writes the
  * brief, then renders each included view of the shot list once, in its order. No model is asked anything. It is refused while
  * any real key is set, so its renders can only come from the image model's stand-in. With
- * `onlyView` (a view's image) it renders that view alone, as a "needs changes" turn may.
+ * `onlyView` (a view's image) it renders that view alone and keeps the shared brief as it is, as a
+ * "needs changes" turn must.
  */
 export async function runScriptedTurn(projectId: string, signal: AbortSignal, onlyView?: string): Promise<void> {
   const tools = projectTools(projectId, signal);
@@ -36,7 +37,9 @@ export async function runScriptedTurn(projectId: string, signal: AbortSignal, on
     return;
   }
 
-  const brief = await recordToolCall(projectId, "set_brief", "Writing the render brief", () => callTool(tools.set_brief, BRIEF), signal);
+  const brief = onlyView === undefined
+    ? await recordToolCall(projectId, "set_brief", "Writing the render brief", () => callTool(tools.set_brief, BRIEF), signal)
+    : "kept";
   const notRendered: string[] = [];
   for (const view of views) {
     if (signal.aborted) break;
@@ -51,16 +54,16 @@ export async function runScriptedTurn(projectId: string, signal: AbortSignal, on
     addMessage({ projectId, role: "system", kind: "result", data: { note: "Stopped." } });
     return;
   }
-  addMessage({ projectId, role: "assistant", kind: "text", data: { text: closingMessage(views.length, notRendered, brief === "done") } });
+  addMessage({ projectId, role: "assistant", kind: "text", data: { text: closingMessage(views.length, notRendered, brief) } });
   addMessage({ projectId, role: "system", kind: "result", data: { costUsd: 0, turns: views.length + 1 } });
 }
 
 /** What the turn did, from what succeeded: a failed render is named, never counted as made. */
-function closingMessage(viewCount: number, notRendered: string[], briefWritten: boolean): string {
+function closingMessage(viewCount: number, notRendered: string[], briefStatus: ToolStatus | "kept"): string {
   const rendered = viewCount - notRendered.length;
-  const brief = briefWritten ? "" : "I could not write the render brief; the reason is shown above. ";
+  const brief = briefStatus === "done" || briefStatus === "kept" ? "" : "I could not write the render brief; the reason is shown above. ";
   if (!notRendered.length) {
-    return `${briefWritten ? "I wrote the render brief and rendered" : `${brief}I rendered`} ${viewCount === 1 ? "your view" : `your ${viewCount} views`}.`;
+    return `${briefStatus === "done" ? "I wrote the render brief and rendered" : `${brief}I rendered`} ${viewCount === 1 ? "your view" : `your ${viewCount} views`}.`;
   }
   const names = notRendered.length === 1 ? notRendered[0] : `${notRendered.slice(0, -1).join(", ")} and ${notRendered[notRendered.length - 1]}`;
   const done = rendered === 0 ? "None of your views could be rendered." : `I rendered ${rendered} of your ${viewCount} views.`;
