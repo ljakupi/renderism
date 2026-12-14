@@ -130,7 +130,7 @@ function DeliveryTable({ projectId, rows, offset, selected, hrefFor, fourK, onAs
       <table className="w-full table-fixed text-left text-[13px]">
         <thead className="text-xs text-ink-faint">
           <tr>
-            <th scope="col" className="w-11 py-2 pl-4 font-normal"><span className="sr-only">In the zip</span></th>
+            <th scope="col" className="w-8 py-2 pl-3 font-normal @md:w-11 @md:pl-4"><span className="sr-only">In the zip</span></th>
             <th scope="col" className="py-2 pr-3 pl-3 font-normal">Render</th>
             <th scope="col" className="hidden w-20 px-3 py-2 font-normal @3xl:table-cell">Version</th>
             <th scope="col" className="hidden w-36 px-3 py-2 font-normal @3xl:table-cell">Working size</th>
@@ -208,7 +208,7 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK, onAsk
 
   return (
     <tr className="border-t border-line align-middle">
-      <td className={cx("border-l-2 py-2.5 pl-3.5", current ? "border-accent" : "border-transparent")}>
+      <td className={cx("border-l-2 py-2.5 pl-2 @md:pl-3.5", current ? "border-accent" : "border-transparent")}>
         {ticked !== null && view && (
           <input
             type="checkbox"
@@ -222,7 +222,10 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK, onAsk
       </td>
       <th scope="row" className="py-2.5 pr-3 pl-3 text-left font-normal">
         <span className="flex items-center gap-3">
-          <Thumbnail key={webOf(chosen)} projectId={projectId} relPath={webOf(chosen)} eager={eager} />
+          {/* On a very narrow canvas the name and the downloads need the room more than the picture does. */}
+          <span className="hidden shrink-0 @xs:block">
+            <Thumbnail key={webOf(chosen)} projectId={projectId} relPath={webOf(chosen)} eager={eager} />
+          </span>
           <span className="min-w-0 flex-1">
             {view?.inputId ? (
               <a
@@ -240,7 +243,7 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK, onAsk
             {/* On a narrow canvas the version and the size go under the name, one to a line, instead of in their columns. */}
             <span className="block text-xs text-ink-faint @3xl:hidden">
               <span className="block">Version <span className="figures">{version}</span></span>
-              {size && <span className="figures block whitespace-nowrap">{size}</span>}
+              {size && <span className="figures block truncate" title={size}>{size}</span>}
             </span>
           </span>
         </span>

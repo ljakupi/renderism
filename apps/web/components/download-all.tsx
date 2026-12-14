@@ -2,9 +2,9 @@
 
 import { Download } from "lucide-react";
 import { useState } from "react";
-import { count, saveFile } from "@/lib/client";
+import { api, count, saveFile } from "@/lib/client";
 import { PRICE_4K_USD } from "./renders";
-import { Button, cx, ErrorNote, Modal } from "./ui";
+import { Button, cx, ErrorNote, Modal, Spinner } from "./ui";
 
 type Props = {
   projectId: string;
@@ -12,119 +12,120 @@ type Props = {
   views: string[];
   /** Whether every row that can be ticked is: then the zip is asked for without a list. */
   all: boolean;
-  /** How many of the ticked views have no 4K file yet. */
+  /** How many of the ticked views show no 4K file on the page: the footer's estimate. The question asks the server. */
   new4k: number;
 };
 
-const usd = (amount: number) => `$${amount.toFixed(2)}`;
+/** What the server will make and charge for the 4K zip (GET .../download/plan). */
+type Plan = { files: number; new4k: number; priceUsd: number };
 
-/** The file name the server gave a download, from its Content-Disposition. */
-function savedName(response: Response, fallback: string): string {
-  const header = response.headers.get("content-disposition") ?? "";
-  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header)?.[1];
-  if (!encoded) return fallback;
-  try {
-    return decodeURIComponent(encoded);
-  } catch {
-    return fallback;
-  }
-}
+const usd = (amount: number) => `$${amount.toFixed(2)}`;
+const n = (value: number) => <span className="figures">{value}</span>;
 
 /**
- * Deliver's footer: one zip of the ticked views, at working size or in 4K. The 4K one states how
- * many new 4K versions it makes and their total price, and makes them only after a yes.
+ * Deliver's footer: one zip of the ticked views, at working size or in 4K. Both zips are saved by
+ * the browser straight from the server, as a link is. The 4K one first asks the server what it
+ * would make and charge, states that, and makes the missing 4K versions only after a yes.
  */
 export function DownloadAllBar({ projectId, views, all, new4k }: Props) {
-  const [asking, setAsking] = useState(false);
-  const [making, setMaking] = useState(false);
+  /** The plan the open question states; null while no question is open. */
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [busy, setBusy] = useState<"asking" | "making" | null>(null);
   const [failure, setFailure] = useState("");
   const none = views.length === 0;
-  const price = usd(new4k * PRICE_4K_USD);
-  const query = all ? "" : `?views=${views.map(encodeURIComponent).join(",")}`;
+  const ticked = all ? "" : `views=${views.map(encodeURIComponent).join(",")}`;
+  const download = (query: string) => `/api/projects/${projectId}/download${query ? `?${query}` : ""}`;
+  const save4k = () => saveFile(download(["size=4k", ticked].filter(Boolean).join("&")));
 
-  /** The 4K zip comes from a POST (it may charge), so it is fetched and then saved from memory. */
-  async function download4k(confirmedNew4k: number) {
-    setMaking(true);
+  async function ask() {
+    setBusy("asking");
     setFailure("");
     try {
-      const response = await fetch(`/api/projects/${projectId}/download`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ size: "4k", confirmedNew4k, ...(all ? {} : { views }) }),
-      });
-      if (!response.ok) {
-        const body: unknown = await response.json().catch(() => ({}));
-        const said = typeof body === "object" && body !== null && "error" in body && typeof body.error === "string" ? body.error : "";
-        throw new Error(said || `The server answered ${response.status}.`);
-      }
-      const url = URL.createObjectURL(await response.blob());
-      saveFile(url, savedName(response, "renders-4k.zip"));
-      // The browser has started saving by now; the copy in memory can go a little later.
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      const planned = await api<Plan>(`/api/projects/${projectId}/download/plan${ticked ? `?${ticked}` : ""}`);
+      // Nothing to make, nothing to pay: no question.
+      if (planned.new4k === 0) save4k();
+      else setPlan(planned);
     } catch (error) {
-      setFailure(`The 4K files could not be downloaded. ${error instanceof Error ? error.message : String(error)}`);
+      setFailure(`The 4K download could not be prepared. ${error instanceof Error ? error.message : String(error)}`);
     } finally {
-      setMaking(false);
+      setBusy(null);
     }
   }
 
-  const button = "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap";
+  async function make(confirmed: Plan) {
+    setPlan(null);
+    setBusy("making");
+    setFailure("");
+    try {
+      await api(`/api/projects/${projectId}/download`, { method: "POST", json: { size: "4k", confirmedNew4k: confirmed.new4k, ...(all ? {} : { views }) } });
+      save4k();
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // Full width and free to wrap on a narrow canvas; side by side, on one line each, where there is room.
+  const control = "inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium @lg:w-auto @lg:whitespace-nowrap";
+  const estimate = usd(new4k * PRICE_4K_USD);
   return (
-    <div className="sticky bottom-0 mt-6 pb-1">
+    <div className="@container sticky bottom-0 mt-6 bg-paper pt-2 pb-1">
       {failure && <div className="mb-2"><ErrorNote>{failure}</ErrorNote></div>}
-      <div role="group" aria-label="Download the chosen renders" className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-line bg-surface py-2.5 pr-2.5 pl-4.5 text-[13px] shadow-float">
-        <span className="figures min-w-0 flex-1 text-ink-soft">
-          {none ? "No render chosen" : count(views.length, "render", "renders")}
-          {!none && <> · {new4k === 0 ? "every one has its 4K file" : count(new4k, "new 4K version", "new 4K versions")}</>}
+      <div role="group" aria-label="Download the chosen renders" className="flex flex-col gap-2.5 rounded-2xl border border-line bg-surface p-2.5 text-[13px] @lg:flex-row @lg:items-center @lg:pl-4.5">
+        <span className="min-w-0 flex-1 px-1 text-ink-soft @lg:px-0">
+          {none ? "No render chosen" : <>{n(views.length)} {views.length === 1 ? "render" : "renders"}</>}
+          {busy === "making" ? (
+            " · making the 4K versions, about half a minute each"
+          ) : (
+            !none && <> · {new4k === 0 ? "every one has its 4K file" : <>{n(new4k)} new 4K {new4k === 1 ? "version" : "versions"}</>}</>
+          )}
         </span>
         {none ? (
-          <Button disabled><Download className="size-4" aria-hidden />Download working size</Button>
+          <button type="button" disabled className={cx(control, "border border-line-strong bg-surface text-ink opacity-50")}>
+            <Download className="size-4 shrink-0" aria-hidden />
+            Download working size
+          </button>
         ) : (
           <a
-            href={`/api/projects/${projectId}/download${query}`}
+            href={download(ticked)}
             download
             title="One zip of the chosen renders at working size, with a text file of the notes on each"
-            className={cx(button, "border border-line-strong bg-surface text-ink hover:bg-sunken")}
+            className={cx(control, "border border-line-strong bg-surface text-ink hover:bg-sunken")}
           >
-            <Download className="size-4" aria-hidden />
+            <Download className="size-4 shrink-0" aria-hidden />
             Download working size
           </a>
         )}
-        <Button
-          variant="primary"
-          disabled={none}
-          busy={making}
-          onClick={() => (new4k === 0 ? void download4k(0) : setAsking(true))}
-          title={new4k === 0 ? "One zip of the chosen renders in 4K; every 4K file is already made, so it is free" : `Makes ${count(new4k, "new 4K version", "new 4K versions")} (about ${price}) after you confirm, then downloads one zip`}
+        <button
+          type="button"
+          disabled={none || busy !== null}
+          onClick={() => void ask()}
+          title={new4k === 0 ? "One zip of the chosen renders in 4K" : "Says how many 4K versions it makes and what they cost, and makes them only after you confirm"}
+          className={cx(control, "bg-accent text-white hover:bg-accent-deep disabled:pointer-events-none disabled:opacity-50")}
         >
-          {making ? "Making 4K versions" : (
-            <>
-              <Download className="size-4" aria-hidden />
-              Download 4K{new4k > 0 && <> · about <span className="figures">{price}</span></>}
-            </>
-          )}
-        </Button>
+          {busy ? <Spinner className="size-4 shrink-0 text-white" /> : <Download className="size-4 shrink-0" aria-hidden />}
+          <span>Download 4K{new4k > 0 && <> · about <span className="figures">{estimate}</span></>}</span>
+        </button>
       </div>
-      <p aria-live="polite" className="sr-only">{making ? `Making ${count(new4k, "4K version", "4K versions")}, then downloading the zip.` : ""}</p>
-      <Modal open={asking} onClose={() => setAsking(false)} title="Download in 4K">
-        <p className="text-[14px] leading-relaxed text-ink">
-          Making the <span className="figures">{new4k}</span> 4K {new4k === 1 ? "file" : "files"} not made yet costs about <span className="figures">{price}</span> in all, charged once.
-        </p>
-        <p className="mt-2 text-[13px] text-ink-soft">
-          About half a minute each. The 4K files already made are free. Then one zip of all <span className="figures">{views.length}</span> chosen renders is downloaded.
-        </p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button data-autofocus onClick={() => setAsking(false)}>Cancel</Button>
-          <Button
-            variant="primary"
-            onClick={() => {
-              setAsking(false);
-              void download4k(new4k);
-            }}
-          >
-            Make and download · <span className="figures">{price}</span>
-          </Button>
-        </div>
+      <p aria-live="polite" className="sr-only">{busy === "making" ? "Making the 4K versions, then downloading the zip." : ""}</p>
+      <Modal open={plan !== null} onClose={() => setPlan(null)} title="Download in 4K">
+        {plan && (
+          <>
+            <p className="text-[14px] leading-relaxed text-ink">
+              Making the {n(plan.new4k)} 4K {plan.new4k === 1 ? "file" : "files"} not made yet costs about <span className="figures">{usd(plan.priceUsd)}</span> in all, charged once.
+            </p>
+            <p className="mt-2 text-[13px] text-ink-soft">
+              About half a minute each. The 4K files already made are free. Then one zip of all {n(plan.files)} chosen renders is downloaded.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button data-autofocus onClick={() => setPlan(null)}>Cancel</Button>
+              <Button variant="primary" onClick={() => void make(plan)}>
+                Make and download · <span className="figures">{usd(plan.priceUsd)}</span>
+              </Button>
+            </div>
+          </>
+        )}
       </Modal>
     </div>
   );

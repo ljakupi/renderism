@@ -2,7 +2,7 @@
 // downloads are saved under, and its rows.
 import type { Artifact, Job, View } from "@renderism/core";
 import { FALLBACK_FILE_WORDS, fileWords } from "@renderism/render/file-names";
-import { payloadText } from "./phases.ts";
+import { failureReason, payloadText, UNREADABLE_IMAGE } from "./phases.ts";
 import type { RenderGroup } from "@/components/renders";
 
 /**
@@ -86,4 +86,13 @@ export function fourKInProgress(jobs: readonly Job[]): string[] {
 export function deliverySections(rows: readonly DeliveryRow[]): { approved: DeliveryRow[]; notApproved: DeliveryRow[] } {
   const approved = rows.filter((row) => row.view?.review === "approved");
   return { approved, notApproved: rows.filter((row) => row.view?.review !== "approved") };
+}
+
+/** A 4K version is made from the render, not from the view, so an unreadable file means the render's. */
+const UNREADABLE_RENDER = "The render's file could not be read. Make a new version of the view in Render, then try again.";
+
+/** Why a 4K version could not be made, in plain words, from what the server or the job said. */
+export function fourKFailureReason(message: string): string {
+  const said = failureReason(message);
+  return said === UNREADABLE_IMAGE ? UNREADABLE_RENDER : said;
 }
