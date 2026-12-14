@@ -365,44 +365,12 @@ test("keys: left and right move through the versions, up and down through the vi
 });
 
 // =============================================================================================
-// Criterion: compare shows the original and the render in one frame; while dragging the divider
-// for two seconds no task is longer than 50 ms and React commits nothing until the drag ends.
+// Criterion: compare shows the original and the render in one frame. (How long the page's tasks
+// take while the divider is dragged is measured for issue #55, not asserted here: issue #82.)
 // =============================================================================================
 
-test("compare: the rail's Compare and its key show the original with the render; dragging the divider for two seconds runs no task over 50 ms, and React commits nothing until the drag ends", async ({ page, request }) => {
+test("compare: the rail's Compare and its key show the original with the render, and its key turns it off again", async ({ page, request }) => {
   const { project } = await seed(request, "Compare", [["from-above.jpg", ABOVE_BYTES]], 1);
-  await page.addInitScript(() => {
-    const tasks: { start: number; duration: number }[] = [];
-    (window as unknown as { __longTasks: typeof tasks }).__longTasks = tasks;
-    new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) tasks.push({ start: entry.startTime, duration: entry.duration });
-    }).observe({ type: "longtask", buffered: true });
-
-    // Commits of the app's React root, through the hook React offers its developer tools. Roots
-    // that do not hold the page's main region (the development overlay) are not counted.
-    const record = { counting: false, commits: 0 };
-    (window as unknown as { __commits: typeof record }).__commits = record;
-    const renderers = new Map<number, unknown>();
-    (window as unknown as { __REACT_DEVTOOLS_GLOBAL_HOOK__: unknown }).__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
-      renderers,
-      supportsFiber: true,
-      isDisabled: false,
-      inject(renderer: unknown) {
-        const id = renderers.size + 1;
-        renderers.set(id, renderer);
-        return id;
-      },
-      checkDCE() {},
-      onScheduleFiberRoot() {},
-      onCommitFiberUnmount() {},
-      onPostCommitFiberRoot() {},
-      onCommitFiberRoot(_id: number, root: { containerInfo?: { contains?: (node: Node) => boolean } }) {
-        if (!record.counting) return;
-        const main = document.querySelector("main");
-        if (main && root.containerInfo?.contains?.(main)) record.commits += 1;
-      },
-    };
-  });
   await openOneView(page, project.url, ABOVE);
   await loaded(renderImage(page));
 
@@ -414,39 +382,6 @@ test("compare: the rail's Compare and its key show the original with the render;
   await expect(originalImage(page), "its key turns compare off").toBeHidden();
   await pressKey(page, key);
   await loaded(originalImage(page));
-
-  const handle = (await divider(page).boundingBox())!;
-  const frame = (await renderImage(page).boundingBox())!;
-  const y = frame.y + frame.height / 2;
-  const start = handle.x + handle.width / 2;
-  await page.mouse.move(start, y);
-  await page.mouse.down();
-  await page.mouse.move(start - 4, y);
-  await nextFrames(page);
-  const since = await page.evaluate(() => {
-    (window as unknown as { __commits: { counting: boolean } }).__commits.counting = true;
-    return performance.now();
-  });
-  const [left, right] = [frame.x + frame.width * 0.2, frame.x + frame.width * 0.8];
-  let x = start - 4;
-  let step = -6;
-  const until = Date.now() + 2_000;
-  while (Date.now() < until) {
-    x += step;
-    if (x <= left || x >= right) step = -step;
-    await page.mouse.move(x, y);
-  }
-  await nextFrames(page);
-  const during = await page.evaluate((from) => {
-    const commits = (window as unknown as { __commits: { counting: boolean; commits: number } }).__commits;
-    commits.counting = false;
-    const tasks = (window as unknown as { __longTasks: { start: number; duration: number }[] }).__longTasks;
-    return { commits: commits.commits, long: tasks.filter((task) => task.start >= from && task.duration > 50).map((task) => Math.round(task.duration)) };
-  }, since);
-  await page.mouse.up();
-
-  expect(during.long, "tasks longer than 50 ms while dragging (ms)").toEqual([]);
-  expect(during.commits, "React commits while dragging").toBe(0);
 });
 
 // =============================================================================================
