@@ -20,7 +20,7 @@
 //   for the stand-in agent's render of street-side.jpg (it labels a render with the file's name).
 //
 // The image model is the stand-in (RENDERISM_STUB_IMAGE_MODEL): a 4K file is free and immediate
-// here, and the project is still charged the estimate for it ($0.11), as for a real one, which is
+// here, and the project is still charged the estimate for it (PRICE_4K_USD), as for a real one, which is
 // what "the ledger shows one charge" is read from (the project's spend). To make a 4K request fail,
 // the render's working-size file is replaced by a broken PNG whose header still reads: the
 // stand-in fails while decoding it, before any charge, as the real image model fails on a picture
@@ -30,6 +30,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { APIRequestContext, Download, Locator, Page } from "@playwright/test";
+import { PRICE_4K_USD } from "@renderism/core/estimates";
 import { expect, sampleViewPath, seedProject, test } from "./support/harness.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -48,9 +49,8 @@ const ABOVE_BYTES = readFileSync(sampleViewPath("from-above.jpg"));
 const STREET = /street.side/i;
 const ABOVE = /from.above/i;
 const GARDEN = /garden.side/i;
-/** What the stand-in charges for one 4K file: ESTIMATED_PRICE_USD["4K"] in packages/render. */
-const PRICE_4K_USD = 0.11;
-const PRICE_4K = "$0.11";
+/** What the stand-in charges for one 4K file (PRICE_4K_USD, its one definition), as the page states it. */
+const PRICE_4K = `$${PRICE_4K_USD.toFixed(2)}`;
 /** The server writes a render's 4K file next to it as <name>.4k.png. */
 const FOUR_K_FILE = /\.4k\./i;
 const DOWNLOAD = /download(?!.*4k)/i;
