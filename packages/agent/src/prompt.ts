@@ -202,7 +202,7 @@ export function needsChangesBlock(about: NeedsChanges): string {
 view: ${asText(about.view)}
 version ${about.version}
 render: ${asText(about.render)}
-Render this view only in this turn.
+Render this view only in this turn, and keep the shared brief as it is: put the change in this view's view_notes.
 </needs_changes>`;
 }
 
