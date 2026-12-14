@@ -3,11 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Artifact } from "@renderism/core";
 import { api, fileUrl, saveFile } from "@/lib/client";
-import { fourKName, fourKOf, type FourK } from "@/lib/deliver";
-import { failureReason, UNREADABLE_IMAGE } from "@/lib/phases";
-
-/** A 4K file is made from the render, not from the view, so an unreadable file means the render's. */
-const UNREADABLE_RENDER = "The render's file could not be read. Make a new version of the view in Render, then try again.";
+import { fourKFailureReason, fourKName, fourKOf, type FourK } from "@/lib/deliver";
 
 /**
  * Making 4K files, several at a time: each is made when the user asks for it and nowhere else, and
@@ -44,8 +40,7 @@ export function useMake4k(projectId: string, inProgress: ReadonlySet<string>) {
           saveFile(fileUrl(projectId, hires.relPath), fourKName(name, hires.relPath));
         })
         .catch((error: unknown) => {
-          const said = failureReason(error instanceof Error ? error.message : String(error));
-          const reason = said === UNREADABLE_IMAGE ? UNREADABLE_RENDER : said;
+          const reason = fourKFailureReason(error instanceof Error ? error.message : String(error));
           setFailed((now) => ({ ...now, [key]: `The 4K file could not be made. ${reason}` }));
         })
         .finally(() => setRequested(({ [key]: _done, ...rest }) => rest));
