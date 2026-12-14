@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
   addArtifact, addCost, checkBudget, clearViewReview, ensureProjectDirs, getArtifactByPath, listArtifacts, listArtifactsOfKind, newId, registerJobHandler, requireProject,
-  resolveInProject, runJob, updateArtifactMeta, type Job,
+  resolveInProject, runJob, updateArtifactMeta, type Artifact, type Job,
 } from "@renderism/core";
 import { z } from "zod";
 import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
@@ -169,11 +169,18 @@ export function deliveryVersion(projectId: string, relPath: string): Promise<Hir
 }
 const pending: Map<string, Promise<Hires & { created: boolean }>> = ((globalThis as any).__renderismDelivery ??= new Map());
 
+/** The 4K version recorded on a render, when its file is still on the disk; null when it has to be made. */
+export function storedDeliveryVersion(projectId: string, render: Artifact): Hires | null {
+  const hires = hiresMeta.safeParse(render.meta.hires);
+  return hires.success && existsSync(resolveInProject(projectId, hires.data.relPath)) ? hires.data : null;
+}
+const hiresMeta = z.object({ relPath: z.string().min(1), size: z.string(), width: z.number(), height: z.number() });
+
 async function makeDeliveryVersion(projectId: string, relPath: string): Promise<Hires & { created: boolean }> {
   const artifact = getArtifactByPath(projectId, relPath);
   if (!artifact || artifact.kind !== "render") throw new Error(`${relPath} is not a render of this project`);
-  const existing = artifact.meta.hires as Hires | undefined;
-  if (existing?.relPath && existsSync(resolveInProject(projectId, existing.relPath))) return { ...existing, created: false };
+  const existing = storedDeliveryVersion(projectId, artifact);
+  if (existing) return { ...existing, created: false };
   const budget = checkBudget(projectId, ESTIMATED_PRICE_USD[DELIVERY_SIZE]);
   if (!budget.allowed) throw new Error(budget.reason);
   const { result } = await runJob<UpscaleResult>({ projectId, type: "render.upscale", payload: { render: relPath } });
