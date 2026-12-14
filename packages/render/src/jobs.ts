@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
-  addArtifact, addCost, checkBudget, ensureProjectDirs, getArtifactByPath, listArtifacts, newId, registerJobHandler, requireProject,
+  addArtifact, addCost, checkBudget, clearViewReview, ensureProjectDirs, getArtifactByPath, listArtifacts, newId, registerJobHandler, requireProject,
   resolveInProject, runJob, updateArtifactMeta, type Job,
 } from "@renderism/core";
 import { z } from "zod";
@@ -122,6 +122,8 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
         requestFile,
       },
     });
+    // The decision on the view was about an earlier render: the new one is to review.
+    clearViewReview(projectId, payload.source);
     return { relPath, webPath, artifactId: artifact.id, ...size, seconds: generated.seconds, attempt, structure, aspectChanged };
   });
 
