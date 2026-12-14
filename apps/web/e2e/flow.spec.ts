@@ -8,7 +8,7 @@ import { SAMPLE_VIEWS, sampleViewPath, expect, pngSize, test } from "./support/h
  */
 const shown = (file: string) => new RegExp(file.replace(/\.[^.]+$/, "").split(/[-_ ]+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[-_ ]+"), "i");
 
-test("whole flow: create a project, add the sample views in Model, start the renders in Look, see them in Render, open one view, compare, download 4K", async ({ page }) => {
+test("whole flow: create a project, add the sample views in Model, start the renders in Look, see them in Render, open one view, compare, approve it, download 4K", async ({ page }) => {
   // Create a project.
   await page.goto("/");
   const form = page.getByRole("dialog");
@@ -63,7 +63,9 @@ test("whole flow: create a project, add the sample views in Model, start the ren
   await page.getByRole("toolbar").getByRole("button", { name: /^Compare\b/ }).click();
   await expect(main.getByRole("img", { name: /^Original\b/ }).first()).toBeVisible();
 
-  // Press "Download 4K" and receive a file.
+  // Approve the view (issue #41), then press "Download 4K" and receive a file: on an approved view
+  // it asks nothing first.
+  await main.getByRole("button", { name: /^Approve\b/ }).first().click();
   const download = page.waitForEvent("download", { timeout: 60_000 });
   await main.getByRole("button", { name: /Download 4K/ }).click();
   const file = await (await download).path();

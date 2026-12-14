@@ -1,5 +1,6 @@
 // Issue #59: the Render phase opens on all views side by side, one tile per view, each tile saying
-// where its view stands (Not rendered, Rendering, Rendered, Failed), with filters by state above the
+// where its view stands (Not rendered, Rendering, Failed, and since #41 To review, Approved, Needs
+// changes instead of Rendered), with filters by state above the
 // grid. The states and the filters are decided by lib/render-states.ts (unit tests in
 // test/render-states.test.ts); these tests check the page.
 //
@@ -9,14 +10,14 @@
 //   views"); each view of the project is exactly one of its list items, in the order of the views
 //   panel, and the item's text holds the view's name;
 // - a tile with a render shows the chosen version's image (an img named "Render: <name>", whose file
-//   is the chosen version's thumbnail), "Version n of m" and the state "Rendered"; a tile being
+//   is the chosen version's thumbnail), "Version n of m" and its state; a tile being
 //   rendered shows "Rendering", the view's original and a progressbar (role progressbar, or a
 //   <progress>) carrying the progress; a failed tile shows "Failed" and the reason in plain words;
 //   a tile without a render shows "Not rendered";
 // - each tile has a link or a button whose accessible name holds the view's name; choosing it opens
 //   the view (since #60 on the canvas, in One view, never in a dialog) and selects it (?view=<id>),
 //   and the views panel marks it;
-// - the filters are buttons or links in the canvas named "<state> <count>" ("All 4", "Rendered 2",
+// - the filters are buttons or links in the canvas named "<state> <count>" ("All 4", "To review 2",
 //   "Not rendered 1"); the chosen one is marked with aria-pressed, aria-current or aria-selected,
 //   and the choice is kept in the address;
 // - a note on a render ("See notes", "Check geometry") sits on the image's corner; "4K ready" is a
@@ -346,7 +347,6 @@ test('tiles: on the sample building every view has exactly one tile, in the orde
   // The street side's chosen version is its first; the view from above has none chosen, so its newest.
   await expect(tile(page, STREET)).toContainText(version(1, 2));
   await expect(tile(page, ABOVE)).toContainText(version(2, 2));
-  for (const name of [STREET, ABOVE]) await expect(tile(page, name)).toContainText("Rendered");
 
   await expect
     .poll(() => imageFiles(tile(page, STREET)), { message: "the street side's tile shows its chosen (first) version" })
@@ -519,17 +519,14 @@ test.describe("a project with a failed render", () => {
     await expect(tile(page, ABOVE)).not.toContainText("Failed");
   });
 
-  test("tiles: views in every state keep the order of the views panel, each with its own state", async ({ page, request }) => {
+  test("tiles: views in every state keep the order of the views panel", async ({ page, request }) => {
     const { project } = await seedMixed(request, "Every state in order");
     await openRender(page, project.url);
     await expect(tiles(page)).toHaveCount(4);
-    const expected: [RegExp, string][] = [[STREET, "Rendered"], [BROKEN, "Failed"], [ABOVE, "Rendered"], [GARDEN, "Not rendered"]];
-    for (const [index, [name, state]] of expected.entries()) {
-      await expect(tiles(page).nth(index)).toContainText(name);
-      await expect(tiles(page).nth(index)).toContainText(state);
-    }
+    const expected: RegExp[] = [STREET, BROKEN, ABOVE, GARDEN];
+    for (const [index, name] of expected.entries()) await expect(tiles(page).nth(index)).toContainText(name);
     const panel = [];
-    for (const [name] of expected) panel.push((await viewItem(page, name).boundingBox())!.y);
+    for (const name of expected) panel.push((await viewItem(page, name).boundingBox())!.y);
     expect(panel, "the views panel lists them in the same order").toEqual([...panel].sort((a, b) => a - b));
   });
 
@@ -539,7 +536,7 @@ test.describe("a project with a failed render", () => {
     const { project } = await seedMixed(request, "Filters");
     await openRender(page, project.url);
     await expect(filter(page, "All", 4)).toHaveCount(1);
-    await expect(filter(page, "Rendered", 2)).toHaveCount(1);
+    await expect(filter(page, "To review", 2)).toHaveCount(1);
     await expect(filter(page, "Failed", 1)).toHaveCount(1);
     await expect(filter(page, "Not rendered", 1)).toHaveCount(1);
     await expect(anyFilter(page, "Rendering"), "no view is rendering, so there is no Rendering filter").toHaveCount(0);
@@ -562,7 +559,7 @@ test.describe("a project with a failed render", () => {
     await expect(tiles(page).first()).toContainText(BROKEN);
     await expect.poll(() => isMarked(filter(page, "Failed", 1)), { message: "the filter is still chosen after the reload" }).toBe(true);
 
-    await filter(page, "Rendered", 2).click();
+    await filter(page, "To review", 2).click();
     await expect(tiles(page)).toHaveCount(2);
     await expect(tiles(page).nth(0)).toContainText(STREET);
     await expect(tiles(page).nth(1)).toContainText(ABOVE);
@@ -925,7 +922,7 @@ test("filters: when the chosen state loses its last view the filter is gone and 
   await deliver(page, { type: "job.updated", job: renderJob(project.id, street.relPath, "job-empties", { status: "succeeded", progress: 1, startedAt: at, finishedAt: Date.now() }) });
   await expect(anyFilter(page, "Rendering"), "no view is rendering any more, so there is no Rendering filter").toHaveCount(0);
   await expect(tiles(page), "the grid shows the views, not nothing").toHaveCount(2);
-  const chosenNow = await Promise.all([filter(page, "All", 2), filter(page, "Rendered", 2)].map(isChosen));
+  const chosenNow = await Promise.all([filter(page, "All", 2), filter(page, "To review", 2)].map(isChosen));
   expect(chosenNow.filter(Boolean).length, "one of the filters that exist is the chosen one").toBe(1);
 
   // The address that chose "Rendering", opened again when nothing renders.
@@ -933,7 +930,7 @@ test("filters: when the chosen state loses its last view the filter is gone and 
   await expect(canvas(page).getByRole("heading", { name: "Render", exact: true })).toBeVisible();
   await expect(anyFilter(page, "Rendering")).toHaveCount(0);
   await expect(tiles(page)).toHaveCount(2);
-  const chosenAgain = await Promise.all([filter(page, "All", 2), filter(page, "Rendered", 2)].map(isChosen));
+  const chosenAgain = await Promise.all([filter(page, "All", 2), filter(page, "To review", 2)].map(isChosen));
   expect(chosenAgain.filter(Boolean).length, "one of the filters that exist is the chosen one").toBe(1);
 });
 

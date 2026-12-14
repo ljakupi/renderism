@@ -48,14 +48,21 @@ export type AgentCall = { prompt: string; options: Record<string, unknown> };
 /** What the stand-in of the agent was asked, oldest first, since the process started. */
 export const agentCalls = (): AgentCall[] => stub().calls;
 
-type Stub = { calls: AgentCall[]; scripts?: unknown[][] };
+type Script = { messages: unknown[]; runTools?: boolean; beforeTools?: () => void | Promise<void> };
+type Stub = { calls: AgentCall[]; scripts?: (unknown[] | Script)[] };
 const stub = (): Stub => ((globalThis as { __agentSdkStub?: Stub }).__agentSdkStub ??= { calls: [] });
 
 /**
  * What the stand-in's model says in the next turn, after the session starts and before the turn's
  * result: SDK messages such as { type: "assistant", message: { id, content: [{ type: "tool_use", ... }] } }.
  * Used once, by the next turn only.
+ *
+ * With `runTools`, the tool calls in those messages are run as the SDK runs them: checked against
+ * the turn's allowed tools, its PreToolUse hooks and canUseTool, then handled by the project's own
+ * tools, whose results (or refusals) follow each message. `beforeTools` runs once, before the turn's
+ * messages, after the app has started the turn (for example to put the image model's stub in place
+ * of the client the turn registered).
  */
-export function scriptNextTurn(messages: unknown[]) {
-  (stub().scripts ??= []).push(messages);
+export function scriptNextTurn(messages: unknown[], options: { runTools?: boolean; beforeTools?: () => void | Promise<void> } = {}) {
+  (stub().scripts ??= []).push({ messages, ...options });
 }
