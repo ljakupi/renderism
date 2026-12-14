@@ -6,9 +6,10 @@ import type { Artifact, InputFile, View, ViewGroup } from "@renderism/core";
 import { navigate, useAddress, type Destination } from "@/lib/address";
 import { api, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
 import { deliveryRows, fourKInProgress } from "@/lib/deliver";
+import { useFollowNewRender } from "@/lib/follow-new-render";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
 import { phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
-import { approvalCount, followNewRender, shownRender, viewRenders, viewReviewState, type ReviewState, type ViewRenders } from "@/lib/render-states";
+import { approvalCount, shownRender, viewRenders, viewReviewState, type ReviewState } from "@/lib/render-states";
 import type { ProjectState } from "@/lib/state";
 import { reduce, type Action, type ViewState } from "@/lib/store";
 import { movedOrder, orderedUploads } from "@/lib/shot-list";
@@ -85,7 +86,7 @@ type Props = { initial: ProjectState; fallbackPhase: PhaseKey; layout: ShellLayo
  */
 export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const [state, dispatch] = useReducer(reduce, { ...initial, streaming: {}, connected: true } satisfies ViewState);
-  const { phase, viewId, oneView, version, hrefFor } = useAddress(fallbackPhase);
+  const { phase, viewId, oneView, version: addressVersion, hrefFor } = useAddress(fallbackPhase);
   const [viewsOpen, setViewsOpen] = useState(layout.viewsOpen);
   const [assistantOpen, setAssistantOpen] = useState(layout.assistantOpen);
   const [mode, setMode] = useState("select");
@@ -209,17 +210,10 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     if (!oneViewView || !oneViewState || !oneViewRenders) return null;
     return { view: oneViewView, listId: oneViewListId, name: oneViewName ?? oneViewView.filename, state: oneViewState, ...oneViewRenders };
   }, [oneViewView, oneViewListId, oneViewName, oneViewState, oneViewRenders]);
-  const shown = oneViewEntry ? shownRender(oneViewEntry, version) : null;
   // A new render that becomes the chosen one takes the place of the chosen version the user was
   // looking at; a user looking at another version on purpose stays on it.
-  const seenRenders = useRef<{ viewId: string; renders: ViewRenders } | null>(null);
-  useEffect(() => {
-    const before = seenRenders.current;
-    seenRenders.current = oneViewView && oneViewRenders ? { viewId: oneViewView.id, renders: oneViewRenders } : null;
-    if (!before || !seenRenders.current || before.viewId !== seenRenders.current.viewId) return;
-    const next = followNewRender(version, before.renders, seenRenders.current.renders);
-    if (next !== null) navigate({ version: next }, { replace: true });
-  }, [oneViewView, oneViewRenders, version]);
+  const { version, followed } = useFollowNewRender(oneViewView?.id ?? null, oneViewRenders, addressVersion);
+  const shown = oneViewEntry ? shownRender(oneViewEntry, version) : null;
 
   // Read when a view is opened, so the handlers given to every tile stay the same while renders arrive.
   const latestArtifacts = useRef(artifacts);
@@ -440,7 +434,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
                 hrefFor={hrefFor}
               />
             )}
-            {oneViewEntry && <OneView projectId={projectId} entry={oneViewEntry} version={version} compare={compare} controls={zoom} onMoveView={moveView} />}
+            {oneViewEntry && <OneView projectId={projectId} entry={oneViewEntry} version={version} followed={followed} compare={compare} controls={zoom} onMoveView={moveView} />}
             {phase === "render" && !oneViewEntry && (
               <RenderCanvas
                 projectId={projectId}

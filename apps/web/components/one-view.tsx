@@ -24,6 +24,8 @@ type Props = {
   entry: OneViewEntry;
   /** The version named in the address, from 1; null for the chosen one. */
   version: number | null;
+  /** The version One view moved to by itself when it was made, until the user shows another; null when it did not move. */
+  followed: number | null;
   compare: boolean;
   controls: Ref<ZoomControls | null>;
   /** Show the view before (-1) or after (+1) this one in the views panel. */
@@ -78,7 +80,7 @@ function notRenderedLine(state: ReviewState): string {
  * Render, one view: the view's render as large as the canvas allows, the original beside it under
  * a divider while comparing, its versions in a strip underneath, and its downloads.
  */
-export const OneView = memo(function OneView({ projectId, entry, version, compare, controls, onMoveView }: Props) {
+export const OneView = memo(function OneView({ projectId, entry, version, followed, compare, controls, onMoveView }: Props) {
   const { view, renders, chosen, state } = entry;
   const render = shownRender(entry, version);
   const number = render ? renders.indexOf(render) + 1 : 0;
@@ -119,6 +121,8 @@ export const OneView = memo(function OneView({ projectId, entry, version, compar
   }, [number, renders.length, onMoveView, showVersion]);
 
   const note = render ? noteOf(render) : null;
+  // The picture and its version changed by themselves: said quietly, beside the version it names.
+  const newVersion = followed !== null && followed === number ? `New version ${followed} is ready` : "";
 
   return (
     <div className="@container flex min-h-0 flex-1 flex-col gap-3">
@@ -127,7 +131,9 @@ export const OneView = memo(function OneView({ projectId, entry, version, compar
           <h2 className="display truncate text-[30px]" title={entry.name}>{entry.name}</h2>
           <p className="figures mt-1 truncate text-[13px] text-ink-soft">
             {render ? `Version ${number} of ${renders.length} · ${file.width} × ${file.height} px` : notRenderedLine(state)}
+            {newVersion && <span className="text-ink"> · {newVersion}</span>}
           </p>
+          <p aria-live="polite" className="sr-only">{newVersion}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ViewSwitch one onAllViews={() => navigate({ phase: "render", one: false })} />
