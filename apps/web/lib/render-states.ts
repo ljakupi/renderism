@@ -54,6 +54,18 @@ export function shownRender({ renders, chosen }: ViewRenders, version: number | 
   return (version !== null ? renders[version - 1] : undefined) ?? chosen;
 }
 
+/**
+ * Where One view goes when the view's renders change from `before` to `after` (issue #86): to the
+ * new chosen version (counted from 1) when the user was looking at the chosen one (`shown` is the
+ * version in the address, null for the chosen one) and a render that was not there before became
+ * the chosen one; null to stay where it is. A user looking at another version on purpose stays.
+ */
+export function followNewRender(shown: number | null, before: ViewRenders, after: ViewRenders): number | null {
+  const { chosen } = after;
+  if (!chosen || before.renders.some((render) => render.id === chosen.id)) return null;
+  return shownRender(before, shown) === before.chosen ? after.version : null;
+}
+
 /** The view's render jobs, oldest first; making a 4K version is not one of them. */
 function renderJobsOf(view: ViewImage, jobs: readonly Job[]): Job[] {
   return oldestFirst(jobs.filter((job) => job.type === "render.view" && payloadText(job, "source") === view.relPath));
