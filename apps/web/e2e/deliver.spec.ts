@@ -58,8 +58,6 @@ const DOWNLOAD_4K = /download.*4k/i;
 const OPEN_IN_RENDER = /open in render/i;
 
 const projectFolder = (projectId: string) => join(process.env.RENDERISM_E2E_DIR ?? "", "data", "projects", projectId);
-/** A file's path without its extension: what the addresses of it and of its copies contain. */
-const stem = (relPath: string) => relPath.replace(/\.[^./]+$/, "");
 const inAddress = (view: StateInput) => new RegExp(`[?&]view=${view.id}(&|$)`);
 
 // ---------------------------------------------------------------------------------------------

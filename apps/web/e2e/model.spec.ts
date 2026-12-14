@@ -1,26 +1,27 @@
 // Issue #57: the Model phase. Views as a contact sheet, the model file as one card, a new project's
 // two ways in, files that report on their own tiles, and each view's size stored when it is added.
 //
-// What these tests rely on in the page (the contract of the Model canvas):
+// One browser test per flow (issue #82): they find things by role and name, act, and check what
+// happened (what the server stored, what the page shows of it, which uploads were sent). How Model
+// looks (the start screen, colours, sizes, the drag indication, the layout at a width) is reviewed
+// in the running app (.claude/rules/testing.md, "Tests cover what the app does, not how it looks").
+//
+// What these tests find in the page:
 // - the canvas is the page's main region; its page title "Model" stays a heading;
-// - an empty project shows a heading "Start with your design" and two ways in, "Images of your
-//   design" and "A SketchUp file", each with a control (a button) that opens the file chooser: the
-//   first is named with "Images of your design" or "Add views", the second with "A SketchUp file"
-//   or "Add a model file". The primary button is the one filled with the `accent` colour;
-// - the contact sheet is a list named "Views" (for example labelled by the section heading
-//   "Views"); every view, and every file being added, is one of its list items, whose text holds
-//   the file name, or once it is a view the view's name in the shot list (issue #39: "street-side.jpg"
-//   is "Street side"; `shown()` matches either). While a file uploads its item holds a progressbar;
-//   once it is a view, the item holds its image, its name and its size in pixels ("1480 × 740");
-// - a refused file keeps its item, in the `bad` colour, with its reason in words and a button that
-//   dismisses it;
+// - an empty project shows two ways in, each a button that opens the file chooser: one named with
+//   "Images of your design" or "Add views", one with "A SketchUp file" or "Add a model file";
+// - the contact sheet is a list named "Views"; every view, and every file being added, is one of its
+//   list items, whose text holds the file name, or once it is a view the view's name in the shot
+//   list (issue #39: "street-side.jpg" is "Street side"; `shown()` matches either). While a file
+//   uploads its item holds a progressbar; once it is a view, the item holds its image, its name and
+//   its size in pixels ("1480 × 740");
+// - a refused file keeps its item, with its reason in words and a button that dismisses it;
 // - a tile's remove button and the model file card's remove button are named with "Remove" and the
 //   file name (a view's tile: or its name in the shot list); a tile's image opens large with a button
 //   named with "Open";
-// - the last tile, "Drop images here, or choose files", is a button with that accessible name;
+// - the last tile, "Drop images here, or choose files", is a button with that name;
 // - dropping files anywhere on the canvas adds them (the drop is dispatched on whatever element is
-//   under a point in the canvas's empty lower right corner);
-// - the summary of the page heading ("2 views", "1 model file") is set in `figures`.
+//   under a point in the canvas's empty lower right corner).
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -34,7 +35,6 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const sharp: any = createRequire(join(repoRoot, "packages/render/package.json"))("sharp");
 const SKP_PATH = join(repoRoot, "evals", "fixtures", "modern-house", "modern-house-furnished.skp");
 const SKP_NAME = "modern-house-furnished.skp";
-const REFERENCE_PATH = join(repoRoot, "evals", "fixtures", "sample-building", "references", "board-warm.jpg");
 
 type FileSpec = { name: string; mimeType: string; buffer: Buffer };
 type StateInput = { id: string; kind: string; filename: string; relPath: string; width?: number | null; height?: number | null };
@@ -47,8 +47,6 @@ const FILE_SIZE = /\d+(\.\d+)?\s?(kB|KB|MB|GB)\b/;
 const DROP_TILE = /drop images here|choose files/i;
 
 const solid = (width: number, height: number, background = "#8a7f72") => sharp({ create: { width, height, channels: 3, background } });
-const portraitJpeg = async (): Promise<Buffer> => solid(800, 1200, "#7a8a72").jpeg().toBuffer();
-const panoramaJpeg = async (): Promise<Buffer> => solid(3000, 600, "#72808a").jpeg().toBuffer();
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const canvas = (page: Page) => page.getByRole("main");
@@ -71,6 +69,7 @@ const viewItem = (page: Page, name: string) => viewsPanel(page).getByRole("link"
 const rail = (page: Page) => page.getByRole("toolbar");
 const imagesWay = (page: Page) => canvas(page).getByRole("button", { name: /images of your design|add views/i });
 const sketchUpWay = (page: Page) => canvas(page).getByRole("button", { name: /a sketchup file|add a model file/i });
+const dismissButton = (item: Locator) => item.getByRole("button", { name: /dismiss|close|remove|clear/i });
 
 /** The model file card: the innermost element of the canvas holding the file's name, its size and its remove button. */
 const modelCard = (page: Page, name: string) =>
@@ -84,6 +83,7 @@ async function upload(request: APIRequestContext, projectId: string, file: FileS
   const { inputs } = (await response.json()) as { inputs: StateInput[] };
   return inputs[0]!;
 }
+const skp = (): FileSpec => ({ name: SKP_NAME, mimeType: "application/octet-stream", buffer: readFileSync(SKP_PATH) });
 
 async function inputsOf(request: APIRequestContext, projectId: string): Promise<StateInput[]> {
   const state = (await (await request.get(`/api/projects/${projectId}/state`)).json()) as { inputs: StateInput[] };
@@ -161,37 +161,6 @@ async function imageLoaded(image: Locator) {
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { message: "the image loads" }).toBe(true);
 }
 
-/** Controls in an element filled with the `accent` colour: the page's primary buttons. */
-async function primaryControls(scope: Locator): Promise<string[]> {
-  return scope.evaluate((root) => {
-    const probe = document.createElement("span");
-    probe.style.backgroundColor = "var(--color-accent)";
-    document.body.append(probe);
-    const accent = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    return [...root.querySelectorAll("button, a, label, [role=button]")]
-      .filter((element) => element.checkVisibility() && getComputedStyle(element).backgroundColor === accent)
-      .map((element) => `${element.getAttribute("aria-label") ?? ""} ${element.textContent ?? ""}`.trim());
-  });
-}
-
-/** Everything the screen shows in words: its visible text and the names, tooltips and alt texts of visible elements. */
-async function screenWords(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const parts = [document.body.innerText];
-    for (const element of document.querySelectorAll("[aria-label], [title], [alt], [placeholder]")) {
-      if (!element.checkVisibility()) continue;
-      for (const name of ["aria-label", "title", "alt", "placeholder"]) parts.push(element.getAttribute(name) ?? "");
-    }
-    return parts.join("\n");
-  });
-}
-const PARKED_OR_MOVED = /\breferences?\b|style photos?|\bvideos?\b|\btours?\b/i;
-
-/** Whether an element, or anything in it, shows the drafting grid (a gradient background). */
-const showsGrid = (scope: Locator) =>
-  scope.evaluate((root) => [root, ...root.querySelectorAll("*")].some((element) => getComputedStyle(element).backgroundImage.includes("gradient")));
-
 async function tabTo(page: Page, target: Locator, maxPresses = 150) {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   for (let presses = 0; presses < maxPresses; presses++) {
@@ -201,77 +170,43 @@ async function tabTo(page: Page, target: Locator, maxPresses = 150) {
   throw new Error(`Tab did not reach the control within ${maxPresses} presses`);
 }
 
+/** Where the keyboard focus is: lost to the page, or on an element, and whether that element is on the canvas. */
+const focusNow = (page: Page) =>
+  page.evaluate(() => {
+    const active = document.activeElement;
+    const lost = !active || active === document.body || active === document.documentElement;
+    return { lost, onCanvas: !lost && Boolean(document.querySelector("main")?.contains(active)) };
+  });
+
 // ---------------------------------------------------------------------------------------------
-// A new project: "Start with your design"
+// A new project: its two ways in
 // ---------------------------------------------------------------------------------------------
-
-async function expectStartScreen(page: Page, what: string) {
-  const main = canvas(page);
-  await expect(main.getByRole("heading", { name: "Start with your design" }), `${what}: the title`).toBeVisible();
-  await expect(main.getByText("Images of your design", { exact: false }).first(), `${what}: the first way in`).toBeVisible();
-  await expect(main.getByText("A SketchUp file", { exact: false }).first(), `${what}: the second way in`).toBeVisible();
-  await expect(imagesWay(page), `${what}: the control of "Images of your design"`).toHaveCount(1);
-  await expect(sketchUpWay(page), `${what}: the control of "A SketchUp file"`).toHaveCount(1);
-  const primaries = await primaryControls(main);
-  expect(primaries, `${what}: exactly one primary button on the canvas`).toHaveLength(1);
-  expect(primaries[0], `${what}: the primary button is the way in with images`).toMatch(/images of your design|views?/i);
-  expect(primaries[0]).not.toMatch(/sketchup|model file/i);
-  const words = await screenWords(page);
-  expect(words.match(PARKED_OR_MOVED)?.[0], `${what}: the screen mentions reference photos, video or tour`).toBeUndefined();
-}
-
-test("empty project: the Model canvas shows the title, both ways in and exactly one primary button; nothing on the screen mentions reference photos, video or tour", async ({ page, request }) => {
-  const project = await seedProject(request, { title: "Nothing added" });
-  await openModel(page, project.url);
-  await expectStartScreen(page, "a project with nothing added");
-});
-
-test("empty project: a project just created, before anything is chosen, opens on the same start screen", async ({ page, request }) => {
-  const created = await request.post("/api/projects", { data: { title: "Just created" } });
-  expect(created.status(), await created.text()).toBe(201);
-  const { project } = (await created.json()) as { project: { id: string } };
-  await trackEventStreams(page);
-  await page.goto(`/projects/${project.id}`);
-  await expect(canvas(page).getByRole("heading", { name: "Model", exact: true })).toBeVisible();
-  await ready(page);
-  await expectStartScreen(page, "a project just created");
-});
 
 test('empty project: "Images of your design" opens the file chooser, and the chosen images become views', async ({ page, request }) => {
   const project = await seedProject(request, { title: "Images way" });
   await openModel(page, project.url);
-  await expect(canvas(page).getByRole("heading", { name: "Start with your design" })).toBeVisible();
   const chooser = page.waitForEvent("filechooser");
   await imagesWay(page).click();
   await (await chooser).setFiles([sampleViewPath("street-side.jpg"), sampleViewPath("from-above.jpg")]);
   for (const name of ["street-side.jpg", "from-above.jpg"]) {
-    await expect(tile(page, name)).toBeVisible();
     await imageLoaded(tile(page, name).locator("img").first());
     await expect(tile(page, name)).toContainText(SIZE_1480);
   }
+  await expect.poll(async () => (await inputsOf(request, project.id)).filter((input) => input.kind === "snapshot").length).toBe(2);
 });
 
 test('empty project: "A SketchUp file" opens the file chooser, and the chosen file becomes the model file card', async ({ page, request }) => {
   const project = await seedProject(request, { title: "SketchUp way" });
   await openModel(page, project.url);
-  await expect(canvas(page).getByRole("heading", { name: "Start with your design" })).toBeVisible();
   const chooser = page.waitForEvent("filechooser");
   await sketchUpWay(page).click();
   await (await chooser).setFiles(SKP_PATH);
   await expect(modelCard(page, SKP_NAME)).toBeVisible();
-});
-
-test("empty project: the drafting grid shows while the canvas is empty, and not once it holds a view", async ({ page, request }) => {
-  const project = await seedProject(request, { title: "Grid" });
-  await openModel(page, project.url);
-  expect(await showsGrid(canvas(page)), "the empty canvas shows the drafting grid").toBe(true);
-  await upload(request, project.id, jpeg("street-side.jpg", STREET), "snapshot");
-  await expect(tile(page, "street-side.jpg")).toBeVisible();
-  expect(await showsGrid(canvas(page)), "the drafting grid is never behind an image").toBe(false);
+  await expect.poll(async () => (await inputsOf(request, project.id)).map((input) => `${input.filename}:${input.kind}`)).toEqual([`${SKP_NAME}:model_3d`]);
 });
 
 // ---------------------------------------------------------------------------------------------
-// Adding views by dropping them
+// Adding views by dropping them, and from the rail
 // ---------------------------------------------------------------------------------------------
 
 test("drop: dropping three images anywhere on the Model canvas adds three views; each shows its own progress and then its image, name and size; the views panel shows the same three in the same order", async ({ page, request }) => {
@@ -283,7 +218,6 @@ test("drop: dropping three images anywhere on the Model canvas adds three views;
 
   // While the uploads are held, a tile is there for every file, each with its own progress.
   for (const name of names) {
-    await expect(tile(page, name), `a tile appears at once for ${name}`).toBeVisible();
     await expect(tile(page, name).getByRole("progressbar"), `${name} shows how far its upload is`).toBeVisible();
   }
 
@@ -291,10 +225,8 @@ test("drop: dropping three images anywhere on the Model canvas adds three views;
   for (const name of names) {
     await expect(tile(page, name).getByRole("progressbar"), `${name} has finished uploading`).toHaveCount(0);
     await imageLoaded(tile(page, name).locator("img").first());
-    await expect(tile(page, name)).toContainText(shown(name));
     await expect(tile(page, name)).toContainText(SIZE_1480);
   }
-  await expect(sheet(page).getByRole("listitem").filter({ has: page.locator("img") })).toHaveCount(3);
   expect((await inputsOf(request, project.id)).filter((input) => input.kind === "snapshot")).toHaveLength(3);
 
   // A view's file name, or its name in the shot list (issue #39), as `shown()` matches either.
@@ -305,41 +237,20 @@ test("drop: dropping three images anywhere on the Model canvas adds three views;
   expect(inPanel, "the views panel shows the same three views in the same order as the canvas").toEqual(onCanvas);
 });
 
-test("drop: dropping two good files and one bad one adds two views and leaves one tile with its reason; dismissing it removes the tile; a reload shows the two views only", async ({ page, request }) => {
+test("drop: dropping two good files and one bad one adds two views and leaves one tile with its reason; the bad file is never sent; dismissing it removes the tile; a reload shows the two views only", async ({ page, request }) => {
   const project = await seedProject(request, { title: "One bad file" });
   await openModel(page, project.url);
   const uploads = await watchUploads(page, project.id, false);
   const heic = { name: "terrace.heic", mimeType: "image/heic", buffer: Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(2048, 7)]) };
   await dropFiles(page, [jpeg("street-side.jpg", STREET), heic, jpeg("from-above.jpg", ABOVE)]);
 
-  for (const name of ["street-side.jpg", "from-above.jpg"]) {
-    await imageLoaded(tile(page, name).locator("img").first());
-    await expect(tile(page, name)).toContainText(SIZE_1480);
-  }
+  for (const name of ["street-side.jpg", "from-above.jpg"]) await imageLoaded(tile(page, name).locator("img").first());
   const bad = tile(page, "terrace.heic");
-  await expect(bad, "the bad file keeps its tile").toBeVisible();
-  await expect(bad, "with one sentence on what is wrong and what to do").toContainText(/JPEG|PNG/);
-  await expect(bad.locator("img"), "a refused file shows no image").toHaveCount(0);
-  const inBadColour = await bad.evaluate((root) => {
-    const resolve = (token: string) => {
-      const probe = document.createElement("span");
-      probe.style.color = `var(${token})`;
-      document.body.append(probe);
-      const value = getComputedStyle(probe).color;
-      probe.remove();
-      return value;
-    };
-    const colours = [resolve("--color-bad"), resolve("--color-bad-soft")];
-    return [root, ...root.querySelectorAll("*")].some((element) => {
-      const style = getComputedStyle(element);
-      return element.checkVisibility() && [style.color, style.borderTopColor, style.backgroundColor, style.outlineColor].some((colour) => colours.includes(colour));
-    });
-  });
-  expect(inBadColour, "the refused tile is shown in the bad colour").toBe(true);
+  await expect(bad, "the bad file keeps its tile, with what is wrong and what to do").toContainText(/JPEG|PNG/);
   expect(uploads.bodies.some((body) => body.includes("terrace.heic")), "the refused file is never uploaded").toBe(false);
   expect((await inputsOf(request, project.id)).map((input) => input.filename).sort()).toEqual(["from-above.jpg", "street-side.jpg"]);
 
-  await bad.getByRole("button", { name: /dismiss|close|remove|clear/i }).click();
+  await dismissButton(bad).click();
   await expect(bad, "dismissing removes the tile").toHaveCount(0);
   await expect(tile(page, "street-side.jpg")).toBeVisible();
   await expect(tile(page, "from-above.jpg")).toBeVisible();
@@ -348,11 +259,72 @@ test("drop: dropping two good files and one bad one adds two views and leaves on
   await expect(tile(page, "street-side.jpg")).toBeVisible();
   await expect(tile(page, "from-above.jpg")).toBeVisible();
   await expect(tile(page, "terrace.heic")).toHaveCount(0);
-  await expect(sheet(page).getByRole("listitem").filter({ has: page.locator("img") })).toHaveCount(2);
+});
+
+test.describe("files the server refuses or fails on", () => {
+  // The browser reports the failed upload requests in the console; that is the failure under test.
+  test.use({ allowedConsoleErrors: [/Failed to load resource: .*\/api\/projects\/[^/]+\/inputs/] });
+
+  test("upload: a file the server fails on, one whose connection breaks and one the server refuses with a reason each keep their tile with what happened and can be dismissed; the other files carry on", async ({ page, request }) => {
+    const project = await seedProject(request, { title: "Uploads that fail" });
+    await openModel(page, project.url);
+    const SERVER_FAILS = "terrace-view.jpg";
+    const CONNECTION_BREAKS = "courtyard-view.jpg";
+    const REFUSED = "too-large-for-the-server.jpg";
+    const REASON = "This file is larger than the app can take. Export a smaller image and add it again.";
+    await page.route((url) => url.pathname === `/api/projects/${project.id}/inputs`, async (route) => {
+      const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
+      if (route.request().method() === "POST" && body.includes(SERVER_FAILS)) {
+        await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "SqliteError: disk I/O error at inputs.ts:42" }) });
+      } else if (route.request().method() === "POST" && body.includes(CONNECTION_BREAKS)) {
+        await route.abort("connectionreset");
+      } else if (route.request().method() === "POST" && body.includes(REFUSED)) {
+        await route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ error: REASON }) });
+      } else {
+        await route.continue();
+      }
+    });
+    await dropFiles(page, [jpeg("street-side.jpg", STREET), jpeg(SERVER_FAILS, ABOVE), jpeg(CONNECTION_BREAKS, ABOVE), jpeg(REFUSED, STREET), jpeg("from-above.jpg", ABOVE)]);
+
+    for (const name of ["street-side.jpg", "from-above.jpg"]) await imageLoaded(tile(page, name).locator("img").first());
+    await expect(tile(page, REFUSED), "the server's reason in words is passed on").toContainText(REASON);
+    for (const name of [SERVER_FAILS, CONNECTION_BREAKS]) {
+      const failed = tile(page, name);
+      await expect(failed, `${name} keeps its tile`).toBeVisible();
+      await expect(failed.getByRole("progressbar"), `${name} no longer shows progress`).toHaveCount(0);
+      const says = (await failed.innerText()).replace(name, "").trim();
+      expect(says, `${name}: the tile says what went wrong`).toMatch(/[a-z]{3,}/i);
+      expect(says, `"${says}" passes on the server's own fault text`).not.toMatch(/sqlite|i\/o|inputs\.ts|internal server error|failed to fetch|networkerror/i);
+    }
+    expect((await inputsOf(request, project.id)).map((input) => input.filename).sort(), "the other files were added").toEqual(["from-above.jpg", "street-side.jpg"]);
+
+    for (const name of [SERVER_FAILS, CONNECTION_BREAKS, REFUSED]) {
+      await dismissButton(tile(page, name)).click();
+      await expect(tile(page, name), `dismissing removes ${name}`).toHaveCount(0);
+    }
+    await expect(tile(page, "street-side.jpg")).toBeVisible();
+    await expect(tile(page, "from-above.jpg")).toBeVisible();
+  });
+});
+
+test('rail: "Add views" and "Add a model file" each open the file chooser and add what was chosen', async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Rail", views: ["street-side.jpg"] });
+  await openModel(page, project.url);
+  let chooser = page.waitForEvent("filechooser");
+  await rail(page).getByRole("button", { name: /^Add views/ }).click();
+  await (await chooser).setFiles({ name: "from-above.jpg", mimeType: "image/jpeg", buffer: ABOVE });
+  await imageLoaded(tile(page, "from-above.jpg").locator("img").first());
+
+  chooser = page.waitForEvent("filechooser");
+  await rail(page).getByRole("button", { name: /^Add a model file/ }).click();
+  await (await chooser).setFiles(SKP_PATH);
+  await expect(modelCard(page, SKP_NAME)).toBeVisible();
+  await expect.poll(async () => (await inputsOf(request, project.id)).map((input) => `${input.filename}:${input.kind}`).sort())
+    .toEqual(["from-above.jpg:snapshot", `${SKP_NAME}:model_3d`, "street-side.jpg:snapshot"]);
 });
 
 // ---------------------------------------------------------------------------------------------
-// Removing a view; the model file card; the summary
+// Removing a view; the model file card; a view turned into a reference photo; previews
 // ---------------------------------------------------------------------------------------------
 
 test("remove: removing a view asks nothing more than today, and the view disappears from the canvas and the views panel without a reload", async ({ page, request }) => {
@@ -377,271 +349,109 @@ test("remove: removing a view asks nothing more than today, and the view disappe
   expect((await inputsOf(request, project.id)).map((input) => input.filename)).toEqual(["from-above.jpg"]);
 });
 
-test("model file: a SketchUp file appears as one card with its name and size, not as a view tile; it shows no materials, no scene count and no button for scenes", async ({ page, request }) => {
+test("model file: a SketchUp file dropped on the canvas becomes the model file card, not a view, and is removed without a reload", async ({ page, request }) => {
   const project = await seedProject(request, { title: "Model file", views: ["street-side.jpg"] });
   await openModel(page, project.url);
-  await dropFiles(page, [{ name: SKP_NAME, mimeType: "application/octet-stream", buffer: readFileSync(SKP_PATH) }]);
+  await dropFiles(page, [skp()]);
 
   const card = modelCard(page, SKP_NAME);
   await expect(card, "one card with the file's name, its size and a way to remove it").toBeVisible();
-  await expect(canvas(page).getByText(SKP_NAME, { exact: true }), "the file is shown once").toHaveCount(1);
-  await expect(card.locator("img"), "the card is not an image tile").toHaveCount(0);
   await expect(sheet(page).getByText(SKP_NAME), "the file is not a tile of the contact sheet").toHaveCount(0);
   await expect(viewItem(page, SKP_NAME), "the file is not listed as a view").toHaveCount(0);
-  await expect(card).not.toContainText(/material|scene/i);
-  await expect(canvas(page).getByRole("button", { name: /scenes/i }), "no button for scenes until #33").toHaveCount(0);
-  const [model] = (await inputsOf(request, project.id)).filter((input) => input.filename === SKP_NAME);
-  expect(model?.kind, "stored as a model file").toBe("model_3d");
+  await expect.poll(async () => (await inputsOf(request, project.id)).find((input) => input.filename === SKP_NAME)?.kind, { message: "stored as a model file" }).toBe("model_3d");
 
   await removeButton(card, SKP_NAME).click();
   await expect(canvas(page).getByText(SKP_NAME, { exact: true }), "removed without a reload").toHaveCount(0);
   await expect(tile(page, "street-side.jpg")).toBeVisible();
+  await expect.poll(async () => (await inputsOf(request, project.id)).map((input) => input.filename)).toEqual(["street-side.jpg"]);
 });
 
-test("summary: the page heading gives the number of views and of model files, in figures", async ({ page, request }) => {
-  const project = await seedProject(request, { title: "Summary", views: ["street-side.jpg", "from-above.jpg"] });
-  await upload(request, project.id, { name: SKP_NAME, mimeType: "application/octet-stream", buffer: readFileSync(SKP_PATH) });
+test("reference: a tile's control turns its view into a reference photo; it leaves the canvas and the views panel, and appears in Look", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "To reference", views: ["street-side.jpg", "from-above.jpg"] });
   await openModel(page, project.url);
-  for (const text of [/\b2 views\b/, /\b1 model file\b/]) {
-    const summary = canvas(page).getByText(text).first();
-    await expect(summary).toBeVisible();
-    expect(await summary.evaluate((element) => getComputedStyle(element).fontVariantNumeric), `"${text.source}" is set in figures`).toContain("tabular-nums");
-  }
+  await tile(page, "street-side.jpg").getByRole("button", { name: /reference/i }).click();
+
+  await expect(tile(page, "street-side.jpg"), "gone from the contact sheet").toHaveCount(0);
+  await expect(viewItem(page, "Street side"), "gone from the views panel").toHaveCount(0);
+  await expect(tile(page, "from-above.jpg")).toBeVisible();
+  await expect
+    .poll(async () => (await inputsOf(request, project.id)).map((input) => `${input.filename}:${input.kind}`).sort())
+    .toEqual(["from-above.jpg:snapshot", "street-side.jpg:reference"]);
+
+  await page.getByRole("navigation", { name: "Phases" }).getByRole("link", { name: "Look", exact: true }).click();
+  await expect(canvas(page).getByRole("heading", { name: "Look", exact: true })).toBeVisible();
+  await expect(canvas(page).getByRole("img", { name: /street-side/i }).or(canvas(page).getByText(/street-side/i)).first(), "the photo is in Look").toBeVisible();
 });
 
-// ---------------------------------------------------------------------------------------------
-// Tiles: their boxes, their images, 20 views
-// ---------------------------------------------------------------------------------------------
-
-test("contact sheet: each tile's image box has its view's proportions before the image has loaded (a 2:1 view and a portrait view)", async ({ page, request }) => {
-  const project = await seedProject(request, { title: "Proportions", views: ["street-side.jpg"] });
-  await upload(request, project.id, jpeg("portrait.jpg", await portraitJpeg()), "snapshot");
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route((url) => url.pathname.startsWith(`/api/projects/${project.id}/thumbs/`), async (route) => {
-    await held;
-    await route.continue().catch(() => {});
-  });
-  // The page's load event waits for its images, which are held: wait for the document only.
-  await page.goto(`${project.url}?phase=model`, { waitUntil: "domcontentloaded" });
+test("previews: a project with Blender model previews still shows them with the model file card", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "With previews" });
+  await upload(request, project.id, skp());
+  // A preview as the Blender worker leaves one: a PNG under previews/ and an artifact of kind "preview".
+  const relPath = "previews/preview-living-room.png";
+  const folder = join(process.env.RENDERISM_E2E_DIR ?? "", "data", "projects", project.id);
+  await solid(640, 360, "#9aa4ad").png().toFile(join(folder, relPath));
+  const database = new DatabaseSync(join(process.env.RENDERISM_E2E_DIR ?? "", "data", "renderism.sqlite"));
   try {
-    for (const [name, ratio] of [["street-side.jpg", 2], ["portrait.jpg", 800 / 1200]] as const) {
-      const image = tile(page, name).locator("img").first();
-      await expect(image).toBeAttached();
-      const box = await image.boundingBox();
-      expect(box, `${name}: the image has its box before it loads`).not.toBeNull();
-      expect(box!.width / box!.height, `${name}: a ${Math.round(box!.width)} x ${Math.round(box!.height)} box for a view of proportions ${ratio.toFixed(2)}`).toBeCloseTo(ratio, 1);
-    }
+    database
+      .prepare("INSERT INTO artifacts (id, project_id, kind, rel_path, label, meta, job_id, created_at) VALUES (?, ?, 'preview', ?, ?, '{}', NULL, ?)")
+      .run(`preview-${project.id.slice(0, 8)}`, project.id, relPath, "Living room from the door", Date.now());
   } finally {
-    release();
+    database.close();
   }
-  await imageLoaded(tile(page, "portrait.jpg").locator("img").first());
+
+  await openModel(page, project.url);
+  await expect(modelCard(page, SKP_NAME)).toBeVisible();
+  const preview = canvas(page).getByRole("img", { name: "Living room from the door" });
+  await expect(preview, "the preview is shown on the Model canvas").toBeVisible();
+  await imageLoaded(preview);
 });
-
-async function trackLayoutShift(page: Page) {
-  await page.addInitScript(() => {
-    const shifts: number[] = [];
-    (window as unknown as { __shifts: number[] }).__shifts = shifts;
-    new PerformanceObserver((list) => {
-      for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) {
-        if (!entry.hadRecentInput) shifts.push(entry.value);
-      }
-    }).observe({ type: "layout-shift", buffered: true });
-  });
-}
-
-/** Width in pixels of an image file as fetched, read from its own header (orientation applied). */
-async function fileWidth(bytes: Buffer): Promise<number> {
-  const meta = (await sharp(bytes).metadata()) as { width?: number; height?: number; orientation?: number };
-  const width = (meta.orientation ?? 1) >= 5 ? meta.height : meta.width;
-  if (!width) throw new Error("the fetched file is not a readable image");
-  return width;
-}
-
-// `naturalWidth` is divided by the density a srcset candidate claims, so it cannot tell which file was
-// fetched. The check reads the pixel width of the file the browser actually fetched for each tile
-// (its currentSrc), and compares it with twice the tile's width in CSS pixels, on ordinary and on
-// sharp (2x) screens.
-for (const deviceScaleFactor of [1, 2]) {
-  test.describe(`at device scale factor ${deviceScaleFactor}`, () => {
-    test.use({ deviceScaleFactor });
-
-    test(`contact sheet: with 20 views it loads without any image moving another (layout shift under 0.02), and no image file loaded for a tile is wider than twice the tile (device scale factor ${deviceScaleFactor})`, async ({ page, request }) => {
-      const project = await seedProject(request, { title: `Twenty views at ${deviceScaleFactor}x` });
-      for (let index = 1; index <= 20; index++) {
-        await upload(request, project.id, jpeg(`view-${String(index).padStart(2, "0")}.jpg`, index % 2 ? STREET : ABOVE), "snapshot");
-      }
-      const fetched = new Map<string, Promise<Buffer>>();
-      page.on("response", (response) => {
-        if (response.request().resourceType() === "image" && response.ok()) fetched.set(response.url(), response.body());
-      });
-      await trackLayoutShift(page);
-      await openModel(page, project.url);
-      const tiles = sheet(page).getByRole("listitem").filter({ has: page.locator("img") });
-      await expect(tiles).toHaveCount(20);
-
-      // Scroll through the whole canvas so every tile's image loads.
-      const scrollHeight = await canvas(page).evaluate((element) => element.scrollHeight);
-      for (let top = 0; top <= scrollHeight; top += 300) {
-        await canvas(page).evaluate((element, y) => element.scrollTo(0, y), top);
-        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      }
-      await expect
-        .poll(() => sheet(page).evaluate((list) => [...list.querySelectorAll("img")].filter((img) => !(img.complete && img.naturalWidth > 0)).length), {
-          message: "every tile's image has loaded",
-        })
-        .toBe(0);
-
-      const shift = await page.evaluate(() => (window as unknown as { __shifts: number[] }).__shifts.reduce((sum, value) => sum + value, 0));
-      expect(shift, "layout shift while the contact sheet loads").toBeLessThan(0.02);
-
-      const shown = await sheet(page).evaluate((list) => [...list.querySelectorAll("img")].map((img) => ({ url: img.currentSrc, box: img.getBoundingClientRect().width })));
-      expect(shown.length).toBeGreaterThanOrEqual(20);
-      for (const { url, box } of shown) {
-        const body = fetched.get(url);
-        expect(body, `the file shown in a tile (${url}) was fetched by this page`).toBeDefined();
-        const width = await fileWidth(await body!);
-        expect(width, `${url}: a ${width} px wide file for a ${Math.round(box)} px wide tile`).toBeLessThanOrEqual(2 * box);
-      }
-    });
-  });
-}
 
 // ---------------------------------------------------------------------------------------------
 // Keyboard
 // ---------------------------------------------------------------------------------------------
 
-test("keyboard: the drop tile has an accessible name; adding files, opening a view, removing a view and removing the model file all work from the keyboard", async ({ page, request }) => {
+test("keyboard: adding files, opening a view, removing the model file and removing views all work from the keyboard; the focus stays on the canvas, also when the last view goes; on the empty canvas the images way works with Enter", async ({ page, request }) => {
   const project = await seedProject(request, { title: "Keyboard", views: ["street-side.jpg", "from-above.jpg"] });
-  await upload(request, project.id, { name: SKP_NAME, mimeType: "application/octet-stream", buffer: readFileSync(SKP_PATH) });
+  await upload(request, project.id, skp());
   await openModel(page, project.url);
 
   // Adding files: the drop tile is reached with Tab and opens the file chooser with Enter.
-  const dropTile = canvas(page).getByRole("button", { name: DROP_TILE });
-  await expect(dropTile).toHaveCount(1);
-  await expect(dropTile).toHaveAccessibleName(DROP_TILE);
-  await tabTo(page, dropTile);
-  const chooser = page.waitForEvent("filechooser");
+  await tabTo(page, canvas(page).getByRole("button", { name: DROP_TILE }));
+  let chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
   await (await chooser).setFiles({ name: "garden-side.jpg", mimeType: "image/jpeg", buffer: STREET });
   await imageLoaded(tile(page, "garden-side.jpg").locator("img").first());
 
   // Opening a view large, and closing it with Escape.
-  const open = tile(page, "from-above.jpg").getByRole("button", { name: /\bopen\b/i }).first();
-  await tabTo(page, open);
+  await tabTo(page, tile(page, "from-above.jpg").getByRole("button", { name: /\bopen\b/i }).first());
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
   await expect(dialog.locator("img").first()).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 
-  // Removing a view: its quiet remove button is reached with Tab, is visible when focused, and works with Enter.
-  const remove = removeButton(tile(page, "street-side.jpg"), "street-side.jpg");
-  await tabTo(page, remove);
-  await expect(remove, "the remove button shows when it has the focus").toBeVisible();
-  await page.keyboard.press("Enter");
-  await expect(tile(page, "street-side.jpg")).toHaveCount(0);
-
   // Removing the model file.
-  const removeModel = removeButton(canvas(page), SKP_NAME);
-  await tabTo(page, removeModel);
+  await tabTo(page, removeButton(canvas(page), SKP_NAME));
   await page.keyboard.press("Enter");
   await expect(canvas(page).getByText(SKP_NAME, { exact: true })).toHaveCount(0);
-});
 
-/** Where the keyboard focus is: on the page itself (lost), or on an element, and whether that element is on the canvas. */
-const focusNow = (page: Page) =>
-  page.evaluate(() => {
-    const active = document.activeElement;
-    const lost = !active || active === document.body || active === document.documentElement;
-    return { lost, onCanvas: !lost && Boolean(document.querySelector("main")?.contains(active)), visible: !lost && (active as Element).checkVisibility() };
-  });
+  // Removing every view: the focus is not lost to the page, also when the last view goes.
+  for (const name of ["street-side.jpg", "from-above.jpg", "garden-side.jpg"]) {
+    await tabTo(page, removeButton(tile(page, name), name));
+    await page.keyboard.press("Enter");
+    await expect(tile(page, name)).toHaveCount(0);
+    await expect
+      .poll(() => focusNow(page), { message: `after removing ${name}, the focus is on the canvas, not lost to the page` })
+      .toEqual({ lost: false, onCanvas: true });
+  }
+  await expect.poll(async () => (await inputsOf(request, project.id)).length, { message: "everything was removed" }).toBe(0);
 
-for (const withModelFile of [false, true]) {
-  test(`keyboard: after a view is removed with the keyboard the focus stays on the canvas, also when the last view goes (${withModelFile ? "with" : "without"} a model file)`, async ({ page, request }) => {
-    const project = await seedProject(request, { title: "Keyboard focus", views: ["street-side.jpg", "from-above.jpg"] });
-    if (withModelFile) await upload(request, project.id, { name: SKP_NAME, mimeType: "application/octet-stream", buffer: readFileSync(SKP_PATH) });
-    await openModel(page, project.url);
-
-    for (const name of ["street-side.jpg", "from-above.jpg"]) {
-      const remove = removeButton(tile(page, name), name);
-      await tabTo(page, remove);
-      await page.keyboard.press("Enter");
-      await expect(tile(page, name)).toHaveCount(0);
-      await expect
-        .poll(() => focusNow(page), { message: `after removing ${name}, the focus is on a visible control of the canvas, not lost to the page` })
-        .toEqual({ lost: false, onCanvas: true, visible: true });
-    }
-  });
-}
-
-test('keyboard: on an empty project, "Images of your design" is reached with Tab and opens the file chooser with Enter', async ({ page, request }) => {
-  const project = await seedProject(request, { title: "Keyboard start" });
-  await openModel(page, project.url);
+  // The canvas is empty again: its way in with images is reached with Tab and works with Enter.
   await tabTo(page, imagesWay(page));
-  const chooser = page.waitForEvent("filechooser");
+  chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
   await (await chooser).setFiles(sampleViewPath("street-side.jpg"));
   await imageLoaded(tile(page, "street-side.jpg").locator("img").first());
-});
-
-test('rail: "Add views" and "Add a model file" each open the file chooser and add what was chosen', async ({ page, request }) => {
-  const project = await seedProject(request, { title: "Rail", views: ["street-side.jpg"] });
-  await openModel(page, project.url);
-  const addViews = rail(page).getByRole("button", { name: /^Add views/ });
-  const addModel = rail(page).getByRole("button", { name: /^Add a model file/ });
-  await expect(addViews).toBeVisible();
-  await expect(addModel).toBeVisible();
-
-  let chooser = page.waitForEvent("filechooser");
-  await addViews.click();
-  await (await chooser).setFiles({ name: "from-above.jpg", mimeType: "image/jpeg", buffer: ABOVE });
-  await imageLoaded(tile(page, "from-above.jpg").locator("img").first());
-
-  chooser = page.waitForEvent("filechooser");
-  await addModel.click();
-  await (await chooser).setFiles(SKP_PATH);
-  await expect(modelCard(page, SKP_NAME)).toBeVisible();
-});
-
-// ---------------------------------------------------------------------------------------------
-// Narrow screens and long names
-// ---------------------------------------------------------------------------------------------
-
-// The layout test that stood here (nothing overlaps or is cut off at 1280 and 1024 px; a 120-character
-// file name is shortened with its full name available) was removed with issue #39: it tested the
-// look of the contact sheet, which is reviewed in the app (rule 11).
-
-// ---------------------------------------------------------------------------------------------
-// Reference photos leave Model; they are added in Look
-// ---------------------------------------------------------------------------------------------
-
-test("references: the Model canvas no longer offers adding reference photos, and its visible text does not mention them", async ({ page, request }) => {
-  const project = await seedProject(request, { title: "No references in Model", views: ["street-side.jpg"] });
-  await upload(request, project.id, jpeg("board-warm.jpg", readFileSync(REFERENCE_PATH)), "reference");
-  await openModel(page, project.url);
-  await expect(tile(page, "street-side.jpg")).toBeVisible();
-  const text = await canvas(page).innerText();
-  expect(text.match(/\breferences?\b|style photos?/i)?.[0], "the Model canvas mentions reference photos").toBeUndefined();
-  await expect(canvas(page).getByText("board-warm.jpg"), "a reference photo is not shown in Model").toHaveCount(0);
-});
-
-test('references: reference photos are added in the Look canvas, by its "Add a photo" card (#58)', async ({ page, request }) => {
-  const project = await seedProject(request, { title: "References in Look", views: ["street-side.jpg"] });
-  await trackEventStreams(page);
-  await page.goto(`${project.url}?phase=look`);
-  await expect(canvas(page).getByRole("heading", { name: "Look", exact: true })).toBeVisible();
-  await ready(page);
-  const addReference = canvas(page).getByRole("button", { name: /add a photo/i });
-  await expect(addReference).toBeVisible();
-  const chooser = page.waitForEvent("filechooser");
-  await addReference.click();
-  await (await chooser).setFiles(REFERENCE_PATH);
-  await expect
-    .poll(async () => (await inputsOf(request, project.id)).filter((input) => input.kind === "reference").map((input) => input.filename))
-    .toEqual(["board-warm.jpg"]);
-  await expect(canvas(page).getByRole("img", { name: /board-warm/i }).or(canvas(page).getByText(/board-warm/i)).first()).toBeVisible();
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -708,7 +518,7 @@ test("view size: a photo stored rotated has the size it is displayed at; a model
   const project = await seedProject(request, { title: "Upload sizes" });
   const rotated: Buffer = await solid(300, 200).jpeg().withMetadata({ orientation: 6 }).toBuffer();
   const photo = await upload(request, project.id, jpeg("phone-photo.jpg", rotated), "snapshot");
-  const model = await upload(request, project.id, { name: SKP_NAME, mimeType: "application/octet-stream", buffer: readFileSync(SKP_PATH) });
+  const model = await upload(request, project.id, skp());
   const broken = await upload(request, project.id, jpeg("broken.jpg", Buffer.from("this is not an image")), "snapshot");
   expect({ width: photo.width, height: photo.height }, "a photo stored on its side is measured as it is displayed").toEqual({ width: 200, height: 300 });
   expect(model.width, "a model file has no width").toBeNull();
@@ -731,226 +541,4 @@ test("view size: a view saved before this issue gets its size the first time its
   }
   const [measured] = await inputsOf(request, project.id);
   expect({ width: measured?.width, height: measured?.height }, "the state route measured the view before answering").toEqual({ width: 1480, height: 740 });
-});
-
-// ---------------------------------------------------------------------------------------------
-// Added after the implementation, from the issue's text: the drag indication, files the server
-// refuses or fails on, turning a view into a reference photo, and Blender previews under the card.
-// ---------------------------------------------------------------------------------------------
-
-/**
- * What the canvas looks like at this moment: the visible elements anywhere on the page whose box
- * covers at least 90 % of the canvas's visible box in both directions, and the canvas's own outline,
- * border and background.
- */
-async function canvasLook(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const main = document.querySelector("main");
-    if (!main) throw new Error("no main region");
-    const box = main.getBoundingClientRect();
-    const seen = { left: Math.max(0, box.left), top: Math.max(0, box.top), right: Math.min(window.innerWidth, box.right), bottom: Math.min(window.innerHeight, box.bottom) };
-    const width = seen.right - seen.left;
-    const height = seen.bottom - seen.top;
-    const covering = [...document.querySelectorAll("body *")].filter((element) => {
-      if (element === main || !element.checkVisibility()) return false;
-      const r = element.getBoundingClientRect();
-      const across = Math.min(r.right, seen.right) - Math.max(r.left, seen.left);
-      const down = Math.min(r.bottom, seen.bottom) - Math.max(r.top, seen.top);
-      return across >= 0.9 * width && down >= 0.9 * height && element.contains(main) === false;
-    });
-    const style = getComputedStyle(main);
-    return JSON.stringify({
-      covering: covering.map((element) => {
-        const s = getComputedStyle(element);
-        return `${element.tagName}|${s.outlineStyle}|${s.outlineColor}|${s.borderTopStyle}|${s.borderTopColor}|${s.backgroundColor}|${s.opacity}`;
-      }),
-      main: [style.outlineStyle, style.outlineColor, style.borderTopStyle, style.borderTopColor, style.backgroundColor, style.boxShadow],
-    });
-  });
-}
-
-/** Start dragging a file over the canvas, as a browser does: dragenter, then dragover every 50 ms until stopped. */
-async function startDraggingFile(page: Page) {
-  await page.evaluate(() => {
-    const main = document.querySelector("main");
-    if (!main) throw new Error("no main region");
-    const box = main.getBoundingClientRect();
-    const at = document.elementFromPoint(box.left + box.width / 2, Math.min(box.bottom, window.innerHeight) - 60) ?? main;
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], "garden-side.jpg", { type: "image/jpeg" }));
-    const fire = (type: string) => at.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
-    fire("dragenter");
-    fire("dragover");
-    const timer = setInterval(() => fire("dragover"), 50);
-    (window as unknown as { __stopDrag: () => void }).__stopDrag = () => {
-      clearInterval(timer);
-      fire("dragleave");
-    };
-  });
-}
-const stopDragging = (page: Page) => page.evaluate(() => (window as unknown as { __stopDrag: () => void }).__stopDrag());
-
-test("drag: while files are dragged over the page the whole Model canvas shows that it will take them, and stops showing it when they leave; nothing is added", async ({ page, request }) => {
-  const project = await seedProject(request, { title: "Dragging", views: ["street-side.jpg"] });
-  await openModel(page, project.url);
-  await imageLoaded(tile(page, "street-side.jpg").locator("img").first());
-  const atRest = await canvasLook(page);
-
-  await startDraggingFile(page);
-  try {
-    await expect.poll(() => canvasLook(page), { message: "the whole canvas shows that it will take the files", timeout: 5_000 }).not.toBe(atRest);
-  } finally {
-    await stopDragging(page);
-  }
-  await expect.poll(() => canvasLook(page), { message: "the canvas goes back to how it was once the files have left", timeout: 5_000 }).toBe(atRest);
-  expect((await inputsOf(request, project.id)).map((input) => input.filename), "dragging over the page adds nothing").toEqual(["street-side.jpg"]);
-});
-
-test("drag: an empty project's canvas also shows that it will take dragged files", async ({ page, request }) => {
-  const project = await seedProject(request, { title: "Dragging on empty" });
-  await openModel(page, project.url);
-  await expect(canvas(page).getByRole("heading", { name: "Start with your design" })).toBeVisible();
-  const atRest = await canvasLook(page);
-  await startDraggingFile(page);
-  try {
-    await expect.poll(() => canvasLook(page), { message: "the whole canvas shows that it will take the files", timeout: 5_000 }).not.toBe(atRest);
-  } finally {
-    await stopDragging(page);
-  }
-  await expect.poll(() => canvasLook(page), { timeout: 5_000 }).toBe(atRest);
-});
-
-/** Whether a tile, or anything in it, is shown in the `bad` colour. */
-const inBadColour = (item: Locator) =>
-  item.evaluate((root) => {
-    const resolve = (token: string) => {
-      const probe = document.createElement("span");
-      probe.style.color = `var(${token})`;
-      document.body.append(probe);
-      const value = getComputedStyle(probe).color;
-      probe.remove();
-      return value;
-    };
-    const colours = [resolve("--color-bad"), resolve("--color-bad-soft")];
-    return [root, ...root.querySelectorAll("*")].some((element) => {
-      const style = getComputedStyle(element);
-      return element.checkVisibility() && [style.color, style.borderTopColor, style.backgroundColor, style.outlineColor].some((colour) => colours.includes(colour));
-    });
-  });
-
-/** The words of a tile other than the file's name: what it says about the file. */
-const saysOf = async (item: Locator, name: string) => (await item.innerText()).replace(name, "").trim();
-const PROGRAM_WORDS = /\b(500|502|503|internal server error|request failed|failed to fetch|networkerror|xhr|undefined|null|stack|exception|status)\b/i;
-
-test.describe("files the server refuses or fails on", () => {
-  // The browser reports the failed upload request in the console; that is the failure under test.
-  test.use({ allowedConsoleErrors: [/Failed to load resource: .*\/api\/projects\/[^/]+\/inputs/] });
-
-  for (const failure of ["the server fails", "the connection breaks"] as const) {
-    test(`upload: when ${failure} on one file, its tile stays in the bad colour with one plain sentence and can be dismissed; the other files carry on`, async ({ page, request }) => {
-      const project = await seedProject(request, { title: `Upload fails: ${failure}` });
-      await openModel(page, project.url);
-      const FAILING = "terrace-view.jpg";
-      await page.route((url) => url.pathname === `/api/projects/${project.id}/inputs`, async (route) => {
-        const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
-        if (route.request().method() === "POST" && body.includes(FAILING)) {
-          if (failure === "the server fails") await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "SqliteError: disk I/O error at inputs.ts:42" }) });
-          else await route.abort("connectionreset");
-          return;
-        }
-        await route.continue();
-      });
-      await dropFiles(page, [jpeg("street-side.jpg", STREET), jpeg(FAILING, ABOVE), jpeg("from-above.jpg", ABOVE)]);
-
-      for (const name of ["street-side.jpg", "from-above.jpg"]) {
-        await imageLoaded(tile(page, name).locator("img").first());
-        await expect(tile(page, name)).toContainText(SIZE_1480);
-      }
-      const failed = tile(page, FAILING);
-      await expect(failed, "the file that failed keeps its tile").toBeVisible();
-      await expect(failed.getByRole("progressbar"), "it no longer shows progress").toHaveCount(0);
-      await expect(failed.locator("img"), "it shows no image").toHaveCount(0);
-      expect(await inBadColour(failed), "the tile is shown in the bad colour").toBe(true);
-      const says = await saysOf(failed, FAILING);
-      expect(says, "the tile says what went wrong in a sentence").toMatch(/^[A-Z][\s\S]*[.!]$/);
-      expect(says.match(/[.!](\s|$)/g)?.length ?? 0, `"${says}" is one sentence, or two at most`).toBeLessThanOrEqual(2);
-      expect(says, `"${says}" is in plain words, not the program's`).not.toMatch(PROGRAM_WORDS);
-      expect(says, `"${says}" passes on the server's own fault text`).not.toMatch(/sqlite|i\/o|inputs\.ts/i);
-      expect((await inputsOf(request, project.id)).map((input) => input.filename).sort(), "the other files were added").toEqual(["from-above.jpg", "street-side.jpg"]);
-
-      await failed.getByRole("button", { name: /dismiss|close|remove|clear/i }).click();
-      await expect(failed, "dismissing removes the tile").toHaveCount(0);
-      await expect(tile(page, "street-side.jpg")).toBeVisible();
-      await expect(tile(page, "from-above.jpg")).toBeVisible();
-    });
-  }
-
-  test("upload: a file the server refuses with a reason in words keeps its tile with that reason, in the bad colour", async ({ page, request }) => {
-    const project = await seedProject(request, { title: "Upload refused" });
-    await openModel(page, project.url);
-    const REFUSED = "too-large-for-the-server.jpg";
-    const REASON = "This file is larger than the app can take. Export a smaller image and add it again.";
-    await page.route((url) => url.pathname === `/api/projects/${project.id}/inputs`, async (route) => {
-      const body = route.request().postDataBuffer()?.toString("latin1") ?? "";
-      if (route.request().method() === "POST" && body.includes(REFUSED)) {
-        await route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ error: REASON }) });
-        return;
-      }
-      await route.continue();
-    });
-    await dropFiles(page, [jpeg(REFUSED, STREET), jpeg("from-above.jpg", ABOVE)]);
-    await imageLoaded(tile(page, "from-above.jpg").locator("img").first());
-    const refused = tile(page, REFUSED);
-    await expect(refused).toContainText(REASON);
-    expect(await inBadColour(refused)).toBe(true);
-    await refused.getByRole("button", { name: /dismiss|close|remove|clear/i }).click();
-    await expect(refused).toHaveCount(0);
-  });
-});
-
-test("reference: a tile's control turns its view into a reference photo; it leaves the canvas and the views panel, and appears in Look, not in Model", async ({ page, request }) => {
-  const project = await seedProject(request, { title: "To reference", views: ["street-side.jpg", "from-above.jpg"] });
-  await openModel(page, project.url);
-  const control = tile(page, "street-side.jpg").getByRole("button", { name: /reference/i });
-  await expect(control).toHaveCount(1);
-  await control.click();
-
-  await expect(tile(page, "street-side.jpg"), "gone from the contact sheet").toHaveCount(0);
-  await expect(viewItem(page, "Street side"), "gone from the views panel").toHaveCount(0);
-  await expect(canvas(page).getByText(shown("street-side.jpg")), "not shown anywhere in Model").toHaveCount(0);
-  await expect(tile(page, "from-above.jpg")).toBeVisible();
-  await expect
-    .poll(async () => (await inputsOf(request, project.id)).map((input) => `${input.filename}:${input.kind}`).sort())
-    .toEqual(["from-above.jpg:snapshot", "street-side.jpg:reference"]);
-
-  await page.getByRole("navigation", { name: "Phases" }).getByRole("link", { name: "Look", exact: true }).click();
-  await expect(canvas(page).getByRole("heading", { name: "Look", exact: true })).toBeVisible();
-  await expect(canvas(page).getByRole("img", { name: /street-side/i }).or(canvas(page).getByText(/street-side/i)).first(), "the photo is in Look").toBeVisible();
-});
-
-test("previews: a project with Blender model previews still shows them under the model file card", async ({ page, request }) => {
-  const project = await seedProject(request, { title: "With previews" });
-  await upload(request, project.id, { name: SKP_NAME, mimeType: "application/octet-stream", buffer: readFileSync(SKP_PATH) });
-  // A preview as the Blender worker leaves one: a PNG under previews/ and an artifact of kind "preview".
-  const relPath = "previews/preview-living-room.png";
-  const folder = join(process.env.RENDERISM_E2E_DIR ?? "", "data", "projects", project.id);
-  await solid(640, 360, "#9aa4ad").png().toFile(join(folder, relPath));
-  const database = new DatabaseSync(join(process.env.RENDERISM_E2E_DIR ?? "", "data", "renderism.sqlite"));
-  try {
-    database
-      .prepare("INSERT INTO artifacts (id, project_id, kind, rel_path, label, meta, job_id, created_at) VALUES (?, ?, 'preview', ?, ?, '{}', NULL, ?)")
-      .run(`preview-${project.id.slice(0, 8)}`, project.id, relPath, "Living room from the door", Date.now());
-  } finally {
-    database.close();
-  }
-
-  await openModel(page, project.url);
-  const card = modelCard(page, SKP_NAME);
-  await expect(card).toBeVisible();
-  const preview = canvas(page).getByRole("img", { name: "Living room from the door" });
-  await expect(preview, "the preview is shown on the Model canvas").toBeVisible();
-  await imageLoaded(preview);
-  const cardBox = (await card.boundingBox())!;
-  const previewBox = (await preview.boundingBox())!;
-  expect(previewBox.y, "the preview sits under the model file card").toBeGreaterThanOrEqual(cardBox.y + cardBox.height - 0.5);
 });
