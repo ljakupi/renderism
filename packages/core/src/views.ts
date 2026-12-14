@@ -10,8 +10,12 @@ import { newId, now } from "./ids.ts";
 export const VIEW_GROUPS = ["exterior", "interior"] as const;
 export type ViewGroup = (typeof VIEW_GROUPS)[number];
 
+/** The user's decision on a view's chosen render; null while there is none ("to review" once the view has a render). */
+export const VIEW_REVIEWS = ["approved", "needs-changes"] as const;
+export type ViewReview = (typeof VIEW_REVIEWS)[number];
+
 type ViewRow = typeof schema.views.$inferSelect;
-export type View = Omit<ViewRow, "group"> & { group: ViewGroup | null };
+export type View = Omit<ViewRow, "group" | "review"> & { group: ViewGroup | null; review: ViewReview | null };
 
 /** The longest name a view may have, in characters. */
 export const MAX_VIEW_NAME = 120;
@@ -30,8 +34,30 @@ export const viewPatch = z.object({
 });
 export type ViewPatch = z.input<typeof viewPatch>;
 
+/** The longest note on what needs changing, in characters. */
+export const MAX_REVIEW_NOTE = 10_000;
+
+/** A decision on a view: approved, or needs changes with a note on what. */
+export const viewReviewInput = z.discriminatedUnion(
+  "review",
+  [
+    z.object({ review: z.literal("approved") }),
+    z.object({
+      review: z.literal("needs-changes"),
+      note: z
+        .string()
+        .trim()
+        .min(1, "Say what needs changing: the note cannot be empty.")
+        .max(MAX_REVIEW_NOTE, `A note on what needs changing can be at most ${MAX_REVIEW_NOTE.toLocaleString("en")} characters long.`),
+    }),
+  ],
+  { error: "A view is either approved or needs changes." },
+);
+export type ViewReviewInput = z.input<typeof viewReviewInput>;
+
 const toGroup = (value: string | null): ViewGroup | null => VIEW_GROUPS.find((group) => group === value) ?? null;
-const fromRow = (row: ViewRow): View => ({ ...row, group: toGroup(row.group) });
+const toReview = (value: string | null): ViewReview | null => VIEW_REVIEWS.find((review) => review === value) ?? null;
+const fromRow = (row: ViewRow): View => ({ ...row, group: toGroup(row.group), review: toReview(row.review) });
 
 /**
  * The name a view starts with: its file's name without the extension, hyphens and underscores read
@@ -172,3 +198,29 @@ export function updateView(viewId: string, patch: ViewPatch): View {
 
 /** Put the views in a new order: every view of the project exactly once. */
 export const reorderViews = (projectId: string, viewIds: readonly string[]): View[] => editViews(projectId, [], viewIds);
+
+/** Store the user's decision on a view's chosen render, and tell open pages. Approving clears the note. */
+export function setViewReview(viewId: string, input: ViewReviewInput): View {
+  const decision = parsed(viewReviewInput.safeParse(input));
+  const view = getView(viewId);
+  if (!view) throw new ShotListError(`View ${viewId} not found.`);
+  const note = decision.review === "needs-changes" ? decision.note : "";
+  return storeReview(view, { review: decision.review, reviewNote: note });
+}
+
+/**
+ * After a new render of the view from `relPath`: its earlier decision was about another render, so
+ * the view is to review again. Does nothing when the image is not a view or has no decision.
+ */
+export function clearViewReview(projectId: string, relPath: string): View | undefined {
+  const view = viewOfSource(projectId, relPath);
+  if (!view || (view.review === null && view.reviewNote === "")) return view;
+  return storeReview(view, { review: null, reviewNote: "" });
+}
+
+function storeReview(view: View, review: Pick<View, "review" | "reviewNote">): View {
+  db().update(schema.views).set(review).where(eq(schema.views.id, view.id)).run();
+  const views = storedViews(view.projectId);
+  announce(view.projectId, views);
+  return views.find((candidate) => candidate.id === view.id) ?? { ...view, ...review };
+}
