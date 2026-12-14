@@ -13,6 +13,8 @@ import { Badge, cx } from "./ui";
 /** What one tile of the Render grid shows: the view, its chosen render and how many it has, its state, and the render of it under way. */
 export type TileEntry = {
   view: InputFile;
+  /** The view's name in the shot list. */
+  name: string;
   chosen: Artifact | null;
   /** The chosen render's place among the view's renders, oldest first, from 1; 0 without renders. */
   version: number;
@@ -20,6 +22,8 @@ export type TileEntry = {
   state: RenderState;
   /** The render of the view that runs or waits, while its state is "Rendering". */
   job: Job | null;
+  /** Whether the user left the view out of the renders (the shot list). */
+  leftOut: boolean;
 };
 
 export type OpenView = (view: InputFile, render: Artifact | null) => void;
@@ -46,14 +50,14 @@ const STATE_TONE = { "not-rendered": "neutral", rendering: "accent", rendered: "
 const sameState = (a: RenderState, b: RenderState) =>
   a.key === b.key && (a.key !== "rendered" || (b.key === "rendered" && a.version === b.version && a.versions === b.versions)) && (a.key !== "failed" || (b.key === "failed" && a.reason === b.reason));
 export const sameEntry = (a: TileEntry, b: TileEntry) =>
-  a.view === b.view && a.chosen === b.chosen && a.version === b.version && a.versions === b.versions && a.job === b.job && sameState(a.state, b.state);
+  a.view === b.view && a.name === b.name && a.chosen === b.chosen && a.version === b.version && a.versions === b.versions && a.job === b.job && a.leftOut === b.leftOut && sameState(a.state, b.state);
 
 type Picture = { relPath: string; alt: string; dim: boolean };
 
 /** The picture a tile shows: the original, greyed, while rendering; else the chosen render; else none. */
-function pictureOf({ view, chosen, state }: TileEntry): Picture | null {
+function pictureOf({ view, name, chosen, state }: TileEntry): Picture | null {
   if (state.key === "rendering") return isImageName(view.filename) ? { relPath: view.relPath, alt: "", dim: true } : null;
-  return chosen ? { relPath: webOf(chosen), alt: `Render: ${view.filename}`, dim: false } : null;
+  return chosen ? { relPath: webOf(chosen), alt: `Render: ${name}`, dim: false } : null;
 }
 
 /**
@@ -117,7 +121,7 @@ export const RenderTile = memo(
           <button
             type="button"
             onClick={() => onOpen(view, chosen)}
-            aria-label={`Open ${view.filename}`}
+            aria-label={`Open ${entry.name}`}
             aria-describedby={failed ? reasonId : undefined}
             className="block w-full rounded-md"
           >
@@ -131,13 +135,13 @@ export const RenderTile = memo(
           {note && (
             <span className="pointer-events-none absolute left-2 top-2 rounded-full border border-trace-line bg-trace-soft px-2 py-px text-xs text-ink">{note}</span>
           )}
-          {rendering && job && <Progress job={job} name={view.filename} />}
+          {rendering && job && <Progress job={job} name={entry.name} />}
         </div>
         {/* The spaces between the parts keep the tile's text readable as words; neither the block nor the flex row shows them. */}
         <div className="flex items-center gap-2 pb-1 pl-1.5 pr-1 pt-2">
           <div className="min-w-0 flex-1 leading-tight">
-            <p className="truncate text-[13px] font-medium" title={view.filename}>{view.filename}</p>{" "}
-            <p className="figures mt-0.5 truncate text-xs text-ink-faint">{detail}</p>
+            <p className="truncate text-[13px] font-medium" title={entry.name}>{entry.name}</p>{" "}
+            <p className="figures mt-0.5 truncate text-xs text-ink-faint">{entry.leftOut ? `Left out · ${detail}` : detail}</p>
           </div>{" "}
           {!rendering && Boolean(chosen?.meta.hires) && <><Badge tone="good">4K ready</Badge>{" "}</>}
           <Badge tone={STATE_TONE[state.key]}>{state.label}</Badge>

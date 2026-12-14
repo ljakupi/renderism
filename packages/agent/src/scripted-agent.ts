@@ -1,4 +1,4 @@
-import { addMessage, emitEvent, isImageInput, listInputs, updateMessage } from "@renderism/core";
+import { addMessage, emitEvent, isImageInput, listInputs, listViews, updateMessage } from "@renderism/core";
 import { z } from "zod";
 import { projectTools } from "./tools.ts";
 
@@ -16,17 +16,22 @@ const BRIEF = {
 /**
  * The agent's stand-in for the browser test (RENDERISM_STUB_AGENT): a fixed sequence of the
  * project's own tool calls, recorded in the transcript as the real agent's are. It writes the
- * brief, then renders each uploaded view once. No model is asked anything. It is refused while
+ * brief, then renders each included view of the shot list once, in its order. No model is asked anything. It is refused while
  * any real key is set, so its renders can only come from the image model's stand-in.
  */
 export async function runScriptedTurn(projectId: string, signal: AbortSignal): Promise<void> {
   const tools = projectTools(projectId, signal);
   const images = listInputs(projectId).filter(isImageInput);
-  const views = images.filter((input) => input.kind === "snapshot");
+  // The views the user kept in the shot list, in its order; a view left out is not rendered.
+  const filenames = new Map(images.map((input) => [input.relPath, input.filename]));
+  const views = listViews(projectId).filter((view) => view.included && filenames.has(view.relPath));
   const styleReferences = images.filter((input) => input.kind === "reference").slice(0, MAX_STYLE_REFERENCES).map((input) => input.relPath);
 
   if (!views.length) {
-    addMessage({ projectId, role: "assistant", kind: "text", data: { text: "There are no views of your design to render yet. Upload one or more, then ask again." } });
+    const text = images.some((input) => input.kind === "snapshot")
+      ? "Every view is left out of the renders. Include the ones to render in the list of views, then ask again."
+      : "There are no views of your design to render yet. Upload one or more, then ask again.";
+    addMessage({ projectId, role: "assistant", kind: "text", data: { text } });
     return;
   }
 
@@ -34,11 +39,11 @@ export async function runScriptedTurn(projectId: string, signal: AbortSignal): P
   const notRendered: string[] = [];
   for (const view of views) {
     if (signal.aborted) break;
-    const label = viewLabel(view.filename);
+    const label = viewLabel(view.name);
     const render = () => callTool(tools.render_view, {
       source: view.relPath, view_notes: "", style_references: styleReferences, samples: [], fix: undefined, label,
     });
-    if ((await recordToolCall(projectId, "render_view", `Rendering: ${label}`, render, signal)) !== "done") notRendered.push(view.filename);
+    if ((await recordToolCall(projectId, "render_view", `Rendering: ${label}`, render, signal)) !== "done") notRendered.push(filenames.get(view.relPath) ?? view.name);
   }
 
   if (signal.aborted) {
@@ -61,12 +66,9 @@ function closingMessage(viewCount: number, notRendered: string[], briefWritten: 
   return `${brief}${done} ${names} could not be rendered; the reason is shown above.`;
 }
 
-/** render_view takes a short name of the view (at most 80 characters); a file name can be longer. */
+/** render_view takes a short name of the view (at most 80 characters); a name in the shot list can be longer. */
 const MAX_LABEL = 80;
-const viewLabel = (filename: string) => {
-  const name = filename.replace(/\.[^.]+$/, "");
-  return name.length > MAX_LABEL ? `${name.slice(0, MAX_LABEL - 1).trimEnd()}…` : name;
-};
+const viewLabel = (name: string) => (name.length > MAX_LABEL ? `${name.slice(0, MAX_LABEL - 1).trimEnd()}…` : name);
 
 /** Call a tool's handler with its input checked against the tool's own schema, as the agent's calls are. */
 async function callTool<Args>(definition: { inputSchema: z.ZodRawShape; handler: (args: Args, extra: unknown) => Promise<ToolResult> }, input: Args) {

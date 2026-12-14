@@ -3,6 +3,9 @@
 import type { Artifact, InputFile, Job } from "@renderism/core";
 import { failureReason, payloadText } from "./phases.ts";
 
+/** What these decisions need of a view: the image it is rendered from (an upload, or a view of the shot list). */
+type ViewImage = Pick<InputFile, "relPath">;
+
 export type RenderState =
   | { key: "not-rendered"; label: "Not rendered" }
   | { key: "rendering"; label: "Rendering" }
@@ -19,14 +22,14 @@ const isActive = (job: Job) => job.status === "running" || job.status === "queue
 const oldestFirst = <T extends { createdAt: number }>(items: readonly T[]): T[] => [...items].sort((a, b) => a.createdAt - b.createdAt);
 
 /** The view's renders, oldest first. `artifacts` holds every view's records. */
-export function rendersOf(view: InputFile, artifacts: readonly Artifact[]): Artifact[] {
+export function rendersOf(view: ViewImage, artifacts: readonly Artifact[]): Artifact[] {
   return oldestFirst(artifacts.filter((artifact) => artifact.kind === "render" && artifact.meta.source === view.relPath));
 }
 
 export type ViewRenders = { renders: Artifact[]; chosen: Artifact | null; /** The chosen render's place among the renders, from 1; 0 without renders. */ version: number };
 
 /** The view's renders, oldest first, and the chosen one: the one marked final, else the newest. */
-export function viewRenders(view: InputFile, artifacts: readonly Artifact[]): ViewRenders {
+export function viewRenders(view: ViewImage, artifacts: readonly Artifact[]): ViewRenders {
   const renders = rendersOf(view, artifacts);
   const chosen = renders.find((render) => render.meta.final) ?? renders.at(-1) ?? null;
   return { renders, chosen, version: chosen ? renders.indexOf(chosen) + 1 : 0 };
@@ -41,12 +44,12 @@ export function shownRender({ renders, chosen }: ViewRenders, version: number | 
 }
 
 /** The view's render jobs, oldest first; making a 4K version is not one of them. */
-function renderJobsOf(view: InputFile, jobs: readonly Job[]): Job[] {
+function renderJobsOf(view: ViewImage, jobs: readonly Job[]): Job[] {
   return oldestFirst(jobs.filter((job) => job.type === "render.view" && payloadText(job, "source") === view.relPath));
 }
 
 /** The render of the view that runs now, or else the one waiting its turn; null when there is none. */
-export function activeRenderJob(view: InputFile, jobs: readonly Job[]): Job | null {
+export function activeRenderJob(view: ViewImage, jobs: readonly Job[]): Job | null {
   const active = renderJobsOf(view, jobs).filter(isActive);
   return active.find((job) => job.status === "running") ?? active[0] ?? null;
 }
@@ -57,7 +60,7 @@ export function activeRenderJob(view: InputFile, jobs: readonly Job[]): Job | nu
  * place of the chosen version (the one marked final, else the newest) among its renders; and
  * "Not rendered" when it has none. A render that was stopped is neither a failure nor a version.
  */
-export function viewRenderState(view: InputFile, artifacts: readonly Artifact[], jobs: readonly Job[]): RenderState {
+export function viewRenderState(view: ViewImage, artifacts: readonly Artifact[], jobs: readonly Job[]): RenderState {
   const viewJobs = renderJobsOf(view, jobs);
   if (viewJobs.some(isActive)) return { key: "rendering", label: "Rendering" };
 

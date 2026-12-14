@@ -7,6 +7,7 @@ import { z } from "zod";
 import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
 import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE, generateImage, upscaleImage, type Part } from "./nano-banana.ts";
 import { buildRenderText, recordRequest } from "./prompt.ts";
+import { checkRenderSource } from "./render-source.ts";
 
 const box = z.tuple([z.number(), z.number(), z.number(), z.number()]);
 export const renderViewPayload = z.object({
@@ -62,6 +63,8 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     const payload = renderViewPayload.parse(job.payload);
     const projectId = job.projectId;
     const project = requireProject(projectId);
+    // Checked here, where every render is made, so no caller can render a view the user left out.
+    checkRenderSource(projectId, payload.source);
     ensureProjectDirs(projectId);
     const sourcePath = imagePath(projectId, payload.source);
 
@@ -143,8 +146,11 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
   });
 }
 
-export const renderView = (projectId: string, payload: z.input<typeof renderViewPayload>) =>
-  runJob<RenderResult>({ projectId, type: "render.view", payload }).then((r) => r.result);
+/** Render one view. A source that may not be rendered is refused before a job is recorded, so no failed render shows. */
+export async function renderView(projectId: string, payload: z.input<typeof renderViewPayload>): Promise<RenderResult> {
+  checkRenderSource(projectId, payload.source);
+  return (await runJob<RenderResult>({ projectId, type: "render.view", payload })).result;
+}
 
 /**
  * The 4K version of a render for download. Made once, on the user's request, and kept:

@@ -53,6 +53,8 @@ export function reduce(state: ViewState, action: Action): ViewState {
       return { ...state, inputs: upsert(state.inputs, action.input, "end") };
     case "input.deleted":
       return { ...state, inputs: state.inputs.filter((i) => i.id !== action.inputId) };
+    case "views.updated":
+      return { ...state, views: action.views };
     case "cost.updated":
       return { ...state, cost: action.cost };
     case "project.updated":

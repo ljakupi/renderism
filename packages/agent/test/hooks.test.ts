@@ -59,7 +59,8 @@ test("project state block lists the facts the agent needs", () => {
   assert.match(block, /^<project_state>\ntitle: Casa Uno\nstart: not chosen\n/);
   assert.match(block, /building type: house/);
   assert.match(block, /scene file: none/);
-  assert.match(block, /views of the design \(snapshots\):\n  - inputs\/[0-9a-f]{8}-front_view\.jpg \(1 kB\)/);
+  // Issue #39: the views are listed as the shot list, each by its name with its file (packages/agent/test/shot-list.test.ts).
+  assert.match(block, /^.*Front view.*inputs\/[0-9a-f]{8}-front_view\.jpg.*$|^.*inputs\/[0-9a-f]{8}-front_view\.jpg.*Front view.*$/m);
   assert.match(block, /style references \(other buildings, look only\):\n  - inputs\/[0-9a-f]{8}-mood\.jpg/);
   assert.match(block, /model and CAD files \(cannot be opened yet\):\n  - inputs\/[0-9a-f]{8}-ground\.ifc \(3 kB\)/);
   assert.match(block, /render brief, scene: not written yet/);

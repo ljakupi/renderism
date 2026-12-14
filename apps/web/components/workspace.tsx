@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import type { Artifact, InputFile } from "@renderism/core";
+import type { Artifact, InputFile, View, ViewGroup } from "@renderism/core";
 import { navigate, useAddress, type Destination } from "@/lib/address";
 import { api, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
 import { deliveryRows, fourKInProgress } from "@/lib/deliver";
@@ -11,6 +11,7 @@ import { phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
 import { shownRender, viewRenders, viewRenderState, type RenderState } from "@/lib/render-states";
 import type { ProjectState } from "@/lib/state";
 import { reduce, type Action, type ViewState } from "@/lib/store";
+import { movedOrder, orderedUploads } from "@/lib/shot-list";
 import { createUploads } from "@/lib/uploads";
 import { Chat, RunningJobMessage, type ChatAbout, type ChatState } from "./chat";
 import { DeliverCanvas } from "./deliver";
@@ -28,7 +29,7 @@ import { ToolRail } from "./tool-rail";
 import { TopBar } from "./top-bar";
 import { cx } from "./ui";
 import type { ZoomControls } from "./view-frame";
-import { stateLine, viewRows, ViewsPanel } from "./views-panel";
+import { stateLine, viewRows, ViewsPanel, type ShotListActions } from "./views-panel";
 
 // Most visits never open one view on its own, so its code loads when it is first shown.
 const OneView = dynamic(() => import("./one-view").then((module) => module.OneView), {
@@ -99,6 +100,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const choosers = useRef<FileChoosersHandle>(null);
   const [modelError, setModelError] = useState("");
   const [lookError, setLookError] = useState("");
+  const [listError, setListError] = useState("");
   const projectId = initial.project.id;
 
   useEffect(() => {
@@ -136,7 +138,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     };
   }, [projectId]);
 
-  const { project, inputs, artifacts, jobs } = state;
+  const { project, inputs, artifacts, jobs, views: shotList } = state;
 
   // Adding files settles how a project that has not said so yet starts: from an existing design.
   const startMode = useRef(project.startMode);
@@ -160,15 +162,17 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const referencesAdding = useSyncExternalStore(uploads.subscribe, addingReferences, () => false);
   const addReferences = useCallback((files: File[]) => uploads.add(files, "reference"), [uploads]);
   const groups = useMemo(() => groupRenders(artifacts, inputs), [artifacts, inputs]);
-  const views = useMemo(() => inputs.filter((input) => input.kind === "snapshot"), [inputs]);
+  // The views of the design, in the order of the shot list, and each one's place in it by its upload.
+  const views = useMemo(() => orderedUploads(inputs, shotList), [inputs, shotList]);
+  const listed = useMemo(() => new Map(shotList.flatMap((view): [string, View][] => (view.inputId ? [[view.inputId, view]] : []))), [shotList]);
   const references = useMemo(() => inputs.filter((input) => input.kind === "reference"), [inputs]);
   const previews = useMemo(() => artifacts.filter((artifact) => artifact.kind === "preview"), [artifacts]);
   // Job progress arrives many times a second; the panel only changes when a view's line of state does.
   const states = useMemo(() => views.map((view) => viewRenderState(view, artifacts, jobs)), [views, artifacts, jobs]);
   const linesKey = useMemo(() => states.map(stateLine).join("\n"), [states]);
-  const rows = useMemo(() => viewRows(views, groups, linesKey.split("\n")), [views, groups, linesKey]);
+  const rows = useMemo(() => viewRows(views, groups, linesKey.split("\n"), listed), [views, groups, linesKey, listed]);
   const selected = views.some((view) => view.id === viewId) ? viewId : null;
-  const delivery = useMemo(() => deliveryRows(groups, views), [groups, views]);
+  const delivery = useMemo(() => deliveryRows(groups, shotList), [groups, shotList]);
   // Job progress arrives many times a second; Deliver only changes when the set of 4K files being made does.
   const fourKKey = fourKInProgress(jobs).join("\n");
   const fourKMaking = useMemo(() => new Set(fourKKey ? fourKKey.split("\n") : []), [fourKKey]);
@@ -189,11 +193,12 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const stateKey = JSON.stringify(states[oneViewIndex] ?? null);
   // Taken anew only when what it says changes; an object with the same content may stay in its place.
   const oneViewState = useMemo((): RenderState | null => states[oneViewIndex] ?? null, [stateKey]);
+  const oneViewName = oneViewView ? listed.get(oneViewView.id)?.name : undefined;
   const oneViewRenders = useMemo(() => (oneViewView ? viewRenders(oneViewView, artifacts) : null), [oneViewView, artifacts]);
   const oneViewEntry = useMemo((): OneViewEntry | null => {
     if (!oneViewView || !oneViewState || !oneViewRenders) return null;
-    return { view: oneViewView, state: oneViewState, ...oneViewRenders };
-  }, [oneViewView, oneViewState, oneViewRenders]);
+    return { view: oneViewView, name: oneViewName ?? oneViewView.filename, state: oneViewState, ...oneViewRenders };
+  }, [oneViewView, oneViewName, oneViewState, oneViewRenders]);
   const shown = oneViewEntry ? shownRender(oneViewEntry, version) : null;
 
   // Read when a view is opened, so the handlers given to every tile stay the same while renders arrive.
@@ -231,7 +236,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     (id: string) => hrefFor(phase === "render" ? { phase, view: id, one: true, version: null } : { view: id }),
     [phase, hrefFor],
   );
-  const aboutView = oneViewEntry?.view.filename;
+  const aboutView = oneViewEntry?.name;
   const aboutVersion = oneViewEntry && shown ? oneViewEntry.renders.indexOf(shown) + 1 : 0;
   const aboutRender = shown?.relPath;
   const about = useMemo(
@@ -271,7 +276,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
       else if (tool.id === "download" && phase === "deliver") {
         // Deliver saves the selected row under its readable name; never its 4K file.
         const viewId = selectedInAddress();
-        const row = delivery.find((candidate) => candidate.view?.id === viewId);
+        const row = delivery.find((candidate) => candidate.view?.inputId === viewId);
         if (row) saveFile(fileUrl(projectId, webOf(row.group.chosen)), row.name);
       } else if (tool.id === "download") {
         const render = oneViewEntry ? shown : selectedGroup?.chosen;
@@ -299,7 +304,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
       if (!tool) return;
       // Deliver's download depends on the selection only, which is read from the address (above).
       const deliverDownload = phase === "deliver" && tool.id === "download";
-      if (deliverDownload ? !delivery.some((row) => row.view?.id === selectedInAddress()) : unavailable[tool.id]) return;
+      if (deliverDownload ? !delivery.some((row) => row.view?.inputId === selectedInAddress()) : unavailable[tool.id]) return;
       event.preventDefault();
       applyTool(tool);
     };
@@ -327,6 +332,49 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     };
   }, [openImage, removeInput]);
 
+  // Changes to the shot list: the answer is put in the page at once; the event that follows says the same.
+  const latestList = useRef(shotList);
+  useEffect(() => {
+    latestList.current = shotList;
+  }, [shotList]);
+  // New orders are sent one after another: two requests in flight could arrive in the other order
+  // and leave the first move stored last.
+  const orderSent = useRef<Promise<unknown>>(Promise.resolve());
+  const listActions = useMemo((): ShotListActions => {
+    const call = changer(setListError);
+    const patch = (listId: string, json: { name?: string; group?: ViewGroup; included?: boolean }) =>
+      call(async () => {
+        const { view } = await api<{ view: View }>(`/api/views/${listId}`, { method: "PATCH", json });
+        dispatch({ type: "views.updated", views: latestList.current.map((candidate) => (candidate.id === view.id ? view : candidate)) });
+      });
+    return {
+      rename: (listId, name) => patch(listId, { name }),
+      setGroup: (listId, group) => void patch(listId, { group }),
+      setIncluded: (listId, included) => void patch(listId, { included }),
+      move: (listId, step) => {
+        const before = latestList.current;
+        const order = movedOrder(before, listId, step);
+        if (!order) return;
+        // Shown at once, and the next move starts from it, so quick clicks each move the view a place.
+        const byId = new Map(before.map((view) => [view.id, view]));
+        const moved = order.flatMap((id) => byId.get(id) ?? []);
+        latestList.current = moved;
+        dispatch({ type: "views.updated", views: moved });
+        const sent = orderSent.current.then(() =>
+          call(async () => {
+            await api(`/api/projects/${projectId}/views`, { method: "PATCH", json: { order } });
+          }),
+        );
+        orderSent.current = sent;
+        void sent.then((stored) => {
+          if (stored || latestList.current !== moved) return;
+          latestList.current = before;
+          dispatch({ type: "views.updated", views: before });
+        });
+      },
+    };
+  }, [projectId]);
+
   const lookActions = useMemo((): ReferenceActions => {
     const call = changer(setLookError);
     return { open: openImage, remove: (input: InputFile) => call(() => removeInput(input)), choose: () => choosers.current?.chooseReferences() };
@@ -352,15 +400,17 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
 
       <div className="flex min-h-0 flex-1">
         <ToolRail tools={phaseTools(phase)} mode={mode} assistantOpen={assistantOpen} on={railOn} unavailable={unavailable} onUse={applyTool} />
-        <ViewsPanel projectId={projectId} rows={rows} selected={oneViewView?.id ?? selected} open={viewsOpen} onToggle={toggleViews} hrefFor={hrefFor} viewHref={viewHref} />
+        <ViewsPanel projectId={projectId} rows={rows} selected={oneViewView?.id ?? selected} open={viewsOpen} onToggle={toggleViews} hrefFor={hrefFor} viewHref={viewHref} actions={listActions} error={listError} />
 
         <div className="relative flex min-w-0 flex-1">
           <main className={cx("min-w-0 flex-1 overflow-y-auto px-6 py-5", empty && "drafting-grid", oneViewEntry && "flex flex-col")}>
-            {phase === "model" && <ModelCanvas project={project} inputs={inputs} previews={previews} uploads={uploads} actions={modelActions} error={modelError} />}
+            {phase === "model" && <ModelCanvas project={project} inputs={inputs} views={views} listed={listed} previews={previews} uploads={uploads} actions={modelActions} error={modelError} />}
             {phase === "look" && (
               <LookCanvas
                 project={project}
                 views={views}
+                listed={listed}
+                onSortView={listActions.setGroup}
                 references={references}
                 groups={groups}
                 uploads={uploads}
@@ -375,6 +425,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
               <RenderCanvas
                 projectId={projectId}
                 views={views}
+                listed={listed}
                 artifacts={artifacts}
                 jobs={jobs}
                 states={states}

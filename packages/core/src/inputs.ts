@@ -7,6 +7,7 @@ import { newId, now } from "./ids.ts";
 import { ensureProjectDirs, removeThumbnails, resolveInProject } from "./paths.ts";
 import { requireProject, touchProject } from "./projects.ts";
 import type { InputFile } from "./types.ts";
+import { refreshViews } from "./views.ts";
 
 const safeName = (filename: string) =>
   filename.normalize("NFKD").replace(/[^\w.\-]+/g, "_").replace(/^\.+/, "").slice(-120) || "file";
@@ -32,6 +33,7 @@ export function saveInput(projectId: string, file: { filename: string; mime: str
   db().insert(schema.inputs).values(input).run();
   touchProject(projectId);
   emitEvent(projectId, { type: "input.created", input });
+  refreshViews(projectId);
   return input;
 }
 
@@ -45,6 +47,7 @@ export function setInputKind(inputId: string, kind: InputKind): InputFile {
   const input = db().select().from(schema.inputs).where(eq(schema.inputs.id, inputId)).get();
   if (!input) throw new Error("input not found");
   emitEvent(input.projectId, { type: "input.created", input });
+  refreshViews(input.projectId);
   return input;
 }
 
@@ -67,4 +70,5 @@ export function deleteInput(inputId: string) {
   removeThumbnails(input.projectId, input.relPath);
   db().delete(schema.inputs).where(eq(schema.inputs.id, inputId)).run();
   emitEvent(input.projectId, { type: "input.deleted", inputId });
+  refreshViews(input.projectId);
 }

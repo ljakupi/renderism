@@ -2,6 +2,12 @@
 import { readFileSync } from "node:fs";
 import { SAMPLE_VIEWS, sampleViewPath, expect, pngSize, test } from "./support/harness.ts";
 
+/**
+ * A view's file name as the page may show it: the file name, or its name in the shot list (issue
+ * #39: "street-side.jpg" is "Street side").
+ */
+const shown = (file: string) => new RegExp(file.replace(/\.[^.]+$/, "").split(/[-_ ]+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[-_ ]+"), "i");
+
 test("whole flow: create a project, add the sample views in Model, start the renders in Look, see them in Render, open one view, compare, download 4K", async ({ page }) => {
   // Create a project.
   await page.goto("/");
@@ -26,7 +32,7 @@ test("whole flow: create a project, add the sample views in Model, start the ren
   await (await chooser).setFiles(SAMPLE_VIEWS.map(sampleViewPath));
   const sheet = page.getByRole("main").getByRole("list", { name: /^Views\b/i });
   for (const name of SAMPLE_VIEWS) {
-    const image = sheet.getByRole("listitem").filter({ hasText: name }).locator("img").first();
+    const image = sheet.getByRole("listitem").filter({ hasText: shown(name) }).locator("img").first();
     await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { message: `${name} is shown on the contact sheet` }).toBe(true);
   }
 

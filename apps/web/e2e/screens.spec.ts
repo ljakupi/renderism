@@ -2,6 +2,12 @@
 // a browser test for a new interface criterion.
 import { expect, seedProject, test } from "./support/harness.ts";
 
+/**
+ * A view's file name as the page may show it: the file name, or its name in the shot list (issue
+ * #39: "street-side.jpg" is "Street side").
+ */
+const shown = (file: string) => new RegExp(file.replace(/\.[^.]+$/, "").split(/[-_ ]+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[-_ ]+"), "i");
+
 test("projects list: a project is listed and opens", async ({ page, request }) => {
   const project = await seedProject(request, { title: "Listed project" });
   await page.goto("/");
@@ -20,7 +26,7 @@ test("Model: the added views are shown on the contact sheet", async ({ page, req
   await expect(main.getByRole("heading", { name: "Model", exact: true })).toBeVisible();
   const sheet = main.getByRole("list", { name: /^Views\b/i });
   for (const name of ["street-side.jpg", "from-above.jpg"]) {
-    await expect(sheet.getByRole("listitem").filter({ hasText: name }).locator("img").first()).toBeVisible();
+    await expect(sheet.getByRole("listitem").filter({ hasText: shown(name) }).locator("img").first()).toBeVisible();
   }
 });
 

@@ -5,7 +5,7 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { Artifact } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
 import { api, fileUrl, saveFile } from "@/lib/client";
-import { fourKName, fourKOf, viewName, type DeliveryRow, type FourK } from "@/lib/deliver";
+import { fourKName, fourKOf, type DeliveryRow, type FourK } from "@/lib/deliver";
 import { failureReason, UNREADABLE_IMAGE } from "@/lib/phases";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { PRICE_4K, webOf } from "./renders";
@@ -66,7 +66,7 @@ export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notR
                 key={row.group.source}
                 projectId={projectId}
                 row={row}
-                current={row.view !== undefined && row.view.id === selected}
+                current={row.view !== undefined && row.view.inputId === selected}
                 eager={index < EAGER}
                 hrefFor={hrefFor}
                 fourK={fourK}
@@ -91,7 +91,7 @@ export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notR
               <li key={view.id} className="flex items-center gap-3 px-1 py-2 text-[13px]">
                 <Thumbnail key={view.thumbnail} projectId={projectId} relPath={view.thumbnail} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-ink" title={view.name}>{viewName(view.name)}</span>
+                  <span className="block truncate font-medium text-ink" title={view.name}>{view.name}</span>
                   {/* "Not rendered" would repeat the heading; a render running or failed is worth saying. */}
                   {view.state !== "Not rendered" && <span className="block truncate text-xs text-ink-faint">{view.state}</span>}
                 </span>
@@ -130,12 +130,12 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK }: Row
         <span className="flex items-center gap-3">
           <Thumbnail key={webOf(chosen)} projectId={projectId} relPath={webOf(chosen)} eager={eager} />
           <span className="min-w-0 flex-1">
-            {view ? (
+            {view?.inputId ? (
               <a
-                href={hrefFor({ view: view.id })}
+                href={hrefFor({ view: view.inputId })}
                 onClick={followInPlace}
                 aria-current={current ? "true" : undefined}
-                title={view.filename}
+                title={title}
                 className={cx("block max-w-full truncate font-medium hover:text-accent", current ? "text-accent" : "text-ink")}
               >
                 {title}

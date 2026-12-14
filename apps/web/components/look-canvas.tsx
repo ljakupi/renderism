@@ -2,21 +2,27 @@
 
 import { CircleAlert } from "lucide-react";
 import { memo, useMemo, useRef, useState } from "react";
-import type { InputFile, Project } from "@renderism/core";
+import type { InputFile, Project, View, ViewGroup } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
 import { api, count, fileUrl, money, thumbUrl } from "@/lib/client";
 import { useItemImageWidth } from "@/lib/image-width";
 import { FIRST_RENDERS_USD_PER_VIEW, lookSummary, rendersToJudge, type RenderedView } from "@/lib/look";
+import { groupLabel, groupRun, hasBothGroups } from "@/lib/shot-list";
 import type { Uploads } from "@/lib/uploads";
 import { BriefDialog } from "./brief-dialog";
+import { GroupChoices } from "./group-choice";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { ReferencePhotos, type ReferenceActions } from "./references";
 import { webOf, type RenderGroup } from "./renders";
-import { Button, ErrorNote } from "./ui";
+import { Button, cx, ErrorNote } from "./ui";
 
 type Props = {
   project: Project;
+  /** The views of the design, in the order of the shot list, and each one's place in it by its upload. */
   views: InputFile[];
+  listed: ReadonlyMap<string, View>;
+  /** Mark a view of the shot list (by its id there) as outside or inside. */
+  onSortView: (listId: string, group: ViewGroup) => void;
   references: InputFile[];
   groups: RenderGroup[];
   uploads: Uploads;
@@ -32,13 +38,31 @@ type Props = {
  * what comes back (the renders to judge the look on, or the action that starts the first renders).
  * Choices, approving a look and the outside and inside looks are added to these columns by their issues.
  */
-export const LookCanvas = memo(function LookCanvas({ project, views, references, groups, uploads, actions, error, agentRunning, hrefFor }: Props) {
+export const LookCanvas = memo(function LookCanvas({ project, views: allViews, listed, onSortView, references, groups, uploads, actions, error, agentRunning, hrefFor }: Props) {
   const hasBrief = Boolean(project.briefLook || project.briefScene || project.briefViews);
+  // Each view with its place in the shot list; a view whose place has not arrived yet counts as included and not sorted.
+  const places = useMemo(
+    () => allViews.map((view) => {
+      const place = listed.get(view.id);
+      return { view, listId: place?.id ?? null, name: place?.name ?? view.filename, group: place?.group ?? null, included: place?.included ?? true };
+    }),
+    [allViews, listed],
+  );
+  // With outside and inside views, Look is about one group at a time; neither waits for the other.
+  const both = hasBothGroups(places);
+  const [chosenGroup, setChosenGroup] = useState<ViewGroup>("exterior");
+  const group = both ? chosenGroup : null;
+  const run = useMemo(() => groupRun(places, group), [places, group]);
+  const views = useMemo(() => (group ? places.filter((place) => place.group === group).map((place) => place.view) : allViews), [places, allViews, group]);
   // Every view that has a render; renders of a view that was removed or turned into a reference photo are left out.
   const rendered = useMemo(() => rendersToJudge(views, groups, Infinity), [views, groups]);
   return (
     <>
-      <PhaseHeader title="Look" lead="How the renders look: the light, the materials and the mood, the same in every view." />
+      <PhaseHeader
+        title="Look"
+        lead="How the renders look: the light, the materials and the mood, the same in every view."
+        actions={both ? <GroupSwitch group={chosenGroup} onChange={setChosenGroup} /> : undefined}
+      />
       {error && <div className="mb-4"><ErrorNote>{error}</ErrorNote></div>}
       <div className="@container">
         {/*
@@ -63,8 +87,10 @@ export const LookCanvas = memo(function LookCanvas({ project, views, references,
                 next="Add the views of your design in Model first, then start the first renders here."
                 action={<PhaseLink href={hrefFor({ phase: "model" })}>Add views in Model</PhaseLink>}
               />
+            ) : rendered.length === 0 && run.unsorted.length > 0 ? (
+              <SortFirst unsorted={run.unsorted} onSortView={onSortView} />
             ) : rendered.length === 0 ? (
-              <StartRenders projectId={project.id} views={views.length} references={references.length} agentRunning={agentRunning} />
+              <StartRenders projectId={project.id} views={run.views.length} group={group} references={references.length} agentRunning={agentRunning} />
             ) : (
               <RendersToJudge projectId={project.id} rendered={rendered} hrefFor={hrefFor} />
             )}
@@ -98,17 +124,64 @@ function LookInALine({ project, agentRunning }: { project: Project; agentRunning
   );
 }
 
-type StartProps = { projectId: string; views: number; references: number; agentRunning: boolean };
+type Unsorted = { listId: string | null; name: string; group: ViewGroup | null };
+
+/**
+ * With outside and inside views, each group gets its own look and its own renders, so a view that
+ * is neither yet must be marked before either group's renders can start.
+ */
+function SortFirst({ unsorted, onSortView }: { unsorted: Unsorted[]; onSortView: (listId: string, group: ViewGroup) => void }) {
+  return (
+    <section aria-labelledby="sort-first-heading" className="rounded-2xl border border-line bg-surface px-4 py-3.5">
+      <h3 id="sort-first-heading" className="text-[14px] text-ink">
+        {unsorted.length === 1 ? "Mark one view as outside or inside" : <>Mark <span className="figures">{unsorted.length}</span> views as outside or inside</>}
+      </h3>
+      <p className="mt-1 text-[13px] text-ink-soft">Outside and inside views each get their own look, so the renders start once every view is in one of them.</p>
+      <ul className="mt-3 divide-y divide-line">
+        {unsorted.map((view) => (
+          <li key={view.listId ?? view.name} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2">
+            <span className="min-w-0 truncate text-[13px] font-medium text-ink" title={view.name}>{view.name}</span>
+            {view.listId && <GroupChoices name={view.name} group={view.group} onChoose={(group) => view.listId && onSortView(view.listId, group)} />}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Outside or inside, in the heading of Look, for a project that has both. */
+function GroupSwitch({ group, onChange }: { group: ViewGroup; onChange: (group: ViewGroup) => void }) {
+  const option = "rounded-md px-3 py-1 text-[13px]";
+  return (
+    <div role="group" aria-label="Outside or inside views" className="inline-flex shrink-0 rounded-lg bg-sunken p-0.5">
+      {(["exterior", "interior"] as const).map((candidate) => (
+        <button
+          key={candidate}
+          type="button"
+          aria-pressed={candidate === group}
+          onClick={() => onChange(candidate)}
+          className={cx(option, candidate === group ? "bg-surface font-medium text-ink ring-1 ring-line" : "text-ink-soft hover:text-ink")}
+        >
+          {groupLabel(candidate)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type StartProps = { projectId: string; views: number; group: ViewGroup | null; references: number; agentRunning: boolean };
 
 /** The action that starts the first renders: the page's one primary button, with what it costs. */
-function StartRenders({ projectId, views, references, agentRunning }: StartProps) {
+function StartRenders({ projectId, views, group, references, agentRunning }: StartProps) {
+  const noun = group ? `${groupLabel(group).toLowerCase()} view` : "view";
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
 
   async function start() {
     setError("");
     setStarting(true);
-    const text = `Make photoreal renders of ${views === 1 ? "my uploaded view" : `my ${views} uploaded views`}${references ? ", in the style of my reference images" : ""}.`;
+    const kind = group ? groupLabel(group).toLowerCase() : "uploaded";
+    const text = `Make photoreal renders of ${views === 1 ? `my ${kind} view` : `my ${views} ${kind} views`}${references ? ", in the style of my reference images" : ""}.`;
     await api(`/api/projects/${projectId}/chat`, { method: "POST", json: { text } }).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     setStarting(false);
   }
@@ -117,13 +190,17 @@ function StartRenders({ projectId, views, references, agentRunning }: StartProps
     <div className="space-y-3">
       <div className="rounded-2xl border border-line bg-surface px-4 py-3.5">
         <p className="text-[14px] text-ink">
-          {count(views, "view", "views")}
+          {count(views, noun, `${noun}s`)}
           {references ? ` and ${count(references, "reference photo", "reference photos")}` : ""} ready.
         </p>
-        <p className="mt-1 text-[13px] text-ink-soft">
-          {views === 1 ? "The assistant studies it, settles its look and renders it." : "The assistant studies them, settles one look for all of them and renders each view."}
-        </p>
-        {agentRunning ? (
+        {views > 0 && (
+          <p className="mt-1 text-[13px] text-ink-soft">
+            {views === 1 ? "The assistant studies it, settles its look and renders it." : "The assistant studies them, settles one look for all of them and renders each view."}
+          </p>
+        )}
+        {views === 0 ? (
+          <p className="mt-3 text-[13px] text-ink">Every view is left out of the renders. Include the views to render in the list of views.</p>
+        ) : agentRunning ? (
           <p className="mt-3 text-[13px] text-ink">The assistant is working. Once it has finished, the first renders can be started here.</p>
         ) : (
           <Button variant="primary" className="mt-3" busy={starting} onClick={start}>
