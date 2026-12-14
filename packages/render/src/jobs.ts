@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
-  addArtifact, addCost, checkBudget, clearViewReview, ensureProjectDirs, getArtifactByPath, listArtifacts, listArtifactsOfKind, newId, registerJobHandler, requireProject,
-  resolveInProject, runJob, updateArtifactMeta, type Artifact, type Job,
+  addArtifact, addCost, checkBudget, clearViewReview, ensureProjectDirs, FailureWithReason, getArtifactByPath, listArtifacts, listArtifactsOfKind, newId, reasonOf,
+  registerJobHandler, requireProject, resolveInProject, runJob, updateArtifactMeta, type Artifact, type Job,
 } from "@renderism/core";
 import { z } from "zod";
 import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
@@ -38,11 +38,35 @@ export const IMAGE_FILE = /\.(png|jpe?g|webp|avif|heic)$/i;
 /** Absolute path of a project image, or an error the agent can act on. */
 export function imagePath(projectId: string, relPath: string): string {
   if (!IMAGE_DIRS.test(relPath) || !IMAGE_FILE.test(relPath)) {
-    throw new Error(`${relPath} is not an image in inputs/, renders/, previews/ or panoramas/`);
+    throw new FailureWithReason(`${relPath} is not an image in inputs/, renders/, previews/ or panoramas/`,
+      "A file this needed is not one of the project's images. Ask the assistant to try again.");
   }
   const full = resolveInProject(projectId, relPath);
-  if (!existsSync(full)) throw new Error(`${relPath} does not exist in this project`);
+  if (!existsSync(full)) {
+    throw new FailureWithReason(`${relPath} does not exist in this project`,
+      "An image this needed is no longer in the project. Add the view again in Model, then try again.");
+  }
   return full;
+}
+
+/** What the architect is told when an image file of the project cannot be decoded. */
+const UNREADABLE_IMAGE = "The image could not be read. Export the view again as JPEG or PNG, add it in Model and try again.";
+
+/** Reading an image of the project; a file that cannot be decoded fails with a reason the architect can act on. */
+async function readable<T>(reading: Promise<T>): Promise<T> {
+  try {
+    return await reading;
+  } catch (error) {
+    if (reasonOf(error)) throw error;
+    throw new FailureWithReason(error instanceof Error ? error.message : String(error), UNREADABLE_IMAGE, { cause: error });
+  }
+}
+
+/** A job's payload, checked; a payload that does not fit was put together wrongly by its caller (the assistant). */
+function parsePayload<T>(schema: z.ZodType<T>, payload: unknown): T {
+  const parsed = schema.safeParse(payload);
+  if (parsed.success) return parsed.data;
+  throw new FailureWithReason(parsed.error.message, "The assistant asked for this in a way the app could not use. Ask the assistant to try again.");
 }
 
 /** The browser-sized JPEG that is written next to every full-size render. */
@@ -60,7 +84,7 @@ export type GenerateImage = typeof generateImage;
 export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
   const generate = options.generate ?? generateImage;
   registerJobHandler("render.view", async (job: Job, ctx): Promise<RenderResult> => {
-    const payload = renderViewPayload.parse(job.payload);
+    const payload = parsePayload(renderViewPayload, job.payload);
     const projectId = job.projectId;
     const project = requireProject(projectId);
     // Checked here, where every render is made, so no caller can render a view the user left out.
@@ -73,24 +97,27 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
       scene: project.briefScene, look: project.briefLook, viewNotes: payload.viewNotes,
       styleReferences: payload.styleReferences.length, samples: payload.samples.map((s) => s.what), fixProblems: payload.fix?.problems,
     });
-    const parts: Part[] = [{ text: text.main }, { image: await encodeImage(sourcePath, { maxEdge: 1920, quality: 95 }) }];
+    const parts: Part[] = [{ text: text.main }, { image: await readable(encodeImage(sourcePath, { maxEdge: 1920, quality: 95 })) }];
     if (text.style) {
       parts.push({ text: text.style });
-      for (const ref of payload.styleReferences) parts.push({ image: await encodeImage(imagePath(projectId, ref), { maxEdge: 1280, quality: 88 }) });
+      for (const ref of payload.styleReferences) parts.push({ image: await readable(encodeImage(imagePath(projectId, ref), { maxEdge: 1280, quality: 88 })) });
     }
     if (text.samples) {
       parts.push({ text: text.samples });
       for (const sample of payload.samples) {
         const from = imagePath(projectId, sample.from);
-        const crop = await boxSize(from, sample.box as Box);
+        const crop = await readable(boxSize(from, sample.box as Box));
         if (Math.min(crop.width, crop.height) < MIN_CROP_PX) {
-          throw new Error(`The reference crop "${sample.what.slice(0, 60)}" is only ${crop.width}x${crop.height} px, too small to carry a material or an object. Choose a larger box (at least ${MIN_CROP_PX} px on each side; the render is ${(await imageSize(from)).width} px wide).`);
+          throw new FailureWithReason(
+            `The reference crop "${sample.what.slice(0, 60)}" is only ${crop.width}x${crop.height} px, too small to carry a material or an object. Choose a larger box (at least ${MIN_CROP_PX} px on each side; the render is ${(await readable(imageSize(from))).width} px wide).`,
+            "One of the samples the assistant picked from another render was too small to use. Ask the assistant to try again.",
+          );
         }
-        parts.push({ image: await encodeImage(from, { maxEdge: 1024, minEdge: 512, quality: 92, box: sample.box as Box }) });
+        parts.push({ image: await readable(encodeImage(from, { maxEdge: 1024, minEdge: 512, quality: 92, box: sample.box as Box })) });
       }
     }
     if (text.fix && payload.fix) {
-      parts.push({ text: text.fix }, { image: await encodeImage(imagePath(projectId, payload.fix.render), { maxEdge: 1568, quality: 90 }) });
+      parts.push({ text: text.fix }, { image: await readable(encodeImage(imagePath(projectId, payload.fix.render), { maxEdge: 1568, quality: 90 })) });
     }
 
     ctx.progress(0.15, "Rendering (about 20 seconds)");
@@ -128,14 +155,17 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
   });
 
   registerJobHandler("render.upscale", async (job: Job, ctx): Promise<UpscaleResult> => {
-    const payload = renderUpscalePayload.parse(job.payload);
+    const payload = parsePayload(renderUpscalePayload, job.payload);
     const projectId = job.projectId;
     const artifact = getArtifactByPath(projectId, payload.render);
-    if (!artifact || artifact.kind !== "render") throw new Error(`${payload.render} is not a render of this project`);
+    if (!artifact || artifact.kind !== "render") {
+      throw new FailureWithReason(`${payload.render} is not a render of this project`,
+        "The picture to enlarge is not one of the project's renders. Choose a render in Render, then try again.");
+    }
     const full = imagePath(projectId, payload.render);
 
     ctx.progress(0.1, `Making the ${DELIVERY_SIZE} version (about half a minute)`);
-    const generated = await upscaleImage({ data: readFileSync(full).toString("base64"), mimeType: "image/png", ...(await imageSize(full)) }, { size: DELIVERY_SIZE, signal: ctx.signal });
+    const generated = await upscaleImage({ data: readFileSync(full).toString("base64"), mimeType: "image/png", ...(await readable(imageSize(full))) }, { size: DELIVERY_SIZE, signal: ctx.signal });
     addCost(projectId, { provider: "gemini", kind: "upscale", amountUsd: ESTIMATED_PRICE_USD[DELIVERY_SIZE], meta: { estimated: true, model: IMAGE_MODEL, size: DELIVERY_SIZE, usage: generated.usage } });
 
     const relPath = payload.render.replace(/\.png$/, `.${DELIVERY_SIZE.toLowerCase()}.png`);
