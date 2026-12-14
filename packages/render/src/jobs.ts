@@ -52,7 +52,11 @@ export function imagePath(projectId: string, relPath: string): string {
 /** What the architect is told when an image file of the project cannot be decoded. */
 const UNREADABLE_IMAGE = "The image could not be read. Export the view again as JPEG or PNG, add it in Model and try again.";
 
-/** Reading an image of the project; a file that cannot be decoded fails with a reason the architect can act on. */
+/**
+ * Reading an image of the project; a file that cannot be decoded fails with a reason the architect
+ * can act on. Errors that already say what went wrong (a missing file, a box the assistant got wrong)
+ * keep their own sentence.
+ */
 async function readable<T>(reading: Promise<T>): Promise<T> {
   try {
     return await reading;
