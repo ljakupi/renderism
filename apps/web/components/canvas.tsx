@@ -3,6 +3,7 @@
 import { ArrowRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { followInPlace } from "@/lib/address";
+import { coverageLine, type RenderCoverage } from "@/lib/render-states";
 
 /** The page title of a phase, with one line on what the phase is for; `aside` is a figure beside it, `actions` its controls. */
 export function PhaseHeader({ title, lead, aside, actions }: { title: string; lead: ReactNode; aside?: ReactNode; actions?: ReactNode }) {
@@ -39,5 +40,28 @@ export function EmptyPhase({ holds, next, action }: { holds: string; next: strin
         {action && <> {action}</>}
       </span>
     </p>
+  );
+}
+
+/** A sentence with its numbers set in the figures cut. */
+function WithFigures({ text }: { text: string }) {
+  return text.split(/(\d+)/).map((part, index) => (index % 2 === 1 ? <span key={index} className="figures">{part}</span> : part));
+}
+
+/**
+ * How many views have a render out of how many there are ("8 of 20 views have a render."), and,
+ * when `href` is given, the way to the views without one.
+ */
+export function Coverage({ coverage, href }: { coverage: RenderCoverage; href: string | null }) {
+  return (
+    <>
+      <WithFigures text={coverageLine(coverage)} />
+      {href && (
+        <>
+          {" "}
+          <PhaseLink href={href}>Show the views without a render</PhaseLink>
+        </>
+      )}
+    </>
   );
 }

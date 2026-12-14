@@ -178,6 +178,9 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   );
   const approval = useMemo(() => approvalCount(shotList), [shotList]);
   const linesKey = useMemo(() => states.map(stateLine).join("\n"), [states]);
+  // Look needs only where each view stands, not its progress.
+  const keysKey = states.map((state) => state.key).join("\n");
+  const stateKeys = useMemo(() => states.map(({ key }) => ({ key })), [keysKey]);
   const rows = useMemo(() => viewRows(views, groups, linesKey.split("\n"), listed), [views, groups, linesKey, listed]);
   const selected = views.some((view) => view.id === viewId) ? viewId : null;
   const delivery = useMemo(() => deliveryRows(groups, shotList), [groups, shotList]);
@@ -430,6 +433,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
                 project={project}
                 views={views}
                 listed={listed}
+                states={stateKeys}
                 onSortView={listActions.setGroup}
                 references={references}
                 groups={groups}
