@@ -274,6 +274,14 @@ Known limits:
 - Closing the page while 4K versions are being made does not stop them; those made are kept and charged once, and the zip is then not saved.
 - If the working-size or 4K link ever meets a refusal (a race with another tab), the browser saves the error text as a file instead of showing it.
 
+## The 4K price in one place (#85, 2026-12-14)
+
+What exists: the price of one 4K version is defined once, `PRICE_4K_USD` in `packages/core/src/estimates.ts` (browser-safe, also exported from `@renderism/core`). The image model's price table (`ESTIMATED_PRICE_USD` in `packages/render/src/nano-banana.ts`) reads it, so the ledger row of a 4K version, its budget check and the plan of "Download all in 4K" all use it; the page states it through `fourKPrice(count)` in `apps/web/lib/deliver.ts` ("Download 4K", the 4K note of Review, Deliver's rows and the footer of Download all). The copies in `apps/web/components/renders.tsx` are gone; `PRICE_4K` there is now `fourKPrice(1)`. The price itself is unchanged.
+
+Measured: unit tests, free, image model stubbed (core 2, web 4): the plan route's price equals the one 4K charge the ledger records, and the page's price for one and for three new 4K versions equals the definition and the plan.
+
+Known limits: the price of a working-size render the page states before a note asks for a new one (`PRICE_RENDER` in `review-actions.tsx`, $0.03) is still a copy of `ESTIMATED_PRICE_USD["1K"]`.
+
 ## Browser tests pruned to flows (#82, 2026-12-14)
 
 By the owner's decision of 2026-12-13 (rule 11 in `CLAUDE.md`, `.claude/rules/testing.md`), tests cover what the app does, not how it looks; the look is checked by review in the running app. This issue took out the browser tests, and the parts of tests, that checked the look. No file of the app changed.
