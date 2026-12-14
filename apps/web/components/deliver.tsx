@@ -1,11 +1,12 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { memo, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { followInPlace, type Destination } from "@/lib/address";
 import { fileUrl, saveFile } from "@/lib/client";
 import { deliverySections, fourKName, type DeliveryRow } from "@/lib/deliver";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
+import { DownloadAllBar } from "./download-all";
 import { PRICE_4K, webOf } from "./renders";
 import { FourKQuestion } from "./review-actions";
 import { Thumbnail } from "./thumbnail";
@@ -36,6 +37,16 @@ export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notR
   const { approved, notApproved } = useMemo(() => deliverySections(rows), [rows]);
   /** The row whose "Download 4K" asks first, while the question is open. */
   const [asking, setAsking] = useState<DeliveryRow | null>(null);
+  /** The views whose row the user unticked; every other row is in the zip, a new one too. */
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+  const tick = useCallback((viewId: string, on: boolean) => {
+    setUnticked((now) => {
+      const next = new Set(now);
+      if (on) next.delete(viewId);
+      else next.add(viewId);
+      return next;
+    });
+  }, []);
   if (rows.length === 0) {
     return (
       <>
@@ -48,9 +59,11 @@ export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notR
       </>
     );
   }
-  const withFourK = rows.filter((row) => fourK.fileOf(row.group.chosen)).length;
+  const tickable = rows.filter((row) => row.view?.included);
+  const ticked = tickable.filter((row) => row.view && !unticked.has(row.view.id));
+  const new4k = ticked.filter((row) => !fourK.fileOf(row.group.chosen)).length;
   const table = (part: DeliveryRow[], offset: number) => (
-    <DeliveryTable projectId={projectId} rows={part} offset={offset} selected={selected} hrefFor={hrefFor} fourK={fourK} onAsk={setAsking} />
+    <DeliveryTable projectId={projectId} rows={part} offset={offset} selected={selected} hrefFor={hrefFor} fourK={fourK} onAsk={setAsking} unticked={unticked} onTick={tick} />
   );
   const waiting = notApproved.length + notRendered.length;
   const askingFile = asking ? fourK.fileOf(asking.group.chosen) : null;
@@ -65,9 +78,6 @@ export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notR
           <span className="mt-1 block text-[13px] text-ink-soft">Approve a view in Render once its render is right; its renders below can be downloaded all the same.</span>
         </p>
       )}
-      <p className="mt-3 px-1 text-[13px] text-ink-soft">
-        <span className="figures">{rows.length}</span> {rows.length === 1 ? "render" : "renders"} · <span className="figures">{approved.length}</span> approved · <span className="figures">{withFourK}</span> with a 4K file
-      </p>
       {/* Starting and finishing a 4K file is said aloud; a failure is said by its row. */}
       <p aria-live="polite" className="sr-only">{fourK.announcement}</p>
 
@@ -80,6 +90,12 @@ export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notR
           {notRendered.length > 0 && <NotRenderedList projectId={projectId} views={notRendered} hrefFor={hrefFor} />}
         </section>
       )}
+      <DownloadAllBar
+        projectId={projectId}
+        views={ticked.flatMap((row) => (row.view ? [row.view.id] : []))}
+        all={ticked.length === tickable.length}
+        new4k={new4k}
+      />
       {asking && (
         <FourKQuestion
           open
@@ -102,17 +118,20 @@ type TableProps = {
   hrefFor: (to: Destination) => string;
   fourK: Make4k;
   onAsk: (row: DeliveryRow) => void;
+  unticked: ReadonlySet<string>;
+  onTick: (viewId: string, on: boolean) => void;
 };
 
 /** A table of chosen renders with their downloads. */
-function DeliveryTable({ projectId, rows, offset, selected, hrefFor, fourK, onAsk }: TableProps) {
+function DeliveryTable({ projectId, rows, offset, selected, hrefFor, fourK, onAsk, unticked, onTick }: TableProps) {
   return (
     <div className="@container overflow-hidden rounded-2xl border border-line bg-surface">
       {/* Fixed layout: the name column takes what the others leave, and long names are cut there, never the downloads. */}
       <table className="w-full table-fixed text-left text-[13px]">
         <thead className="text-xs text-ink-faint">
           <tr>
-            <th scope="col" className="py-2 pr-3 pl-4 font-normal">Render</th>
+            <th scope="col" className="w-11 py-2 pl-4 font-normal"><span className="sr-only">In the zip</span></th>
+            <th scope="col" className="py-2 pr-3 pl-3 font-normal">Render</th>
             <th scope="col" className="hidden w-20 px-3 py-2 font-normal @3xl:table-cell">Version</th>
             <th scope="col" className="hidden w-36 px-3 py-2 font-normal @3xl:table-cell">Working size</th>
             <th scope="col" className="hidden w-44 px-3 py-2 font-normal @xl:table-cell">4K</th>
@@ -130,6 +149,8 @@ function DeliveryTable({ projectId, rows, offset, selected, hrefFor, fourK, onAs
               hrefFor={hrefFor}
               fourK={fourK}
               onAsk={row.view?.review === "approved" ? null : () => onAsk(row)}
+              ticked={row.view?.included ? !unticked.has(row.view.id) : null}
+              onTick={onTick}
             />
           ))}
         </tbody>
@@ -171,9 +192,12 @@ type RowProps = {
   fourK: Make4k;
   /** Asks before "Download 4K" of a view that is not approved; null for an approved view. */
   onAsk: (() => void) | null;
+  /** Whether the row goes in the zip of "Download all"; null for a view left out of the shot list. */
+  ticked: boolean | null;
+  onTick: (viewId: string, on: boolean) => void;
 };
 
-function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK, onAsk }: RowProps) {
+function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK, onAsk, ticked, onTick }: RowProps) {
   const { group, view, title, version, name } = row;
   const { chosen } = group;
   const file = fourK.fileOf(chosen);
@@ -184,7 +208,19 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK, onAsk
 
   return (
     <tr className="border-t border-line align-middle">
-      <th scope="row" className={cx("border-l-2 py-2.5 pr-3 pl-3.5 text-left font-normal", current ? "border-accent" : "border-transparent")}>
+      <td className={cx("border-l-2 py-2.5 pl-3.5", current ? "border-accent" : "border-transparent")}>
+        {ticked !== null && view && (
+          <input
+            type="checkbox"
+            checked={ticked}
+            onChange={(event) => onTick(view.id, event.target.checked)}
+            aria-label={`${title} in the zip`}
+            title="In the zip of the downloads below"
+            className="block size-4.5 cursor-pointer accent-accent"
+          />
+        )}
+      </td>
+      <th scope="row" className="py-2.5 pr-3 pl-3 text-left font-normal">
         <span className="flex items-center gap-3">
           <Thumbnail key={webOf(chosen)} projectId={projectId} relPath={webOf(chosen)} eager={eager} />
           <span className="min-w-0 flex-1">

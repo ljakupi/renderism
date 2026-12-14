@@ -30,4 +30,5 @@ export const webOf = (artifact: Artifact) => String(artifact.meta.web ?? display
  * The price "Download 4K" states before the click; the server charges the project from the same
  * estimate (ESTIMATED_PRICE_USD in packages/render).
  */
-export const PRICE_4K = "$0.11";
+export const PRICE_4K_USD = 0.11;
+export const PRICE_4K = `$${PRICE_4K_USD.toFixed(2)}`;
