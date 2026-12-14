@@ -33,9 +33,9 @@ Each agent's model and effort are set in its own file under `.claude/agents/`, a
 
 | Agent | Model | Effort | Why |
 |---|---|---|---|
-| `test-writer` | Opus | high | Its tests are locked and become the contract; a case missed here is expensive later |
+| `test-writer` | Opus | medium | Its tests are locked and become the contract, so it stays on Opus; an issue is small in scope, and the RED gate and the criteria map catch a miss |
 | `issue-implementer` | Opus | medium | Long coding with a failure signal (the tests and the gate) |
-| `code-reviewer` | Opus | high | Security and money paths, where a miss is easy and costly |
+| `code-reviewer` | Opus | medium | Security and money paths, so it stays on Opus; the diff of one issue is small enough for medium |
 | `issue-verifier` | Sonnet | medium | A bounded check: one verdict per criterion, from tests and commands it runs |
 | `ui-reviewer` | Sonnet | medium | Many tool steps in the browser against written rules |
 
@@ -43,6 +43,7 @@ Each agent's model and effort are set in its own file under `.claude/agents/`, a
 - One exception, for effort only: an implementer that has failed `tdd-gate green` **twice in a row** is not continued a third time. Start a new `issue-implementer` for the issue with effort `high` passed in the call, with the same brief as in step 5 and the gate's last output, verbatim (facts, not the earlier implementer's explanation). It picks the branch up as it stands. Say in the pull request that this happened. If your call has no effort setting, continue the same implementer instead and say so.
 - An agent started for an issue without code (see "Issues without code") has no file of its own and runs as your session does.
 - If a reviewer on Sonnet passes something that the owner or another reviewer then catches, say so in the report: that is the evidence for moving that agent back to Opus.
+- The same for effort: if the test writer leaves out a case, or the code reviewer passes a fault, that someone else then catches, say so in the report. That is the evidence for raising that agent back to high.
 
 ## 1. Read
 1. `git fetch origin`, then check that local `main` equals `origin/main` (`git rev-parse main origin/main`). If it does not, or the main checkout has uncommitted changes to tracked files, say so and ask before going on: worktrees are cut from commits, so uncommitted work would be missing from them.
@@ -63,12 +64,18 @@ Each agent's model and effort are set in its own file under `.claude/agents/`, a
    - one changes an interface the other builds on.
    Both touching `docs/STATUS.md` is not a collision; see step 7.
 4. At most **three** issues in progress at a time. Within one issue the steps are strictly one after the other; across issues they overlap freely. More than three and this Mac (Blender tests, several dev servers) and the owner's attention become the bottleneck.
-5. Per issue: branch `issue-<n>-<two-or-three-word-slug>`; base `main`, or the branch of the issue it is stacked on; worktree `.claude/worktrees/issue-<n>`; ports `3200 + n` (implementer), `3300 + n` (verifier), `3400 + n` (interface reviewer).
+5. Per issue: branch `issue-<n>-<two-or-three-word-slug>`; base `main`, or the branch of the issue it is stacked on; worktree `.claude/worktrees/issue-<n>`; ports `3200 + n` (implementer), `3300 + n` (verifier), `3400 + n` (interface reviewer), `3500 + n` (browser tests, as `RENDERISM_E2E_PORT`).
 
 ## 3. Money, then go
 1. From each issue's "How to verify" and its `paid-test` label, list the paid runs it needs and their stated cost. Add them up.
 2. Show the plan as a table: issue, wave, runs in parallel with / after, base branch, kind (feature: full test-first / research or documents: see "Issues without code"), paid cost; then the issues left out and why.
 3. Ask the owner once, with `AskUserQuestion`, only if there is something to decide: a paid total above zero (state it; offer "implement without the paid runs", which leaves those criteria marked "needs a paid run"), an unmet dependency, or a specification problem. With nothing to decide, start.
+
+## Browser tests: who runs what
+The browser suite (`apps/web/e2e`) is by far the slowest check, it runs its tests one after another, and neither gate runs it. Left to each agent it gets run whole many times per issue, and two runs on the same port, or beside a running copy of the app in the same worktree, fail for no real reason. So, for an issue that touches `apps/web`:
+- Every run sets the issue's own port: `RENDERISM_E2E_PORT=<3500+n>`. No copy of the app may be running in that worktree at that moment.
+- **Agents run only the spec files of their issue**, never the whole suite: `cd <worktree>/apps/web && RENDERISM_E2E_PORT=<3500+n> corepack pnpm exec playwright test -c e2e/playwright.config.ts e2e/<file>.spec.ts`. The test writer does this to show its browser tests fail for the right reason; the implementer to make them pass. Both report the result, and you repeat that command yourself after each gate: the gates do not cover `e2e/`.
+- **You run the whole suite once per issue**, in step 7, after review and before the push: `cd <worktree> && RENDERISM_E2E_PORT=<3500+n> corepack pnpm --filter @renderism/web test:e2e`. One issue's suite at a time; do not run two together.
 
 ## 4. RED: the tests
 For each issue of the wave:
@@ -78,6 +85,7 @@ For each issue of the wave:
    ```text
    Write the failing tests for issue #<n> (<title>) of this repository.
    Worktree: <absolute path>   Branch: issue-<n>-<slug>   Base: <base commit>
+   Browser-test port: <3500+n>
    Follow your agent instructions. Report as they specify.
    ```
 
@@ -99,7 +107,7 @@ A report that starts with `BLOCKED:` is a question for the owner: ask it (with t
    Implement issue #<n> (<title>) of this repository against the tests already on the branch.
    Worktree: <absolute path>   Branch: issue-<n>-<slug>   Base: <base commit>   RED commit: <red commit>
    Criteria without a test, and how each is to be shown: <from the criteria map: "verified in the app: ...", "paid run: ...", "owner: ...">
-   App port: <3200+n>
+   App port: <3200+n>   Browser-test port: <3500+n>
    Paid calls: <none: make no paid call, mark such criteria "needs a paid run" | up to $X for: ...>
    In progress at the same time: <#a (touches ...), #b (...)>. Stay out of their files.
    <Migration note, if another issue in this run also adds one: you are first / you come after #m.>
@@ -108,27 +116,42 @@ A report that starts with `BLOCKED:` is a question for the owner: ask it (with t
 
 2. When it reports, run `node tdd-gate green <worktree> <red commit>` yourself. It must print `GATE PASSED`: tests unchanged since RED, type check passing, every test passing. If it fails, continue the same implementer with the gate's output, verbatim. If it fails a second time in a row, see "Models and effort": the next attempt is a new implementer at higher effort.
 3. **A test the implementer says is wrong** (`BLOCKED: test defect`): continue the *test writer* with the implementer's evidence and nothing else. The test writer either corrects the test and commits (check with `git -C <worktree> show --stat HEAD` that the commit touches only test files and changes what was claimed; that commit becomes the new RED commit for the lock) or explains why the test stands. Then continue the implementer with the outcome. The implementer never edits the test itself, and you never edit it either.
-4. `Missing tests` in the implementer's report: continue the test writer to add them (new RED commit as above; the gate's `lock` mode then uses it), then run `tdd-gate green` again.
+4. `Missing tests` in the implementer's report: continue the test writer **once**, with the whole list, to add those that are about what the app does (new RED commit as above; the gate's `lock` mode then uses it), then run `tdd-gate green` again. Anything about the look is not a missing test. Missing tests named later are handled inside a review round, not as a pass of their own.
 
 ## 6. Review
-1. With GREEN passed, start in **one message**, each as a new agent with facts only (issue number, branch, base commit, RED commit, worktree path, its port, and for the verifier and the interface reviewer the criteria marked "reviewed in the app", copied exactly from the issue), never the authors' claims:
+A **round** is: reviewers report, their blocking findings are fixed in one batch, and `tdd-gate green` passes again. **Three rounds at most per issue**, counted for the issue as a whole, not per reviewer and not per finding. Keep the count; it goes into the pull request ("Review rounds: 2 of 3"). The limit is the owner's, and it exists because rounds, not the first implementation, are where the hours went.
+
+1. **Round 1 is the full review.** With GREEN passed, start in **one message**, each as a new agent with facts only (issue number, branch, base commit, RED commit, worktree path, its port, and the criteria to be shown in the app, copied exactly from the issue), never the authors' claims:
    - `issue-verifier`: every acceptance criterion, one by one;
    - `code-reviewer`: security and code quality. **Every issue, without exception**, including small ones;
    - `ui-reviewer`: if the issue is labelled `area:web` or the diff touches `apps/web`. It is the only check that the change follows `.claude/rules/brand.md`, because no test covers the look; never skip it for an interface change, however small, and never open the pull request as ready while one of its brand findings is open.
-2. Sort their blocking findings by where the fix belongs: implementation findings go, verbatim, to the same implementer; findings about the tests (a test that cannot catch what it claims, a missing case) go to the test writer first, then the implementer makes the new tests pass.
-3. After fixes: `tdd-gate green` again, then have each reviewer that raised a blocking finding look again (continue that reviewer; it re-reads the diff since its first review).
-4. Two rounds at most. After that, stop iterating: whatever is still open is reported as open, and the pull request is a draft.
-5. Look at the result yourself before believing it: `git -C <worktree> log --oneline <base>..HEAD` and `git -C <worktree> diff --stat <base>...HEAD`. A report is a claim.
-6. An issue that later issues in this run are stacked on must pass review before those start. If it does not, the issues stacked on it do not start; say so.
+
+   Only one copy of the app can run in a worktree at a time (the dev server refuses a second one in the same folder). So the criteria to be shown in the app go to one reviewer: the `ui-reviewer` when it runs (tell the verifier so, and that it starts no app), the verifier otherwise.
+2. **Wait until every reviewer of the round has reported, then hand the findings over once.** Not finding by finding, and not reviewer by reviewer: each hand-over costs a full pass of the agents and the gate. Sort all blocking findings of the round by where the fix belongs:
+   - a fault in what the app does (a wrong result, a security weakness, lost data, an unintended charge, an acceptance criterion not met) and a finding about the tests (a test that cannot catch what it claims, a missing case): one continuation of the test writer with all of them, for one failing test each and a new RED commit; then the implementer;
+   - a finding about the look, the layout, the wording or the markup, and a finding about code quality that changes no behaviour: straight to the implementer, with no test (`.claude/rules/testing.md`);
+   - then **one** continuation of the same implementer with every blocking finding of the round, verbatim.
+   Improvements, minor findings and "unsure" points do not start a round. They go into the pull request as written.
+3. `tdd-gate green` again. That ends the round.
+4. **Rounds 2 and 3 are re-checks, not new reviews.** Continue only the reviewers that raised a blocking finding, in one message, each with its own findings and the commits made since it last looked. A reviewer that passed is not started again. A re-check answers, per finding, resolved or not, and reads the diff since for a fault the fix itself brought in. It raises nothing new about code it has already reviewed and that has not changed, unless that is critical (below).
+5. **After the third round, stop.** Do not start a fourth, whatever is open. What is still open is sorted once more:
+   - **critical** (a security weakness with a plausible way to trigger it; a wrong result, a crash, lost data or an unintended charge with a concrete case; an acceptance criterion not met; a rule in `CLAUDE.md` broken): file a follow-up issue for each yourself. This is the owner's standing instruction, and the one case where you create an issue unasked. `gh issue create` with the sections of `.github/ISSUE_TEMPLATE/spec.md`: Context (issue #<n>, its pull request, which reviewer, "open after three review rounds"), Scope (the finding, verbatim, with file, line and the failing case), Acceptance criteria (the failing case no longer fails, shown by a test where it is behaviour), Depends on (#<n>); the same milestone and `area:` labels as issue #<n>, and the label `bug`. Nothing from `.env.local`, no keys, and nothing of the owner's own designs goes into it;
+   - **not critical**: listed in the pull request under "Left open", and in your report as proposed issues for the owner to accept or drop.
+   With any blocking finding open, the pull request is a draft, and its first lines name what is open and link the follow-up issues.
+6. Look at the result yourself before believing it: `git -C <worktree> log --oneline <base>..HEAD` and `git -C <worktree> diff --stat <base>...HEAD`. A report is a claim.
+7. An issue that later issues in this run are stacked on must pass review before those start. If it does not, the issues stacked on it do not start; say so.
 
 ## 7. Pull requests
 For each issue, when review is done:
-1. `node tdd-gate green <worktree> <red commit>` one last time, then `git -C <worktree> push -u origin issue-<n>-<slug>`.
+1. Last checks, then `git -C <worktree> push -u origin issue-<n>-<slug>`:
+   - `node tdd-gate green <worktree> <red commit>`, unless it already passed at this very commit (`git -C <worktree> rev-parse HEAD` has not moved since);
+   - for an issue that touches `apps/web`, the whole browser suite, once (see "Browser tests: who runs what"). If it fails, continue the implementer with the failing tests' output, verbatim, then run the gate and only the spec files that failed. If they fail a second time, stop: the pull request is a draft and says which browser tests fail. A failure in a test of the look that the issue's change made out of date goes to the test writer, who removes that test (`.claude/rules/testing.md`).
 2. Open the pull request with `gh pr create --base <base> --head issue-<n>-<slug>`, title `<id> · <title> (#<n>)`, body from `.github/pull_request_template.md`:
    - every acceptance criterion from the issue, ticked only if the verifier found it met, otherwise unticked with the reason ("needs the owner's sign-off", "needs a paid run of about $X", "not met: ...");
    - the criteria that were reviewed in the app instead of tested (the look of the interface), each with the reviewer's verdict;
    - the test-first record: RED commit and the tests that failed there; that tests are unchanged since RED (or the later test commits and who asked for each); GREEN result with the test counts; there are no checks on GitHub, so say these ran locally;
-   - review: the verdict of each reviewer and how each blocking finding was resolved; anything left open;
+   - review: the number of rounds ("2 of 3"), the verdict of each reviewer and how each blocking finding was resolved; anything left open, and the follow-up issues filed for what is critical;
+   - the browser suite's result with its counts, for an issue that touches `apps/web`;
    - what was spent on paid calls, or "none";
    - for a stacked pull request, first line: "Stacked on #<pr>. Merge that one first.";
    - `Closes #<n>` only if every criterion that does not need the owner is met and no blocking finding is open; otherwise `Refs #<n>` and open it as a draft (`--draft`);
@@ -137,10 +160,11 @@ For each issue, when review is done:
 4. Never merge, never enable auto-merge, never close an issue by hand, never delete a branch or a worktree that has unmerged work.
 
 ## 8. Report
-One table: issue, pull request link, RED (tests written), GREEN, each reviewer's verdict, criteria met / total, what the owner has to do (sign off, a paid run and its cost, a decision), money spent. Then:
+One table: issue, pull request link, RED (tests written), GREEN, review rounds used, each reviewer's verdict, criteria met / total, what the owner has to do (sign off, a paid run and its cost, a decision), money spent. Then:
 - the order to merge in (dependencies and stacks first);
 - anything not achieved, with the evidence, stated as plainly as the successes;
-- new issues proposed by the agents, as a list for the owner to accept or drop (do not create them unasked);
+- the follow-up issues you filed for critical findings still open after three review rounds, with their links;
+- other new issues proposed by the agents, as a list for the owner to accept or drop (do not create those unasked);
 - the worktrees still in place (`.claude/worktrees/issue-<n>`); they are removed with `git worktree remove` once their pull request is merged.
 
 ## Continuing an issue
@@ -155,7 +179,7 @@ Interface work: the test writer covers the logic behind the interface as plain f
 ## Ground rules that hold throughout
 - The issue is the specification. Nobody weakens a criterion or a test to pass it; what is unmet is reported.
 - Tests first, by a different agent than the code. The implementer never changes tests. The gates are run by you, every time.
-- Every issue is reviewed for security and quality before its pull request.
+- Every issue is reviewed for security and quality before its pull request. Three review rounds at most; a critical finding still open after the third becomes a follow-up issue and the pull request is a draft. A limit on rounds is never a reason to call something fixed that is not.
 - Tests cover services, logic and functionality. The look of the interface and its HTML and CSS are not tested; they are built to `.claude/rules/brand.md` and checked by the interface reviewer, and that check is not optional.
 - No paid call without the owner's yes for that amount in this run. Tests never make paid calls.
 - Working size only; nothing new may produce a 4K image.

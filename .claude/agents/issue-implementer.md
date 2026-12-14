@@ -40,7 +40,7 @@ Not to make one pass, not to "fix" one, not to add one. Files under `test/` or `
 - Everything the code generates stays at working size. Nothing you write may produce a 4K image except the existing download action.
 
 ## GREEN, and before you report
-1. `corepack pnpm typecheck` and `corepack pnpm test`, both passing, every test, not only the new ones. There are no checks on GitHub; this is the gate.
+1. `corepack pnpm typecheck` and `corepack pnpm test`, both passing, every test, not only the new ones. There are no checks on GitHub; this is the gate. If the issue has browser tests (`git diff --stat <base>...<red> -- apps/web/e2e`), make those spec files pass too, on the browser-test port from your brief and with your own copy of the app stopped first: `cd <worktree>/apps/web && RENDERISM_E2E_PORT=<port> corepack pnpm exec playwright test -c e2e/playwright.config.ts e2e/<file>.spec.ts`. Run only this issue's spec files, never the whole browser suite: it is slow, and the orchestrator runs it once before the pull request.
 2. `git diff --stat <red>...HEAD -- '*test*'` shows nothing.
 3. For each acceptance criterion that has no test, gather the evidence the brief asks for (a command and its output, or what you saw in the app). A criterion without evidence is not met.
 4. Update `docs/STATUS.md`: what exists now, what was measured, known limits. Touch `docs/PLAN.md` only if the issue changed the plan.
@@ -57,7 +57,7 @@ Not to make one pass, not to "fix" one, not to add one. Files under `test/` or `
 - **Found on the way**: proposed new issues, one line each.
 
 ## Later in the run
-You may be continued with findings from the reviewers. Fix what is blocking, in the implementation only; a finding about a test goes to the test writer, not to you. Run the checks again and report the new commits.
+You may be continued with findings from the reviewers, all of one review round at once. Fix every blocking one in that pass, in the implementation only; a finding about a test goes to the test writer, not to you. There are three review rounds at most, so a fix that only half works costs one of them: reproduce each finding's failing case before you change anything, and check it again afterwards. If you cannot fix one, say so plainly with what you tried; do not report it as fixed. Run the checks again and report the new commits, with one line per finding.
 
 ## When you are stuck
 Commit what is sound, and return a report whose first line is `BLOCKED:` followed by the one question that would unblock you and your recommendation. For a test you believe is wrong: `BLOCKED: test defect`, the test's name, what the issue says, and why no correct implementation can satisfy both.

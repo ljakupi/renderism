@@ -28,6 +28,7 @@ How this is applied:
 - **A criterion with both parts is split.** "Choosing a phase changes the address and the canvas, and the current phase is marked" gives a test that the address and the content change; that it is marked is reviewed.
 - **Logic behind the interface is tested as plain functions**, without a browser: reducers, grouping, sorting, formatting, validation, what state a view is in, what a file becomes when it is added.
 - **Browser tests are few**: one per flow a user goes through that nothing below the browser can show, a handful per issue at most. They find things the way a user does (by role and name), act, and assert on what happened: the address, what the server stored, that the result is there. Never on style, size, position, attributes, or the number or kind of elements.
+- **The whole browser suite is run once per issue**, before the pull request (`/implement-issue` does it). While working on an issue, run only the spec files of that issue: `RENDERISM_E2E_PORT=<port> corepack pnpm exec playwright test -c e2e/playwright.config.ts e2e/<file>.spec.ts` in `apps/web`. Each run needs its own port and no other copy of the app running in the same folder.
 - **Existing tests of the excluded kinds** are left alone until an issue changes the screen they cover. The test writer of that issue then removes them instead of rewriting them, and lists each one removed in its report.
 - A test that asserts on something in the "not tested" list is a finding for whoever reviews the tests, and goes back to the test writer to be removed.
 
