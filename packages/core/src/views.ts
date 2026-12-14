@@ -61,26 +61,15 @@ const storedViews = (projectId: string): View[] =>
  * upload is gone or is no longer a view of the design leaves the list. Returns whether anything changed.
  */
 function syncViews(projectId: string): boolean {
-  // Read and written in one transaction, and an upload has at most one view (a unique index), so
-  // two processes reading the list at once cannot each add a view for the same upload.
+  if (!listChanges(db(), projectId)) return false;
+  // Read again and written in one transaction, and an upload has at most one view (a unique index),
+  // so two processes bringing the list in line at once cannot each add a view for the same upload.
   return db().transaction((tx) => {
-    const snapshots = tx
-      .select({ id: schema.inputs.id, filename: schema.inputs.filename, relPath: schema.inputs.relPath })
-      .from(schema.inputs)
-      .where(and(eq(schema.inputs.projectId, projectId), eq(schema.inputs.kind, "snapshot")))
-      // rowid breaks ties between uploads stored in the same millisecond.
-      .orderBy(asc(schema.inputs.createdAt), sql`rowid`)
-      .all();
-    const current = tx.select().from(schema.views).where(eq(schema.views.projectId, projectId)).all();
-    const snapshotIds = new Set(snapshots.map((input) => input.id));
-    const listed = new Set(current.map((view) => view.inputId));
-    const gone = current.filter((view) => view.inputId !== null && !snapshotIds.has(view.inputId));
-    const added = snapshots.filter((input) => !listed.has(input.id));
-    if (!gone.length && !added.length) return false;
-
-    let position = Math.max(-1, ...current.map((view) => view.position));
-    for (const view of gone) tx.delete(schema.views).where(eq(schema.views.id, view.id)).run();
-    for (const input of added) {
+    const changes = listChanges(tx, projectId);
+    if (!changes) return false;
+    let position = Math.max(-1, ...changes.current.map((view) => view.position));
+    for (const view of changes.gone) tx.delete(schema.views).where(eq(schema.views.id, view.id)).run();
+    for (const input of changes.added) {
       position += 1;
       tx.insert(schema.views).values({
         id: newId(), projectId, inputId: input.id, relPath: input.relPath, name: defaultViewName(input.filename),
@@ -89,6 +78,25 @@ function syncViews(projectId: string): boolean {
     }
     return true;
   }, { behavior: "immediate" });
+}
+
+type Reader = Pick<ReturnType<typeof db>, "select">;
+
+/** The views whose upload is gone and the uploads without a view, or null when the list is in line. */
+function listChanges(reader: Reader, projectId: string) {
+  const snapshots = reader
+    .select({ id: schema.inputs.id, filename: schema.inputs.filename, relPath: schema.inputs.relPath })
+    .from(schema.inputs)
+    .where(and(eq(schema.inputs.projectId, projectId), eq(schema.inputs.kind, "snapshot")))
+    // rowid breaks ties between uploads stored in the same millisecond.
+    .orderBy(asc(schema.inputs.createdAt), sql`rowid`)
+    .all();
+  const current = reader.select().from(schema.views).where(eq(schema.views.projectId, projectId)).all();
+  const snapshotIds = new Set(snapshots.map((input) => input.id));
+  const listed = new Set(current.map((view) => view.inputId));
+  const gone = current.filter((view) => view.inputId !== null && !snapshotIds.has(view.inputId));
+  const added = snapshots.filter((input) => !listed.has(input.id));
+  return gone.length || added.length ? { current, gone, added } : null;
 }
 
 /**
