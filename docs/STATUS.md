@@ -286,7 +286,7 @@ What changed:
 
 Measured (2026-12-14, free: image model and agent stubbed, no keys): the whole suite, `corepack pnpm --filter @renderism/web test:e2e`, 84 passed in 4.1 min (4 min 11 s wall clock), on this Mac while another project's test runs were loading it (load average about 80), so not with nothing else running. Unit tests: core 45, render 67, agent 34, web 201, evals 58, blender 5, all passing; the type check passes.
 
-Not measured: the criterion of at most 3 min 30 s on the owner's Mac with nothing else running. The owner is to time the suite on an idle Mac.
+Measured again the same day, at the tests of `e2b5daf`, no keys, on a quiet Mac (load average 5 to 8, no other test runs, though not with everything else closed): 84 passed in 2.8 min (2 min 48 s wall clock), within the criterion's 3 min 30 s.
 
 Known limits:
 - Nothing in the suite fails when a screen looks wrong; the look rests on the interface reviewer and `.claude/rules/brand.md`.
