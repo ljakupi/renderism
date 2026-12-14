@@ -21,17 +21,23 @@ export function viewGroups<V extends Grouped>(views: readonly V[]): ViewGroupEnt
 /** A group's heading, for a project that shows more than one group. */
 export const GROUP_LABELS: Record<ViewGroup | "none", string> = { exterior: "Outside", interior: "Inside", none: "Not marked yet" };
 
-/** Whether the views include both outside and inside ones: then Look and its renders go one group at a time. */
-export const hasBothGroups = (views: readonly Grouped[]) => views.some((view) => view.group === "exterior") && views.some((view) => view.group === "interior");
+/**
+ * Whether the included views are both outside and inside ones: then Look and its renders go one
+ * group at a time. Views left out do not count (the owner's decision).
+ */
+export function hasBothGroups(views: readonly Listed[]): boolean {
+  const included = views.filter((view) => view.included);
+  return included.some((view) => view.group === "exterior") && included.some((view) => view.group === "interior");
+}
 
 /**
  * What starting a group's renders in Look covers. `group` is the one chosen with Look's switch, or
- * null without a switch. `unsorted`: with outside and inside views, the views still to be marked as
+ * null without a switch. `unsorted`: with included outside and inside views, the included views still to be marked as
  * one or the other, which must be empty before a run can start (otherwise none). `views`: the
  * included views of the group, or every included view without one, in the list's order.
  */
 export function groupRun<V extends Listed>(views: readonly V[], group: ViewGroup | null): { views: V[]; unsorted: V[] } {
-  const unsorted = hasBothGroups(views) ? views.filter((view) => view.group === null) : [];
+  const unsorted = hasBothGroups(views) ? views.filter((view) => view.included && view.group === null) : [];
   const covered = views.filter((view) => view.included && (group === null || view.group === group));
   return { views: covered, unsorted };
 }

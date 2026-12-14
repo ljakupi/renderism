@@ -96,23 +96,26 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, sor
         <>
           {/*
             Shown on hover or focus, over the end of the name only (at most three 24 px buttons in the
-            right half of the row), so a click on the middle of the row still selects the view.
+            right half of the row), so a click on the middle of the row still selects the view. Hidden
+            while the panel shows the Outside and Inside choices, so each row offers one thing to do.
           */}
-          <span className="pointer-events-none absolute right-[30px] top-[25px] flex -translate-y-1/2 items-center rounded-lg bg-surface opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
-            <RowButton label={`Rename ${row.name}`} compact onClick={() => setEditing(true)}>
-              <Pencil className="size-4" aria-hidden />
-            </RowButton>
-            {canMove.up && (
-              <RowButton label={`Move ${row.name} up`} compact onClick={() => actions.move(listId, -1)}>
-                <ChevronUp className="size-4" aria-hidden />
+          {!sorting && (
+            <span className="pointer-events-none absolute right-[30px] top-[25px] flex -translate-y-1/2 items-center rounded-lg bg-surface opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+              <RowButton label={`Rename ${row.name}`} compact onClick={() => setEditing(true)}>
+                <Pencil className="size-4" aria-hidden />
               </RowButton>
-            )}
-            {canMove.down && (
-              <RowButton label={`Move ${row.name} down`} compact onClick={() => actions.move(listId, 1)}>
-                <ChevronDown className="size-4" aria-hidden />
-              </RowButton>
-            )}
-          </span>
+              {canMove.up && (
+                <RowButton label={`Move ${row.name} up`} compact onClick={() => actions.move(listId, -1)}>
+                  <ChevronUp className="size-4" aria-hidden />
+                </RowButton>
+              )}
+              {canMove.down && (
+                <RowButton label={`Move ${row.name} down`} compact onClick={() => actions.move(listId, 1)}>
+                  <ChevronDown className="size-4" aria-hidden />
+                </RowButton>
+              )}
+            </span>
+          )}
           <RowButton
             label={leftOut ? `Include ${row.name} in the renders` : `Leave out ${row.name} from the renders`}
             onClick={() => actions.setIncluded(listId, leftOut)}

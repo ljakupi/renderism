@@ -136,7 +136,7 @@ export const ViewsPanel = memo(function ViewsPanel({ projectId, rows, selected, 
               type="button"
               aria-pressed={sorting}
               onClick={() => setSorting((on) => !on)}
-              className="rounded-lg py-1 pl-[28px] pr-1.5 text-[13px] text-ink-soft hover:text-ink"
+              className="rounded-lg px-1.5 py-1 text-[13px] text-ink-soft hover:text-ink"
             >
               {sorting ? "Done grouping" : "Group the views"}
             </button>
