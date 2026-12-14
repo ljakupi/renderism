@@ -5,7 +5,7 @@ import {
   addCost, addMessage, clearAgentSession, costSummary, emitEvent, ensureProjectDirs, getAgentSessionId,
   listViews, newId, requireProject, setAgentSessionId, stubSwitchedOn, touchProject, updateMessage,
 } from "@renderism/core";
-import { projectHooks } from "./hooks.ts";
+import { projectHooks, type OnlyView } from "./hooks.ts";
 import { MODEL, SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
 import { runScriptedTurn } from "./scripted-agent.ts";
 import { SERVER_NAME, TOOL_NAMES, createProjectTools, qualified } from "./tools.ts";
@@ -67,9 +67,9 @@ export function resetAgentSession(projectId: string) {
  * Start one chat turn. Returns as soon as the run has started; everything it produces
  * reaches the UI through project events and the stored transcript. `context` is text the app
  * adds for the agent (such as `viewContextBlock`); it goes to the model with the message, and the
- * transcript keeps the user's text alone.
+ * transcript keeps the user's text alone. With `onlyView`, the turn may render that view and no other.
  */
-export function startAgentTurn(projectId: string, userText: string, context = ""): { done: Promise<void> } {
+export function startAgentTurn(projectId: string, userText: string, context = "", onlyView?: OnlyView): { done: Promise<void> } {
   const text = userText.trim();
   if (!text) throw new Error("empty message");
   requireProject(projectId);
@@ -85,7 +85,7 @@ export function startAgentTurn(projectId: string, userText: string, context = ""
   touchProject(projectId);
 
   const abort = new AbortController();
-  const done = (scripted ? runScriptedTurn(projectId, abort.signal) : runTurn(projectId, context.trim() ? `${context.trim()}\n\n${text}` : text, abort))
+  const done = (scripted ? runScriptedTurn(projectId, abort.signal, onlyView?.source) : runTurn(projectId, context.trim() ? `${context.trim()}\n\n${text}` : text, abort, onlyView))
     .catch((error) => {
       if (!abort.signal.aborted) {
         addMessage({ projectId, role: "system", kind: "error", data: { text: error instanceof Error ? error.message : String(error) } });
@@ -100,22 +100,22 @@ export function startAgentTurn(projectId: string, userText: string, context = ""
   return { done };
 }
 
-async function runTurn(projectId: string, text: string, abort: AbortController) {
+async function runTurn(projectId: string, text: string, abort: AbortController, onlyView: OnlyView | undefined) {
   const resume = getAgentSessionId(projectId);
   try {
-    await consume(projectId, text, abort, resume);
+    await consume(projectId, text, abort, resume, onlyView);
   } catch (error) {
     // A session file can be missing (deleted, or made on another machine): start fresh once.
     if (resume && !abort.signal.aborted && /no conversation found|session.*not found|ENOENT/i.test(String(error))) {
       clearAgentSession(projectId);
-      await consume(projectId, text, abort, undefined);
+      await consume(projectId, text, abort, undefined, onlyView);
     } else {
       throw error;
     }
   }
 }
 
-async function consume(projectId: string, text: string, abort: AbortController, resume: string | undefined) {
+async function consume(projectId: string, text: string, abort: AbortController, resume: string | undefined, onlyView: OnlyView | undefined) {
   // The cap is enforced here, from token usage, for the same reason the cost is: the SDK's own
   // budget option would be measured against the conversation's running total.
   const cap = Math.min(TURN_CAP_USD, costSummary(projectId).remainingUsd);
@@ -131,7 +131,7 @@ async function consume(projectId: string, text: string, abort: AbortController, 
     cwd: ensureProjectDirs(projectId),
     maxTurns: MAX_TURNS,
     includePartialMessages: true,
-    hooks: projectHooks(projectId),
+    hooks: projectHooks(projectId, onlyView),
     abortController: abort,
     ...(resume ? { resume } : {}),
   };

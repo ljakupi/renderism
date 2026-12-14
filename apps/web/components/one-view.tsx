@@ -5,16 +5,17 @@ import { memo, useCallback, useEffect, useState, type Ref } from "react";
 import type { Artifact, InputFile } from "@renderism/core";
 import { navigate } from "@/lib/address";
 import { api, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
-import { shownRender, type RenderState, type ViewRenders } from "@/lib/render-states";
+import { shownRender, type ReviewState, type ViewRenders } from "@/lib/render-states";
 import { ViewSwitch } from "./render-canvas";
 import { DOUBTFUL, PRICE_4K, structureOf, webOf } from "./renders";
+import { FourKQuestion, ReviewActions, useApproval } from "./review-actions";
 import { Button, cx, ErrorNote, Spinner } from "./ui";
 import { VersionsStrip } from "./versions-strip";
 import { ViewFrame, type Picture, type ZoomControls } from "./view-frame";
 
 /** A view as One view shows it: the view, its renders and where it stands. */
-/** `name` is the view's name in the shot list. */
-export type OneViewEntry = ViewRenders & { view: InputFile; name: string; state: RenderState };
+/** `name` is the view's name in the shot list, `listId` its id there (null until its place arrives). */
+export type OneViewEntry = ViewRenders & { view: InputFile; listId: string | null; name: string; state: ReviewState };
 
 type Hires = { relPath: string; width: number; height: number };
 
@@ -67,7 +68,7 @@ function useDecoded(next: Shown): Shown {
 }
 
 /** What the heading says under the view's name, for a view without a render. */
-function notRenderedLine(state: RenderState): string {
+function notRenderedLine(state: ReviewState): string {
   if (state.key === "rendering") return "Being rendered now. Until then, this is your original.";
   if (state.key === "failed") return `Not rendered yet: the last try failed. ${state.reason}`;
   return "Not rendered yet. This is your original; its renders start in Look.";
@@ -99,6 +100,7 @@ export const OneView = memo(function OneView({ projectId, entry, version, compar
   }, [render, hires]);
 
   const fourK = useMake4k(projectId);
+  const approval = useApproval(entry.listId, state, chosen?.relPath ?? null);
 
   const showVersion = useCallback((n: number) => navigate({ phase: "render", one: true, version: n }, { replace: true }), []);
   useEffect(() => {
@@ -129,7 +131,19 @@ export const OneView = memo(function OneView({ projectId, entry, version, compar
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ViewSwitch one onAllViews={() => navigate({ phase: "render", one: false })} />
-          {render && <Downloads projectId={projectId} render={render} hires={hires} making={fourK.making} onMake4k={() => void fourK.make(render, number)} />}
+          {render && (
+            <Downloads
+              projectId={projectId}
+              render={render}
+              hires={hires}
+              making={fourK.making}
+              onMake4k={() => void fourK.make(render, number)}
+              // The decision is on the chosen version: any other version, or a view not approved, asks first.
+              ask={approval.approved && render === chosen ? null : entry.name}
+            />
+          )}
+          {/* The decision is on the chosen version, so it is offered while that version is shown. */}
+          {render && render === chosen && <ReviewActions projectId={projectId} listId={entry.listId} state={state} approval={approval} />}
         </div>
         {fourK.error && <div className="basis-full"><ErrorNote>{fourK.error}</ErrorNote></div>}
       </div>
@@ -228,10 +242,20 @@ function useMake4k(projectId: string) {
   return { making, error, make };
 }
 
-type DownloadsProps = { projectId: string; render: Artifact; hires: Hires | null; making: Making | null; onMake4k: () => void };
+type DownloadsProps = {
+  projectId: string;
+  render: Artifact;
+  hires: Hires | null;
+  making: Making | null;
+  onMake4k: () => void;
+  /** The view's name when "Download 4K" asks first (the version shown is not an approved one); null when it does not. */
+  ask: string | null;
+};
 
 /** Download the version shown at working size, or in 4K: its price is said before the click. */
-function Downloads({ projectId, render, hires, making, onMake4k }: DownloadsProps) {
+function Downloads({ projectId, render, hires, making, onMake4k, ask }: DownloadsProps) {
+  const [asking, setAsking] = useState(false);
+  const download4k = () => (hires ? saveFile(fileUrl(projectId, hires.relPath)) : onMake4k());
   const busy = making === null ? null : making.relPath === render.relPath ? "Making 4K, about half a minute" : `Making 4K of version ${making.version}`;
   return (
     <>
@@ -240,14 +264,22 @@ function Downloads({ projectId, render, hires, making, onMake4k }: DownloadsProp
         Download
       </a>
       {hires ? (
-        <a href={fileUrl(projectId, hires.relPath)} download title={`${hires.width} × ${hires.height} px, already made: free`} className={cx(linkButton, "border-accent bg-surface text-accent hover:bg-accent-soft")}>
+        <a
+          href={fileUrl(projectId, hires.relPath)}
+          download
+          onClick={(event) => {
+            if (ask === null) return;
+            event.preventDefault();
+            setAsking(true);
+          }}
+          title={`${hires.width} × ${hires.height} px, already made: free`} className={cx(linkButton, "border-accent bg-surface text-accent hover:bg-accent-soft")}>
           <Download className="size-4" aria-hidden />
           Download 4K
         </a>
       ) : (
         <button
           type="button"
-          onClick={onMake4k}
+          onClick={ask === null ? onMake4k : () => setAsking(true)}
           disabled={busy !== null}
           title={`Makes the 4K version of this render (about half a minute, about ${PRICE_4K}, charged once) and downloads it`}
           className={cx(linkButton, "border-accent bg-surface text-accent hover:bg-accent-soft disabled:opacity-60")}
@@ -256,6 +288,7 @@ function Downloads({ projectId, render, hires, making, onMake4k }: DownloadsProp
           {busy ?? <>Download 4K · <span className="figures">{PRICE_4K}</span></>}
         </button>
       )}
+      {ask !== null && <FourKQuestion open={asking} name={ask} made={hires !== null} onConfirm={download4k} onClose={() => setAsking(false)} />}
     </>
   );
 }

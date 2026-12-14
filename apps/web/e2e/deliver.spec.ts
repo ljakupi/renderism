@@ -115,7 +115,21 @@ async function seed(request: APIRequestContext, title: string, views: [string, B
   for (const [name, bytes] of views) inputs.push(await upload(request, project.id, name, bytes));
   let state = await stateOf(request, project.id);
   for (let round = 1; round <= versions; round++) state = await renderAll(request, project.id, views.length * round);
+  // Issue #41: "Download 4K" asks first on a view that is not approved. These tests are about the
+  // downloads themselves, so every rendered view is approved (e2e/review-state.spec.ts has the question).
+  await approveRendered(request, project.id);
   return { project, inputs, state };
+}
+/** Approve every view that has a render, as "Approve" does: naming its chosen render (marked final, else the newest). */
+async function approveRendered(request: APIRequestContext, projectId: string) {
+  const { views, artifacts } = (await (await request.get(`/api/projects/${projectId}/state`)).json()) as { views: { id: string; relPath: string }[]; artifacts: StateArtifact[] };
+  for (const view of views) {
+    const renders = artifacts.filter((a) => a.kind === "render" && a.meta.source === view.relPath).sort((a, b) => a.createdAt - b.createdAt);
+    const chosen = renders.find((a) => a.meta.final) ?? renders.at(-1);
+    if (!chosen) continue;
+    const approved = await request.patch(`/api/views/${view.id}`, { data: { review: "approved", render: chosen.relPath } });
+    expect(approved.ok(), await approved.text()).toBe(true);
+  }
 }
 async function choose(request: APIRequestContext, projectId: string, render: StateArtifact) {
   const chosen = await request.patch(`/api/projects/${projectId}/renders`, { data: { render: render.relPath } });

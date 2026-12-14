@@ -17,14 +17,15 @@ const BRIEF = {
  * The agent's stand-in for the browser test (RENDERISM_STUB_AGENT): a fixed sequence of the
  * project's own tool calls, recorded in the transcript as the real agent's are. It writes the
  * brief, then renders each included view of the shot list once, in its order. No model is asked anything. It is refused while
- * any real key is set, so its renders can only come from the image model's stand-in.
+ * any real key is set, so its renders can only come from the image model's stand-in. With
+ * `onlyView` (a view's image) it renders that view alone, as a "needs changes" turn may.
  */
-export async function runScriptedTurn(projectId: string, signal: AbortSignal): Promise<void> {
+export async function runScriptedTurn(projectId: string, signal: AbortSignal, onlyView?: string): Promise<void> {
   const tools = projectTools(projectId, signal);
   const images = listInputs(projectId).filter(isImageInput);
   // The views the user kept in the shot list, in its order; a view left out is not rendered.
   const filenames = new Map(images.map((input) => [input.relPath, input.filename]));
-  const views = listViews(projectId).filter((view) => view.included && filenames.has(view.relPath));
+  const views = listViews(projectId).filter((view) => view.included && filenames.has(view.relPath) && (onlyView === undefined || view.relPath === onlyView));
   const styleReferences = images.filter((input) => input.kind === "reference").slice(0, MAX_STYLE_REFERENCES).map((input) => input.relPath);
 
   if (!views.length) {

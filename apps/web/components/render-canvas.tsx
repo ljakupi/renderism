@@ -4,12 +4,14 @@ import { useSearchParams } from "next/navigation";
 import { memo, useMemo, useRef } from "react";
 import type { Artifact, InputFile, Job, View } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
-import { activeRenderJob, renderFilters, viewRenderState, viewRenders, type RenderFilter, type RenderState } from "@/lib/render-states";
+import { activeRenderJob, renderFilters, viewRenders, type RenderFilter, type ReviewState } from "@/lib/render-states";
 import { groupLabel, viewGroups } from "@/lib/shot-list";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { RenderTile, type OpenView, type TileEntry } from "./render-tile";
 import { useTileImageWidth } from "./tile-images";
 import { cx } from "./ui";
+
+const NOT_RENDERED: ReviewState = { key: "not-rendered", label: "Not rendered" };
 
 /** Tiles whose images load at once: the first two rows at the widest canvas; the rest wait until scrolled to. */
 const EAGER = 6;
@@ -22,8 +24,10 @@ type Props = {
   listed: ReadonlyMap<string, View>;
   artifacts: Artifact[];
   jobs: Job[];
-  /** Each view's state (`viewRenderState`), `states[i]` for `views[i]`, worked out once by the page. */
-  states: readonly RenderState[];
+  /** Each view's state (`viewReviewState`), `states[i]` for `views[i]`, worked out once by the page. */
+  states: readonly ReviewState[];
+  /** The "7 of 12 approved" of the views included in the renders (`approvalCount`). */
+  approval: { approved: number; total: number };
   onOpen: OpenView;
   /** Opens the selected view, or else the first, on its own. */
   onOneView: () => void;
@@ -34,12 +38,12 @@ type Props = {
  * Render, all views: one tile per view, in the order of the views panel, each saying where its view
  * stands; under an Outside and an Inside heading once views are sorted.
  */
-export const RenderCanvas = memo(function RenderCanvas({ projectId, views, listed, artifacts, jobs, states, onOpen, onOneView, hrefFor }: Props) {
+export const RenderCanvas = memo(function RenderCanvas({ projectId, views, listed, artifacts, jobs, states, approval, onOpen, onOneView, hrefFor }: Props) {
   const entries = useMemo(
     (): TileEntry[] =>
       views.map((view, index) => {
         const { renders, chosen, version } = viewRenders(view, artifacts);
-        const state = states[index] ?? viewRenderState(view, artifacts, jobs);
+        const state = states[index] ?? NOT_RENDERED;
         const job = state.key === "rendering" ? activeRenderJob(view, jobs) : null;
         const place = listed.get(view.id);
         return { view, name: place?.name ?? view.filename, chosen, version, versions: renders.length, state, job, leftOut: place?.included === false };
@@ -63,6 +67,7 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, liste
             "All your views side by side, to check they look alike. Choose one to see it on its own."
           )
         }
+        aside={views.length > 0 && !nothingYet ? `${approval.approved} of ${approval.total} approved` : undefined}
         actions={views.length > 0 ? <ViewSwitch one={false} onOneView={onOneView} /> : undefined}
       />
       {views.length === 0 ? (

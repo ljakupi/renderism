@@ -67,6 +67,11 @@ const MIGRATIONS: string[] = [
   CREATE INDEX idx_views_project ON views(project_id, position);
   CREATE UNIQUE INDEX idx_views_input ON views(input_id) WHERE input_id IS NOT NULL;
   `,
+  // The user's decision on a view's chosen render (issue #41): existing views start with none.
+  `
+  ALTER TABLE views ADD COLUMN review TEXT;
+  ALTER TABLE views ADD COLUMN review_note TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema>;

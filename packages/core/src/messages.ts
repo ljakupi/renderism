@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { db, schema } from "./db/client.ts";
 import { emitEvent } from "./events.ts";
 import { newId, now } from "./ids.ts";
@@ -26,4 +26,5 @@ export function updateMessage(id: string, data: Record<string, any>): ChatMessag
 
 export const listMessages = (projectId: string): ChatMessage[] =>
   db().select().from(schema.messages).where(eq(schema.messages.projectId, projectId))
-    .orderBy(asc(schema.messages.createdAt), asc(schema.messages.id)).all().map(fromRow);
+    // rowid breaks ties between messages stored in the same millisecond, in the order they were written.
+    .orderBy(asc(schema.messages.createdAt), sql`rowid`).all().map(fromRow);

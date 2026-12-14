@@ -123,3 +123,9 @@ export function fourKInProgress(jobs: readonly Job[]): string[] {
     .filter(Boolean)
     .sort();
 }
+
+/** Deliver's two parts: the approved views first, then the rest under "Not approved yet"; each keeps the rows' order. */
+export function deliverySections(rows: readonly DeliveryRow[]): { approved: DeliveryRow[]; notApproved: DeliveryRow[] } {
+  const approved = rows.filter((row) => row.view?.review === "approved");
+  return { approved, notApproved: rows.filter((row) => row.view?.review !== "approved") };
+}

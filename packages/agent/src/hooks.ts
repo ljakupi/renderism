@@ -29,6 +29,23 @@ export function budgetGuard(projectId: string, paidTools = PAID_TOOLS): HookCall
   };
 }
 
+/**
+ * PreToolUse: in a turn about one view (the user said it needs changes), refuse a render of any
+ * other view, so the turn cannot spend on views nobody asked about.
+ */
+export function onlyViewGuard(source: string, viewName: string): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse" || input.tool_name !== qualified("render_view")) return {};
+    const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
+    if (toolInput.source === source) return {};
+    const reason = `This turn is about the view "${viewName}" only, which the user marked as needing changes: render it from ${source}. Other views are not rendered in this turn; if they need work too, say so to the user.`;
+    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
+  };
+}
+
+/** A turn that may render one view only: its source image and its name. */
+export type OnlyView = { source: string; name: string };
+
 /** PostToolUse: one line per tool call in the project's log, for debugging and review. */
 export function toolAudit(projectId: string): HookCallback {
   return async (input) => {
@@ -47,10 +64,11 @@ export function toolAudit(projectId: string): HookCallback {
   };
 }
 
-export function projectHooks(projectId: string): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+export function projectHooks(projectId: string, onlyView?: OnlyView): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+  const guards = onlyView ? [budgetGuard(projectId), onlyViewGuard(onlyView.source, onlyView.name)] : [budgetGuard(projectId)];
   return {
     // A failing budget check must block the call, not wave it through.
-    PreToolUse: [{ hooks: [budgetGuard(projectId)], onFailure: "block" }],
+    PreToolUse: [{ hooks: guards, onFailure: "block" }],
     PostToolUse: [{ hooks: [toolAudit(projectId)] }],
     PostToolUseFailure: [{ hooks: [toolAudit(projectId)] }],
   };

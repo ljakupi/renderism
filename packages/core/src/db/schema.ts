@@ -113,5 +113,9 @@ export const views = sqliteTable("views", {
   group: text("view_group"),
   position: integer("position").notNull(),
   included: integer("included", { mode: "boolean" }).notNull().default(true),
+  /** The user's decision on the chosen render: "approved", "needs-changes", or null for none yet. */
+  review: text("review"),
+  /** What needs changing; "" unless review is "needs-changes". */
+  reviewNote: text("review_note").notNull().default(""),
   createdAt: createdAt(),
 });

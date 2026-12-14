@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
-  addArtifact, addCost, checkBudget, ensureProjectDirs, getArtifactByPath, listArtifacts, newId, registerJobHandler, requireProject,
+  addArtifact, addCost, checkBudget, clearViewReview, ensureProjectDirs, getArtifactByPath, listArtifacts, listArtifactsOfKind, newId, registerJobHandler, requireProject,
   resolveInProject, runJob, updateArtifactMeta, type Job,
 } from "@renderism/core";
 import { z } from "zod";
@@ -122,6 +122,8 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
         requestFile,
       },
     });
+    // The decision on the view was about an earlier render: the new one is to review.
+    clearViewReview(projectId, payload.source);
     return { relPath, webPath, artifactId: artifact.id, ...size, seconds: generated.seconds, attempt, structure, aspectChanged };
   });
 
@@ -186,10 +188,14 @@ async function makeDeliveryVersion(projectId: string, relPath: string): Promise<
 export function setFinalRender(projectId: string, relPath: string, caveats?: string) {
   const chosen = getArtifactByPath(projectId, relPath);
   if (!chosen || chosen.kind !== "render") throw new Error(`${relPath} is not a render of this project`);
-  for (const other of listArtifacts(projectId, 1000)) {
-    if (other.kind === "render" && other.meta.source === chosen.meta.source && other.meta.final && other.id !== chosen.id) {
-      updateArtifactMeta(other.id, { final: false });
-    }
+  // Newest first, so the chosen version until now is the one marked final, else the first (as the page shows it).
+  const versions = listArtifactsOfKind(projectId, "render").filter((other) => other.meta.source === chosen.meta.source);
+  const before = versions.find((other) => other.meta.final) ?? versions[0];
+  for (const other of versions) {
+    if (other.meta.final && other.id !== chosen.id) updateArtifactMeta(other.id, { final: false });
   }
-  return updateArtifactMeta(chosen.id, { final: true, ...(caveats === undefined ? {} : { caveats: caveats.trim() }) });
+  const updated = updateArtifactMeta(chosen.id, { final: true, ...(caveats === undefined ? {} : { caveats: caveats.trim() }) });
+  // The user's decision was about the version chosen before; another one is to review again.
+  if (before?.id !== chosen.id && typeof chosen.meta.source === "string") clearViewReview(projectId, chosen.meta.source);
+  return updated;
 }

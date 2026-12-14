@@ -1,6 +1,6 @@
 // Where each view stands in the Render phase, and the filters above its grid. Kept pure so the
 // decisions are tested without a browser (test/render-states.test.ts).
-import type { Artifact, InputFile, Job } from "@renderism/core";
+import type { Artifact, InputFile, Job, View } from "@renderism/core";
 import { failureReason, payloadText } from "./phases.ts";
 
 /** What these decisions need of a view: the image it is rendered from (an upload, or a view of the shot list). */
@@ -11,12 +11,23 @@ export type RenderState =
   | { key: "rendering"; label: "Rendering" }
   | { key: "rendered"; label: "Rendered"; version: number; versions: number }
   | { key: "failed"; label: "Failed"; reason: string };
-export type RenderStateKey = RenderState["key"];
+
+/**
+ * Where a view of the shot list stands for the user (issue #41): a rendered view is "To review"
+ * until they approve it or say it needs changes, with their note.
+ */
+export type ReviewState =
+  | Exclude<RenderState, { key: "rendered" }>
+  | { key: "to-review"; label: "To review"; version: number; versions: number }
+  | { key: "approved"; label: "Approved"; version: number; versions: number }
+  | { key: "needs-changes"; label: "Needs changes"; version: number; versions: number; note: string };
+
+export type RenderStateKey = RenderState["key"] | ReviewState["key"];
 
 export type RenderFilter = { key: "all" | RenderStateKey; label: string; count: number };
 
 /** The order the filters are listed in after "All": what needs a look first. */
-const FILTER_ORDER: readonly RenderStateKey[] = ["rendering", "failed", "rendered", "not-rendered"];
+const FILTER_ORDER: readonly RenderStateKey[] = ["rendering", "failed", "to-review", "needs-changes", "approved", "rendered", "not-rendered"];
 
 const isActive = (job: Job) => job.status === "running" || job.status === "queued";
 const oldestFirst = <T extends { createdAt: number }>(items: readonly T[]): T[] => [...items].sort((a, b) => a.createdAt - b.createdAt);
@@ -73,6 +84,22 @@ export function viewRenderState(view: ViewImage, artifacts: readonly Artifact[],
   return { key: "rendered", label: "Rendered", version, versions: renders.length };
 }
 
+/** Where a view of the shot list stands: as `viewRenderState`, with the user's decision on a rendered view. */
+export function viewReviewState(view: Pick<View, "relPath" | "review" | "reviewNote">, artifacts: readonly Artifact[], jobs: readonly Job[]): ReviewState {
+  const state = viewRenderState(view, artifacts, jobs);
+  if (state.key !== "rendered") return state;
+  const { version, versions } = state;
+  if (view.review === "approved") return { key: "approved", label: "Approved", version, versions };
+  if (view.review === "needs-changes") return { key: "needs-changes", label: "Needs changes", version, versions, note: view.reviewNote };
+  return { key: "to-review", label: "To review", version, versions };
+}
+
+/** The "7 of 12 approved" of Render: the views included in the renders, and how many of them are approved. */
+export function approvalCount(views: readonly Pick<View, "included" | "review">[]): { approved: number; total: number } {
+  const included = views.filter((view) => view.included);
+  return { approved: included.filter((view) => view.review === "approved").length, total: included.length };
+}
+
 /** How many of the newest jobs the page keeps, besides the latest render of each view. */
 export const RECENT_JOBS = 30;
 
@@ -93,7 +120,7 @@ export function keepJobs(jobs: Job[]): Job[] {
 }
 
 /** "All" with the number of views, then one filter per state that at least one view is in, with its count. */
-export function renderFilters(states: readonly RenderState[]): RenderFilter[] {
+export function renderFilters(states: readonly (RenderState | ReviewState)[]): RenderFilter[] {
   const filters: RenderFilter[] = [{ key: "all", label: "All", count: states.length }];
   for (const key of FILTER_ORDER) {
     const matching = states.filter((state) => state.key === key);
