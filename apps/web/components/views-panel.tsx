@@ -7,7 +7,7 @@ import type { Destination } from "@/lib/address";
 import { followInPlace } from "@/lib/address";
 import { isImageName } from "@/lib/client";
 import type { ReviewState } from "@/lib/render-states";
-import { groupLabel, viewGroups } from "@/lib/shot-list";
+import { groupLabel, viewGroups, viewName } from "@/lib/shot-list";
 import { webOf, type RenderGroup } from "./renders";
 import { ErrorNote } from "./ui";
 import { ViewRowItem, type ShotListActions, type ViewRow } from "./view-row";
@@ -22,7 +22,7 @@ export function stateLine(state: ReviewState): string {
 /**
  * Every view of the project, in the order of the shot list, with its name there, the image its
  * thumbnail is made from (its chosen render once it has one) and its line of state (`lines[i]` for
- * `views[i]`). A view whose place in the list has not arrived yet is named after its file.
+ * `views[i]`). A view whose place in the list has not arrived yet has the name the list will give it.
  */
 export function viewRows(views: InputFile[], groups: RenderGroup[], lines: readonly string[], list: ReadonlyMap<string, View>): ViewRow[] {
   const bySource = new Map(groups.map((group) => [group.source, group]));
@@ -31,7 +31,7 @@ export function viewRows(views: InputFile[], groups: RenderGroup[], lines: reado
     const listed = list.get(view.id);
     const thumbnail = group ? webOf(group.chosen) : isImageName(view.filename) ? view.relPath : null;
     return {
-      id: view.id, listId: listed?.id ?? null, name: listed?.name ?? view.filename, relPath: view.relPath, thumbnail,
+      id: view.id, listId: listed?.id ?? null, name: viewName(view, listed), relPath: view.relPath, thumbnail,
       state: lines[index] ?? "", group: listed?.group ?? null, included: listed?.included ?? true,
     };
   });

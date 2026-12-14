@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Eye, EyeOff, Pencil } from "lucide-react";
-import { useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { ViewGroup } from "@renderism/core";
 import { followInPlace } from "@/lib/address";
 import { GroupChoices } from "./group-choice";
@@ -85,8 +85,9 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, sor
           <span className={cx("shrink-0", leftOut && "opacity-50")}>
             <Thumbnail key={row.thumbnail} projectId={projectId} relPath={row.thumbnail} eager={eager} />
           </span>
-          <span className="flex min-w-0 flex-1 flex-col leading-tight">
-            <span className={cx("truncate text-[13px] font-medium", leftOut && "text-ink-soft")} title={row.name}>{row.name}</span>
+          {/* As tall as two lines of name and the line of state, so every row is the same height whatever its name. */}
+          <span className="flex h-12 min-w-0 flex-1 flex-col justify-center leading-tight">
+            <ViewName name={row.name} className={cx("text-[13px] font-medium", leftOut && "text-ink-soft")} />
             <span className="figures truncate text-xs text-ink-faint">{leftOut ? "Left out" : row.state}</span>
           </span>
         </a>
@@ -100,7 +101,7 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, sor
             while the panel shows the Outside and Inside choices, so each row offers one thing to do.
           */}
           {!sorting && (
-            <span className="pointer-events-none absolute right-[30px] top-[25px] flex -translate-y-1/2 items-center rounded-lg bg-surface opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+            <span className="pointer-events-none absolute right-[30px] top-1/2 flex -translate-y-1/2 items-center rounded-lg bg-surface opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
               <RowButton label={`Rename ${row.name}`} compact onClick={() => setEditing(true)}>
                 <Pencil className="size-4" aria-hidden />
               </RowButton>
@@ -126,6 +127,50 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, sor
         </>
       )}
     </li>
+  );
+}
+
+/**
+ * A view's name in at most two lines. A name longer than that shows its start on the first line
+ * and its end on the second, because exported views often share a long start and differ only at
+ * the end ("... view 08", "... view 09").
+ */
+function ViewName({ name, className }: { name: string; className: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  // The name found too long for two lines; a new name is measured again.
+  const [cutName, setCutName] = useState<string | null>(null);
+  const cut = cutName === name;
+
+  useLayoutEffect(() => {
+    if (cut) return;
+    const measure = () => {
+      const element = box.current;
+      if (element && element.scrollHeight > element.clientHeight + 1) setCutName(name);
+    };
+    measure();
+    // The typeface may arrive after the first measure and change how much fits.
+    let current = true;
+    void document.fonts.ready.then(() => current && measure());
+    return () => {
+      current = false;
+    };
+  }, [name, cut]);
+
+  if (!cut) {
+    return (
+      <span ref={box} title={name} className={cx("line-clamp-2 break-words", className)}>
+        {name}
+      </span>
+    );
+  }
+  return (
+    <span title={name} className={cx("block", className)}>
+      <span className="block truncate">{name}</span>
+      {/* Right to left, so the line is cut at its start and shows the name's end. */}
+      <span aria-hidden dir="rtl" className="block truncate text-left">
+        <bdi dir="ltr">{name}</bdi>
+      </span>
+    </span>
   );
 }
 
