@@ -23,7 +23,7 @@ import { expect, pngSize, seedProject, test } from "./support/harness.ts";
 import { readFileSync } from "node:fs";
 
 type StateView = { id: string; relPath: string; name: string; review?: string | null };
-type StateArtifact = { kind: string; meta: Record<string, unknown> };
+type StateArtifact = { kind: string; relPath: string; createdAt: number; meta: Record<string, unknown> };
 type StateJob = { type: string; status: string };
 type StateMessage = { role: string; data: { text?: string } };
 type ProjectState = { views: StateView[]; artifacts: StateArtifact[]; jobs: StateJob[]; messages: StateMessage[]; agent: { running: boolean } };
@@ -59,8 +59,14 @@ const viewNamed = (state: ProjectState, name: RegExp) => {
 };
 const rendersOf = (state: ProjectState, view: StateView) => state.artifacts.filter((a) => a.kind === "render" && a.meta.source === view.relPath).length;
 const upscales = (state: ProjectState) => state.jobs.filter((job) => job.type === "render.upscale").length;
-async function approve(request: APIRequestContext, viewId: string) {
-  const response = await request.patch(`/api/views/${viewId}`, { data: { review: "approved" } });
+/** Approve a view as "Approve" does, naming its chosen render (marked final, else the newest). */
+async function approve(request: APIRequestContext, projectId: string, viewId: string) {
+  const state = await stateOf(request, projectId);
+  const view = state.views.find((candidate) => candidate.id === viewId);
+  const renders = state.artifacts.filter((a) => a.kind === "render" && a.meta.source === view?.relPath).sort((a, b) => a.createdAt - b.createdAt);
+  const chosen = renders.find((a) => a.meta.final) ?? renders.at(-1);
+  expect(chosen, "the view has a render to approve").toBeTruthy();
+  const response = await request.patch(`/api/views/${viewId}`, { data: { review: "approved", render: chosen!.relPath } });
   expect(response.ok(), await response.text()).toBe(true);
 }
 
@@ -133,7 +139,7 @@ test("needs changes: the note goes to the assistant through the chat, which rend
   const seeded = await stateOf(request, project.id);
   const street = viewNamed(seeded, STREET);
   const above = viewNamed(seeded, ABOVE);
-  await approve(request, above.id);
+  await approve(request, project.id, above.id);
   const log = requestLog(page);
 
   await openOneView(page, project.url, STREET);
@@ -188,7 +194,7 @@ test("4K: in One view, Download 4K of a view that is not approved asks first; cl
 
 test("4K: in Deliver, Download 4K of an approved view makes and saves the file without a question; on a view that is not approved it asks first", async ({ page, request }) => {
   const project = await seedProject(request, { title: "4K of an approved view", views: ["street-side.jpg", "from-above.jpg"], renders: true });
-  await approve(request, viewNamed(await stateOf(request, project.id), STREET).id);
+  await approve(request, project.id, viewNamed(await stateOf(request, project.id), STREET).id);
   const log = requestLog(page);
   await openLive(page, `${project.url}?phase=deliver`);
 

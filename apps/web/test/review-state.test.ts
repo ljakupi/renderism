@@ -25,8 +25,8 @@
 //       The gallery's "7 of 12 approved": total is the views included in the renders, approved how
 //       many of them are approved. A view left out counts in neither.
 //
-//   PATCH /api/views/<view id>   { review: "approved" }
-//     200 { view } with review "approved". A view with no render has nothing to approve: refused
+//   PATCH /api/views/<view id>   { review: "approved", render: <relPath of the view's chosen render> }
+//     200 { view } with review "approved". (The render named and its refusals: review-followups.test.ts.) A view with no render has nothing to approve: refused
 //     with a 4xx status and { error } in a sentence, and nothing changes. Any other value of
 //     `review` is refused the same way.
 //
@@ -308,9 +308,9 @@ test("approve: approving a rendered view through the app stores it; after a relo
   const { projectId, views } = project(["street-side.jpg", "from-above.jpg"]);
   const [street, above] = views() as [View, View];
   await addRender(projectId, street);
-  await addRender(projectId, above);
+  const aboveRender = await addRender(projectId, above);
 
-  const response = await patchView(above.id, { review: "approved" });
+  const response = await patchView(above.id, { review: "approved", render: aboveRender.relPath });
   assert.equal(response.status, 200, await response.clone().text());
   const { view } = (await response.json()) as { view: View };
   assert.equal(view.id, above.id);
@@ -328,15 +328,15 @@ test("approve: a view with no render has nothing to approve: refused with a sent
   const { projectId, views } = project(["street-side.jpg", "from-above.jpg"]);
   await addRender(projectId, views()[0]!);
   const above = views()[1]!;
-  await assertRefused(await patchView(above.id, { review: "approved" }), "approving a view without a render");
+  await assertRefused(await patchView(above.id, { review: "approved", render: "renders/00000000.png" }), "approving a view without a render");
   assert.deepEqual(views().map((view) => [view.name, view.review]), [["Street side", null], ["From above", null]]);
 });
 
 test("approve: a review the app does not know is refused, and nothing changes", async () => {
   const { projectId, views } = project(["street-side.jpg"]);
-  await addRender(projectId, views()[0]!);
+  const only = await addRender(projectId, views()[0]!);
   for (const review of ["done", "", 1, true]) {
-    await assertRefused(await patchView(views()[0]!.id, { review }), `review ${JSON.stringify(review)}`);
+    await assertRefused(await patchView(views()[0]!.id, { review, render: only.relPath }), `review ${JSON.stringify(review)}`);
   }
   assert.equal(views()[0]!.review, null);
 });

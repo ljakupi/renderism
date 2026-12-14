@@ -120,11 +120,14 @@ async function seed(request: APIRequestContext, title: string, views: [string, B
   await approveRendered(request, project.id);
   return { project, inputs, state };
 }
-/** Approve every view that has a render, as "Approve" does. */
+/** Approve every view that has a render, as "Approve" does: naming its chosen render (marked final, else the newest). */
 async function approveRendered(request: APIRequestContext, projectId: string) {
   const { views, artifacts } = (await (await request.get(`/api/projects/${projectId}/state`)).json()) as { views: { id: string; relPath: string }[]; artifacts: StateArtifact[] };
-  for (const view of views.filter((candidate) => artifacts.some((a) => a.kind === "render" && a.meta.source === candidate.relPath))) {
-    const approved = await request.patch(`/api/views/${view.id}`, { data: { review: "approved" } });
+  for (const view of views) {
+    const renders = artifacts.filter((a) => a.kind === "render" && a.meta.source === view.relPath).sort((a, b) => a.createdAt - b.createdAt);
+    const chosen = renders.find((a) => a.meta.final) ?? renders.at(-1);
+    if (!chosen) continue;
+    const approved = await request.patch(`/api/views/${view.id}`, { data: { review: "approved", render: chosen.relPath } });
     expect(approved.ok(), await approved.text()).toBe(true);
   }
 }
