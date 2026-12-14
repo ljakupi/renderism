@@ -3,7 +3,7 @@
 import { ArrowRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { followInPlace } from "@/lib/address";
-import { coverageLine, type RenderCoverage } from "@/lib/render-states";
+import { coverageLine, type RenderCoverage, type WithoutRender } from "@/lib/render-states";
 
 /** The page title of a phase, with one line on what the phase is for; `aside` is a figure beside it, `actions` its controls. */
 export function PhaseHeader({ title, lead, aside, actions }: { title: string; lead: ReactNode; aside?: ReactNode; actions?: ReactNode }) {
@@ -48,18 +48,24 @@ function WithFigures({ text }: { text: string }) {
   return text.split(/(\d+)/).map((part, index) => (index % 2 === 1 ? <span key={index} className="figures">{part}</span> : part));
 }
 
+/** The link to Render's filter of views that still need a render, named for what that filter shows. */
+const WITHOUT_LINKS: Record<WithoutRender, string> = {
+  "not-rendered": "Show the views not rendered yet",
+  failed: "Show the views whose render failed",
+};
+
 /**
  * How many views have a render out of how many there are ("8 of 20 views have a render."), and,
- * when `href` is given, the way to the views without one.
+ * when `without` is given, the link to the filter of Render it names.
  */
-export function Coverage({ coverage, href }: { coverage: RenderCoverage; href: string | null }) {
+export function Coverage({ coverage, without }: { coverage: RenderCoverage; without: { filter: WithoutRender; href: string } | null }) {
   return (
     <>
       <WithFigures text={coverageLine(coverage)} />
-      {href && (
+      {without && (
         <>
           {" "}
-          <PhaseLink href={href}>Show the views without a render</PhaseLink>
+          <PhaseLink href={without.href}>{WITHOUT_LINKS[without.filter]}</PhaseLink>
         </>
       )}
     </>

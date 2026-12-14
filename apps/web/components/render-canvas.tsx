@@ -66,7 +66,7 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, liste
               <PhaseLink href={hrefFor({ phase: "look" })}>Go to Look</PhaseLink>
             </>
           ) : coverage.rendered < coverage.total ? (
-            <Coverage coverage={coverage} href={without && hrefFor({ filter: without })} />
+            <Coverage coverage={coverage} without={without && { filter: without, href: hrefFor({ filter: without }) }} />
           ) : (
             "All your views side by side, to check they look alike. Choose one to see it on its own."
           )

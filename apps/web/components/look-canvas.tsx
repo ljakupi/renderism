@@ -7,7 +7,7 @@ import { followInPlace, type Destination } from "@/lib/address";
 import { api, count, fileUrl, money, thumbUrl } from "@/lib/client";
 import { useItemImageWidth } from "@/lib/image-width";
 import { FIRST_RENDERS_USD_PER_VIEW, lookSummary, rendersToJudge, type RenderedView } from "@/lib/look";
-import { renderCoverage, withoutRenderFilter, type RenderCoverage, type RenderStateKey } from "@/lib/render-states";
+import { renderCoverage, withoutRenderFilter, type RenderCoverage, type RenderStateKey, type WithoutRender } from "@/lib/render-states";
 import { groupLabel, groupRun, hasBothGroups, viewName } from "@/lib/shot-list";
 import type { Uploads } from "@/lib/uploads";
 import { BriefDialog } from "./brief-dialog";
@@ -64,7 +64,7 @@ export const LookCanvas = memo(function LookCanvas({ project, views: allViews, l
   const without = useMemo(() => {
     const shown = group ? states.filter((_, index) => places[index]?.group === group) : states;
     const filter = withoutRenderFilter(shown);
-    return filter && hrefFor({ phase: "render", filter });
+    return filter && { filter, href: hrefFor({ phase: "render", filter }) };
   }, [states, places, group, hrefFor]);
   return (
     <>
@@ -233,7 +233,7 @@ type JudgeProps = {
   rendered: RenderedView<InputFile, RenderGroup>[];
   /** How many of the views have a render, and where in Render those without one are listed. */
   coverage: RenderCoverage;
-  without: string | null;
+  without: { filter: WithoutRender; href: string } | null;
   hrefFor: (to: Destination) => string;
 };
 
@@ -261,7 +261,7 @@ function RendersToJudge({ projectId, rendered, coverage, without, hrefFor }: Jud
       </ul>
       {coverage.rendered < coverage.total && (
         <p className="mt-3 text-[13px] text-ink-soft">
-          <Coverage coverage={coverage} href={without} />
+          <Coverage coverage={coverage} without={without} />
         </p>
       )}
       {rendered.length > picked.length && (

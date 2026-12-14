@@ -128,11 +128,15 @@ export function coverageLine({ rendered, total }: RenderCoverage): string {
   return `${rendered} of ${total} ${total === 1 ? "view" : "views"} ${rendered === 1 ? "has" : "have"} a render.`;
 }
 
+/** A filter of Render that holds views still needing a render. */
+export type WithoutRender = "not-rendered" | "failed";
+
 /**
- * The filter of Render that shows the views without a render: the ones not rendered yet, else the
- * ones whose render failed; null when none of them is in either (only renders on their way).
+ * The filter of Render the link beside the count leads to: the views not rendered yet, else the
+ * views whose latest render failed (some of which may have an earlier render, so the link names
+ * the filter it opens); null when neither has a view (only renders on their way).
  */
-export function withoutRenderFilter(states: readonly { key: RenderStateKey }[]): "not-rendered" | "failed" | null {
+export function withoutRenderFilter(states: readonly { key: RenderStateKey }[]): WithoutRender | null {
   if (states.some((state) => state.key === "not-rendered")) return "not-rendered";
   return states.some((state) => state.key === "failed") ? "failed" : null;
 }
