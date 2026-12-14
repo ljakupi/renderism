@@ -284,6 +284,17 @@ Known limits:
 - Closing the page while 4K versions are being made does not stop them; those made are kept and charged once, and the zip is then not saved.
 - If the working-size or 4K link ever meets a refusal (a race with another tab), the browser saves the error text as a file instead of showing it.
 
+## Views panel names and honest counts (#73, 2026-12-14)
+
+What exists:
+- **Names without the extension.** Every place that names a view (views panel, Look, Render, Model's contact sheet) uses `viewName` in `apps/web/lib/shot-list.ts`: the name in the shot list, or, for a view whose place has not arrived yet, the name the list will give it (`defaultViewName`, now in `packages/core/src/view-names.ts`, browser-safe as `@renderism/core/view-names` and still exported from `@renderism/core`).
+- **Long names in the panel** (`ViewName` in `apps/web/components/view-row.tsx`): up to two lines; a name longer than that shows its start on the first line and its end on the second ("Garden side…" / "…race view 08"), so names that differ only at the end can be told apart without hovering. Every row is the same height (62 px) whatever its name; the line of state sits under the name.
+- **Counts.** `renderCoverage` and `coverageLine` in `apps/web/lib/render-states.ts`: while some views have no render, Render's line under the title and Look (under the sample renders) say "8 of 20 views have a render." with a link "Show the views without a render" to Render filtered by Not rendered (or Failed, when none is merely not rendered; `withoutRenderFilter`). Look counts the views of the group it shows. `Destination` in `lib/address.ts` can now set or clear Render's filter.
+
+Measured: unit tests (`apps/web/test/names-counts.test.ts`, 11) and the browser test `e2e/names-counts.spec.ts` (2), free, image model and agent stubbed. In the running app with 20 views (18 long names, 8 rendered): layout shift 0 on Look and Render at 1440, 1280 and 1024 px; nothing cut off at 1024 px; all panel rows 62 px high.
+
+Known limits: the hover controls of a row (rename, move) cover the end of its name while shown, as before. Render's tiles and Look's sample-render cards still cut long names at the end. Nothing offers to render only the views without a render; the link leads to them in Render, and the renders are asked for in the chat.
+
 ## The 4K price in one place (#85, 2026-12-14)
 
 What exists: the price of one 4K version is defined once, `PRICE_4K_USD` in `packages/core/src/estimates.ts` (browser-safe, also exported from `@renderism/core`). The image model's price table (`ESTIMATED_PRICE_USD` in `packages/render/src/nano-banana.ts`) reads it, so the ledger row of a 4K version, its budget check and the plan of "Download all in 4K" all use it; the page states it through `fourKPrice(count)` in `apps/web/lib/deliver.ts` ("Download 4K", the 4K note of Review, Deliver's rows and the footer of Download all). The copies in `apps/web/components/renders.tsx` are gone; `PRICE_4K` there is now `fourKPrice(1)`. The price itself is unchanged.
