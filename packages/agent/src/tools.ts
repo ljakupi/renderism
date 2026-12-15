@@ -4,6 +4,7 @@ import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
 import { addMessage, createApproval, editViews, emitEvent, listViews, resolveInProject, updateProject, VIEW_GROUPS, viewName, waitForApproval } from "@renderism/core";
 import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, renderView, setFinalRender, type Box } from "@renderism/render";
 import { z } from "zod";
+import { failure } from "./tool-failures.ts";
 
 export const SERVER_NAME = "renderism";
 export const TOOL_NAMES = [
@@ -22,10 +23,6 @@ const seen = async (path: string, part?: Box) => {
   const image = await encodeImage(path, { maxEdge: 1568, quality: 82, box: part });
   return { type: "image" as const, data: image.data, mimeType: image.mimeType };
 };
-const failure = (error: unknown) => ({
-  content: [text(`Error: ${error instanceof Error ? error.message : String(error)}`)],
-  isError: true,
-});
 
 /**
  * The project's tools, bound to one project and one run, by name. Every tool goes through the

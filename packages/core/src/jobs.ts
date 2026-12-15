@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "./db/client.ts";
 import { emitEvent } from "./events.ts";
+import { FailureWithReason, GENERAL_REASON, reasonOf } from "./failures.ts";
 import { newId, now } from "./ids.ts";
 import type { Job, JobStatus } from "./types.ts";
 
@@ -102,12 +103,15 @@ async function execute(id: string, controller: AbortController) {
     if (controller.signal.aborted) patch(id, { status: "canceled", finishedAt: now() });
     else patch(id, { status: "succeeded", progress: 1, result: JSON.stringify(result ?? null), finishedAt: now() });
   } catch (error) {
-    const canceled = controller.signal.aborted;
-    patch(id, {
-      status: canceled ? "canceled" : "failed",
-      error: canceled ? null : error instanceof Error ? error.message : String(error),
-      finishedAt: now(),
-    });
+    if (controller.signal.aborted) patch(id, { status: "canceled", finishedAt: now() });
+    else {
+      patch(id, {
+        status: "failed",
+        error: error instanceof Error ? error.message : String(error),
+        reason: reasonOf(error) ?? GENERAL_REASON,
+        finishedAt: now(),
+      });
+    }
   }
 }
 
@@ -121,10 +125,14 @@ export function waitForJob(id: string): Promise<Job> {
   });
 }
 
-/** Queue a job and wait for it. Throws if it fails or is canceled; returns its result. */
+/**
+ * Queue a job and wait for it. Throws if it fails or is canceled; returns its result. A failure
+ * throws the job's technical error, with its plain reason beside it.
+ */
 export async function runJob<T = unknown>(input: Parameters<typeof enqueueJob>[0]): Promise<{ job: Job; result: T }> {
   const job = await waitForJob(enqueueJob(input).id);
-  if (job.status !== "succeeded") throw new Error(job.status === "canceled" ? "job was canceled" : (job.error ?? "job failed"));
+  if (job.status === "canceled") throw new Error("job was canceled");
+  if (job.status !== "succeeded") throw new FailureWithReason(job.error ?? "job failed", job.reason ?? GENERAL_REASON);
   return { job, result: job.result as T };
 }
 

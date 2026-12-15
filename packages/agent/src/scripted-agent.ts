@@ -1,5 +1,6 @@
 import { addMessage, emitEvent, isImageInput, listInputs, listViews, updateMessage } from "@renderism/core";
 import { z } from "zod";
+import { splitToolOutput } from "./tool-failures.ts";
 import { projectTools } from "./tools.ts";
 
 type ToolResult = Awaited<ReturnType<ReturnType<typeof projectTools>["set_brief"]["handler"]>>;
@@ -92,11 +93,12 @@ async function recordToolCall(projectId: string, name: string, summary: string, 
   } catch (error) {
     result = { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : String(error)}` }], isError: true };
   }
-  const output = result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n").trim();
+  const { output, reason } = splitToolOutput(result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n"));
   const status: ToolStatus = signal.aborted ? "stopped" : result.isError ? "error" : "done";
   updateMessage(row.id, {
     status,
     output: status === "stopped" ? "" : output.slice(0, 4000),
+    ...(status === "error" && reason ? { reason } : {}),
     images: [...new Set(output.match(/\brenders\/[\w.\-]+\.(?:png|jpg)\b/g) ?? [])],
   });
   return status;

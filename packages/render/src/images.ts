@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { FailureWithReason } from "@renderism/core";
 
 /** A rectangle inside an image as fractions of its width and height: [left, top, right, bottom], each 0 to 1. */
 export type Box = [number, number, number, number];
@@ -37,7 +38,11 @@ export async function measureImage(bytes: Uint8Array): Promise<{ width: number; 
 function boxToPixels(box: Box, width: number, height: number) {
   const [x0, y0, x1, y1] = box;
   if (![x0, y0, x1, y1].every((v) => v >= 0 && v <= 1) || x1 - x0 < 0.01 || y1 - y0 < 0.01) {
-    throw new Error("box must be [left, top, right, bottom] as fractions between 0 and 1, with right > left and bottom > top");
+    // The assistant's mistake, not the file's: the architect is told to let it try again, not to export the view again.
+    throw new FailureWithReason(
+      "box must be [left, top, right, bottom] as fractions between 0 and 1, with right > left and bottom > top",
+      "The assistant marked a part of a picture in a way the app could not use. Ask the assistant to try again.",
+    );
   }
   const left = Math.round(x0 * width);
   const top = Math.round(y0 * height);

@@ -78,8 +78,8 @@ const NO_REASON = "It stopped without giving a reason. Try again, or ask the ass
 export const UNREADABLE_IMAGE = "The image could not be read. Export the view again as JPEG or PNG, add it in Model and try again.";
 
 /**
- * Failures the render and job code stores in its own words, each with what it means for the user
- * and what to do. The patterns follow the messages in packages/render/src/jobs.ts,
+ * Failures the render and job code stored in its own words before it stored a reason beside them,
+ * each with what it means for the user and what to do. The patterns follow the messages in packages/render/src/jobs.ts,
  * packages/core/src/jobs.ts, packages/core/src/db/client.ts and sharp's decoding errors.
  */
 const KNOWN_FAILURES: Array<[RegExp, string]> = [
@@ -95,13 +95,21 @@ const KNOWN_FAILURES: Array<[RegExp, string]> = [
 /** Text that reads as the program's, not a person's: file paths, ids, or not a sentence. */
 const PROGRAM_TEXT = /\b(inputs|renders|previews|panoramas|scene|passes)\/|\b[0-9a-f]{8}-|^[^A-Z]|[^.!?)"]$/;
 
-/** A failure's reason in plain words: the stored text when it was written for people, else what it means. */
+/**
+ * A failure's reason in plain words for a job that failed before reasons were stored (issue #74):
+ * the stored text when it was written for people, else what it means.
+ */
 export function failureReason(error: string | null): string {
   const text = error?.trim() ?? "";
   if (!text) return NO_REASON;
   const known = KNOWN_FAILURES.find(([pattern]) => pattern.test(text));
   if (known) return known[1];
   return PROGRAM_TEXT.test(text) ? NO_REASON : text;
+}
+
+/** Why a job failed, in plain words: the sentence stored with the failure, else the fallback for older jobs. */
+export function jobFailureReason(job: Job): string {
+  return job.reason?.trim() || failureReason(job.error);
 }
 
 /** What is running, what is waiting and what failed since `openedAt` (ms), and the line that sums it up. */
@@ -111,7 +119,7 @@ export function runningIndicator(jobs: Job[], openedAt: number): RunningIndicato
   const failed = jobs
     .filter((job) => job.status === "failed" && (job.finishedAt ?? job.createdAt) >= openedAt)
     .sort((a, b) => (b.finishedAt ?? b.createdAt) - (a.finishedAt ?? a.createdAt))
-    .map((job) => ({ job, reason: failureReason(job.error) }));
+    .map((job) => ({ job, reason: jobFailureReason(job) }));
   const active = running.length + waiting.length;
   const verb = [...running, ...waiting].every((job) => job.type.startsWith("render.")) ? "Rendering" : "Working";
   return { text: active > 0 ? `${verb} ${running.length} of ${active}` : null, running, waiting, failed };

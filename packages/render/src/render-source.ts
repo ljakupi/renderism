@@ -2,7 +2,7 @@
 // goes by the stored paths themselves, character for character: another spelling of the same file
 // ("inputs/./a.jpg", a different case on a disk that ignores case) would otherwise get round a
 // view the user left out.
-import { getArtifactByPath, listArtifactsOfKind, listInputs, listViews, type Artifact } from "@renderism/core";
+import { FailureWithReason, getArtifactByPath, listArtifactsOfKind, listInputs, listViews, type Artifact } from "@renderism/core";
 
 /**
  * Refuse a source that is not exactly a file of the project (an upload, or something the app
@@ -20,7 +20,10 @@ export function checkRenderSource(projectId: string, source: string): void {
   }
 
   if (!views.has(source) && !inputs.has(source) && !renders.has(source) && !getArtifactByPath(projectId, source)) {
-    throw new Error(`${source} is not a file of this project as it is listed. Give the file exactly as the shot list in <project_state> lists it, or as a tool returned it.`);
+    throw new FailureWithReason(
+      `${source} is not a file of this project as it is listed. Give the file exactly as the shot list in <project_state> lists it, or as a tool returned it.`,
+      "The picture to render is not one of the project's views. Ask the assistant to render a view from the list of views.",
+    );
   }
 
   // Follow the render back to the view it was made from. A render's source existed before it, so a
@@ -31,7 +34,10 @@ export function checkRenderSource(projectId: string, source: string): void {
     const view = views.get(path);
     if (view) {
       if (!view.included) {
-        throw new Error(`"${view.name}" was left out of the renders by the user, so it is not rendered. Carry on with the other views; the user can include it again in the list of views.`);
+        throw new FailureWithReason(
+          `"${view.name}" was left out of the renders by the user, so it is not rendered. Carry on with the other views; the user can include it again in the list of views.`,
+          "This view is left out of the renders. Include it again in the list of views to render it.",
+        );
       }
       return;
     }
@@ -39,7 +45,10 @@ export function checkRenderSource(projectId: string, source: string): void {
     // An upload that is not a view, another generated file, or a render whose origin is gone: no view to check.
     if (!render || typeof render.meta.source !== "string") return;
     if (visited.has(render.relPath)) {
-      throw new Error(`${source} could not be traced back to the view it was made from. Render from the view itself, as the shot list in <project_state> lists it.`);
+      throw new FailureWithReason(
+        `${source} could not be traced back to the view it was made from. Render from the view itself, as the shot list in <project_state> lists it.`,
+        "This render could not be traced back to its view. Ask the assistant to render the view itself.",
+      );
     }
     visited.add(render.relPath);
     path = render.meta.source;

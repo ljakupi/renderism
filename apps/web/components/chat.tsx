@@ -262,7 +262,10 @@ function ToolRow({ data, projectId, onOpenImage }: { data: Record<string, any>; 
         <span className={cx("min-w-0 flex-1 truncate", failed ? "text-bad" : "text-ink-soft")}>{data.summary}</span>
         {hasDetail && <ChevronRight className={cx("size-3.5 shrink-0 text-ink-faint transition-transform", open && "rotate-90")} aria-hidden />}
       </button>
-      {failed && !open && data.output && <p className="ml-8 mt-0.5 line-clamp-2 text-xs text-bad">{data.output}</p>}
+      {/* A failure says why in plain words; the technical output stays under the row's detail. Older rows have no sentence. */}
+      {failed && typeof data.reason === "string" && data.reason
+        ? <p className="ml-8 mt-0.5 text-xs text-bad">{data.reason}</p>
+        : failed && !open && data.output && <p className="ml-8 mt-0.5 line-clamp-2 text-xs text-bad">{data.output}</p>}
       {open && (
         <div className="ml-8 mt-1 space-y-1.5">
           {data.code && <pre className="max-h-64 overflow-auto rounded-lg bg-sunken p-2.5 font-mono text-[11.5px] leading-relaxed">{data.code}</pre>}

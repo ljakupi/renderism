@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-import { stubSwitchedOn } from "@renderism/core";
+import { FailureWithReason, stubSwitchedOn } from "@renderism/core";
 import { PRICE_4K_USD, PRICE_RENDER_USD } from "@renderism/core/estimates";
 import { stubImage } from "./image-model-stub.ts";
 import type { EncodedImage } from "./images.ts";
@@ -27,20 +27,43 @@ export const ESTIMATED_PRICE_USD: Record<ImageSize, number> = { "1K": PRICE_REND
 export type Part = { text: string } | { image: EncodedImage };
 export type Generated = { png: Buffer; seconds: number; usage: unknown };
 
+const MISSING_KEY = "GEMINI_API_KEY is not set. Add it to .env.local and restart the app.";
+
 let client: GoogleGenAI | undefined;
 function ai() {
-  if (!process.env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not set. Add it to .env.local and restart the app.");
+  // The owner decided (2026-12-13) that this message may be shown to the architect as it is.
+  if (!process.env.GEMINI_API_KEY) throw new FailureWithReason(MISSING_KEY, MISSING_KEY);
   return (client ??= new GoogleGenAI({ httpOptions: { apiVersion: "v1beta" } }));
+}
+
+/** What a failed request to the image model means for the architect, from the HTTP status the client reports (none: no answer came). */
+export function imageModelReason(error: unknown): string {
+  const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" ? error.status : undefined;
+  if (status === undefined) return "The image model could not be reached. Check the internet connection, then try again.";
+  if (status === 401 || status === 403) return "The image model did not accept the app's key. Check the key, restart the app and try again.";
+  if (status === 429) return "The image model is busy or its usage limit was reached. Wait a few minutes, then try again.";
+  if (status >= 500) return "The image model had a problem on its side. Try again in a few minutes.";
+  return "The image model refused this request. Try again, or ask the assistant to change what it asks for.";
 }
 
 async function create(body: Record<string, unknown>, signal?: AbortSignal): Promise<Generated> {
   const started = Date.now();
-  // The Interactions API is newer than the SDK's types.
-  const interaction: any = await (ai() as any).interactions.create(body, signal ? { signal } : undefined);
+  const model = ai();
+  let interaction: any;
+  try {
+    // The Interactions API is newer than the SDK's types.
+    interaction = await (model as any).interactions.create(body, signal ? { signal } : undefined);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new FailureWithReason(error instanceof Error ? error.message : String(error), imageModelReason(error), { cause: error });
+  }
   const data = interaction?.output_image?.data;
   if (!data) {
     const said = (interaction?.outputs ?? []).map((o: any) => o?.text).filter(Boolean).join(" ").slice(0, 300);
-    throw new Error(`The image model returned no image.${said ? ` It said: ${said}` : ""}`);
+    throw new FailureWithReason(
+      `The image model returned no image.${said ? ` It said: ${said}` : ""}`,
+      "The image model sent back no picture this time. Try again; if it keeps happening, ask the assistant to change what it asks for.",
+    );
   }
   return { png: Buffer.from(data, "base64"), seconds: Math.round((Date.now() - started) / 100) / 10, usage: interaction.usage ?? null };
 }
