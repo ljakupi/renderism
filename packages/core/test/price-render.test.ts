@@ -5,7 +5,8 @@
 //
 // estimates.ts is free of Node imports, so the page can read it as well as the server. The image
 // model's price table in @renderism/render charges it, and the page states it
-// (apps/web/test/price-render.test.ts checks those). Changing the price is out of scope.
+// (apps/web/test/price-render.test.ts checks those). Since issue #46 it is an estimate that covers
+// what is sent as well as the picture that comes back (image-prices.test.ts checks the figure).
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,10 +25,9 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("the working-size price is defined in the estimates the page and the server both read, unchanged at $0.03", async () => {
+test("the working-size price is defined in the estimates the page and the server both read", async () => {
   const { PRICE_RENDER_USD } = (await estimates) as { PRICE_RENDER_USD?: unknown };
   assert.equal(typeof PRICE_RENDER_USD, "number", "@renderism/core/estimates exports PRICE_RENDER_USD");
-  assert.equal(PRICE_RENDER_USD, 0.03, "the price itself is not changed by this issue");
 });
 
 test("the working-size price from @renderism/core is that same definition", async () => {

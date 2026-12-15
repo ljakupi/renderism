@@ -173,7 +173,8 @@ test("cost question: the estimated cost is printed and nothing is rendered witho
     confirm: async (question: string) => { questions.push(question); return false; },
   });
   assert.equal(questions.length, 1, "asked once");
-  assert.match([...lines, ...questions].join("\n"), /\$0\.060?(?!\d)/, "the estimate of two renders, $0.06, is shown");
+  const estimate = `$${(2 * PRICE).toFixed(2)}`;
+  assert.ok([...lines, ...questions].join("\n").includes(estimate), `the estimate of two renders, ${estimate}, is shown`);
   assert.equal(calls.length, 0, "no render without a yes");
 });
 

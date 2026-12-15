@@ -15,6 +15,7 @@ ownerFolder(local);
 
 const core = await import("@renderism/core");
 const { TURN_CAP_USD } = await import(join(repoRoot, "packages/agent/src/session.ts"));
+const { ESTIMATED_PRICE_USD, WORKING_SIZE } = await import(join(repoRoot, "packages/render/src/index.ts"));
 const DEFAULT_BUDGET_USD: number = core.createProject({ title: "Default budget" }).budgetUsd;
 const PER_AGENT_RUN: number = TURN_CAP_USD + DEFAULT_BUDGET_USD;
 
@@ -57,7 +58,8 @@ test("cost question: the agent maximum is multiplied by the agent runs, one per 
 
 test("regression guard: in render mode the cost question shows no maximum above the estimate", async () => {
   const text = await question(["--views", "sample-street-side,sample-from-above"]);
-  assert.match(text, /\$0\.060?(?!\d)/, `"${text}" does not show the estimate`);
+  const estimate = Number((2 * ESTIMATED_PRICE_USD[WORKING_SIZE]).toFixed(2));
   const amounts = amountsIn(text);
-  assert.ok(amounts.every((amount) => amount <= 0.06 + 1e-9), `"${text}" shows an amount above the estimate of two renders`);
+  assert.ok(amounts.includes(estimate), `"${text}" does not show the estimate of $${estimate}`);
+  assert.ok(amounts.every((amount) => amount <= estimate), `"${text}" shows an amount above the estimate of two renders`);
 });
