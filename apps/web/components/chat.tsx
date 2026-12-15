@@ -1,12 +1,12 @@
 "use client";
 
 import { ArrowUp, Check, ChevronRight, Images, Square, X } from "lucide-react";
-import { createContext, memo, use, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { memo, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import type { Approval, ChatMessage } from "@renderism/core";
-import { api, displayPath, fileUrl, money } from "@/lib/client";
+import { api, displayPath, fileUrl, money, thumbUrl } from "@/lib/client";
+import { useLive } from "@/lib/live";
 import { toolFailureReason } from "@/lib/phases";
-import type { ViewState } from "@/lib/store";
 import { Button, cx, ErrorNote, Spinner, Textarea } from "./ui";
 
 type Intro = { text: string; starters: string[] };
@@ -33,22 +33,17 @@ const INTROS: Record<string, Intro> = {
   },
 };
 
-/** What the assistant's column shows. Jobs are not part of it: a render's progress must not re-render the chat. */
-export type ChatState = Pick<ViewState, "project" | "messages" | "approvals" | "streaming" | "agent" | "cost">;
-
-/**
- * What the running job says, while the assistant works ("" otherwise). Given through context, so a new
- * status line re-renders the one line that shows it, not the transcript.
- */
-export const RunningJobMessage = createContext("");
-
 /** The view and version on screen in One view, which a message is about unless the chip is removed. */
 export type ChatAbout = { view: string; version: number; render: string };
 
-type ChatProps = { state: ChatState; about: ChatAbout | null; onOpenImage: (relPath: string) => void };
+type ChatProps = { about: ChatAbout | null; onOpenImage: (relPath: string) => void };
 
-export const Chat = memo(function Chat({ state, about, onOpenImage }: ChatProps) {
-  const projectId = state.project.id;
+export const Chat = memo(function Chat({ about, onOpenImage }: ChatProps) {
+  const { id: projectId, startMode } = useLive((state) => state.project);
+  const messages = useLive((state) => state.messages);
+  const approvals = useLive((state) => state.approvals);
+  const running = useLive((state) => state.agent.running);
+  const outOfBudget = useLive((state) => state.cost.remainingUsd <= 0);
   const [draft, setDraft] = useState("");
   /** The render whose chip was removed for the next message; another version brings the chip back. */
   const [removedFor, setRemovedFor] = useState<string | null>(null);
@@ -57,13 +52,10 @@ export const Chat = memo(function Chat({ state, about, onOpenImage }: ChatProps)
   const [sending, setSending] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
-  const streaming = Object.entries(state.streaming);
-  const running = state.agent.running;
-  const outOfBudget = state.cost.remainingUsd <= 0;
-  const intro = INTROS[state.project.startMode ?? "none"] ?? INTROS.none!;
+  const intro = INTROS[startMode ?? "none"] ?? INTROS.none!;
   // While a tool runs, its own row shows the spinner; the line below it then says what the
   // running job is doing (or nothing), not the tool's name a second time.
-  const toolRunning = state.messages.some((m) => m.kind === "tool" && m.data.status === "running");
+  const toolRunning = messages.some((m) => m.kind === "tool" && m.data.status === "running");
 
   // Follow new content unless the user has scrolled up to read. Watching the content's
   // size also covers images that finish loading after their row was added.
@@ -113,7 +105,7 @@ export const Chat = memo(function Chat({ state, about, onOpenImage }: ChatProps)
     <>
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
         <h2 className="text-[15px] font-semibold">Assistant</h2>
-        {state.messages.length > 0 && !running && (
+        {messages.length > 0 && !running && (
           <button onClick={() => call(() => api(`/api/projects/${projectId}/chat?reset=1`, { method: "DELETE" }))} className="text-xs text-ink-faint hover:text-ink">
             New conversation
           </button>
@@ -129,7 +121,7 @@ export const Chat = memo(function Chat({ state, about, onOpenImage }: ChatProps)
         className="min-h-0 flex-1 overflow-y-auto"
       >
        <div ref={content} className="space-y-3 px-4 py-4" aria-live="polite">
-        {state.messages.length === 0 && !running && (
+        {messages.length === 0 && !running && (
           <div className="pt-2">
             <p className="text-[13px] text-ink-soft">{intro.text}</p>
             <ul className="mt-4 space-y-2">
@@ -144,14 +136,19 @@ export const Chat = memo(function Chat({ state, about, onOpenImage }: ChatProps)
           </div>
         )}
 
-        {state.messages.map((message) => (
-          <Row key={message.id} message={message} approvals={state.approvals} projectId={projectId} onOpenImage={onOpenImage} onError={setError} />
+        {messages.map((message) => (
+          <Row
+            key={message.id}
+            message={message}
+            approval={message.kind === "approval" ? approvals.find((approval) => approval.id === message.data.approvalId) : undefined}
+            projectId={projectId}
+            onOpenImage={onOpenImage}
+            onError={setError}
+          />
         ))}
-        {streaming.map(([id, text]) => (
-          <div key={id} className="prose-chat text-sm"><Markdown>{text}</Markdown></div>
-        ))}
+        <Streaming />
 
-        {running && <AgentStatus fromJob={toolRunning} activity={state.agent.activity} />}
+        {running && <AgentStatus fromJob={toolRunning} />}
        </div>
       </div>
 
@@ -207,10 +204,17 @@ function AboutChip({ about, onRemove }: { about: ChatAbout; onRemove: () => void
   );
 }
 
+/** The answers still being written. Their text grows word by word, so only this part re-renders with it. */
+function Streaming() {
+  const streaming = useLive((state) => state.streaming);
+  return Object.entries(streaming).map(([id, text]) => (
+    <div key={id} className="prose-chat text-sm"><Markdown>{text}</Markdown></div>
+  ));
+}
+
 /** The line under the transcript while the assistant works: what its running job says, or what it is doing. */
-function AgentStatus({ fromJob, activity }: { fromJob: boolean; activity: string | undefined }) {
-  const jobMessage = use(RunningJobMessage);
-  const status = fromJob ? jobMessage : activity ?? "Working";
+function AgentStatus({ fromJob }: { fromJob: boolean }) {
+  const status = useLive((state) => (fromJob ? state.jobs.find((job) => job.status === "running")?.message : (state.agent.activity ?? "Working")));
   if (!status) return null;
   return (
     <div className="flex items-center gap-2 text-[13px] text-ink-soft">
@@ -220,7 +224,17 @@ function AgentStatus({ fromJob, activity }: { fromJob: boolean; activity: string
   );
 }
 
-function Row({ message, approvals, projectId, onOpenImage, onError }: { message: ChatMessage; approvals: Approval[]; projectId: string; onOpenImage: (relPath: string) => void; onError: (text: string) => void }) {
+type RowProps = {
+  message: ChatMessage;
+  /** The question an "approval" message asks. */
+  approval: Approval | undefined;
+  projectId: string;
+  onOpenImage: (relPath: string) => void;
+  onError: (text: string) => void;
+};
+
+/** One message of the transcript. A transcript is long and only its end changes, so a message that did not change is not drawn again. */
+const Row = memo(function Row({ message, approval, projectId, onOpenImage, onError }: RowProps) {
   const { data } = message;
   if (message.role === "user") {
     return <div className="ml-8 whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent-soft px-3.5 py-2 text-sm">{data.text}</div>;
@@ -229,10 +243,7 @@ function Row({ message, approvals, projectId, onOpenImage, onError }: { message:
     return <div className="prose-chat text-sm"><Markdown>{data.text}</Markdown></div>;
   }
   if (message.kind === "tool") return <ToolRow data={data} projectId={projectId} onOpenImage={onOpenImage} />;
-  if (message.kind === "approval") {
-    const approval = approvals.find((a) => a.id === data.approvalId);
-    return <ApprovalCard title={data.title} detail={data.detail} approval={approval} onError={onError} />;
-  }
+  if (message.kind === "approval") return <ApprovalCard title={data.title} detail={data.detail} approval={approval} onError={onError} />;
   if (message.kind === "error") {
     return <p className="rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad">{data.text}</p>;
   }
@@ -243,7 +254,14 @@ function Row({ message, approvals, projectId, onOpenImage, onError }: { message:
       {typeof data.costUsd === "number" && data.costUsd > 0 && <span className="figures">This turn cost {money(data.costUsd)}</span>}
     </p>
   );
-}
+});
+
+/**
+ * The file a picture in the transcript loads, at most 360 px wide there: the small copy of a render;
+ * a scene preview is small as it is and has none.
+ */
+const transcriptImage = (projectId: string, relPath: string) =>
+  relPath.startsWith("renders/") ? thumbUrl(projectId, "tile-large", displayPath(relPath)) : fileUrl(projectId, relPath);
 
 function ToolRow({ data, projectId, onOpenImage }: { data: Record<string, any>; projectId: string; onOpenImage: (relPath: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -276,7 +294,7 @@ function ToolRow({ data, projectId, onOpenImage }: { data: Record<string, any>; 
       {images.map((relPath) => (
         <button key={relPath} onClick={() => onOpenImage(relPath)} className="ml-8 mt-1.5 block w-[min(360px,calc(100%-2rem))] overflow-hidden rounded-xl border border-line">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={fileUrl(projectId, displayPath(relPath))} alt={data.summary} className="block aspect-[16/9] w-full bg-sunken object-cover" />
+          <img loading="lazy" decoding="async" src={transcriptImage(projectId, relPath)} alt={data.summary} className="block aspect-[16/9] w-full bg-sunken object-cover" />
         </button>
       ))}
     </div>

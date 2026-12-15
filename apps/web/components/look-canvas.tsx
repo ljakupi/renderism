@@ -4,8 +4,9 @@ import { CircleAlert } from "lucide-react";
 import { memo, useMemo, useRef, useState } from "react";
 import type { InputFile, Project, View, ViewGroup } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
-import { api, count, fileUrl, money, thumbUrl } from "@/lib/client";
+import { api, count, fileUrl, money, thumbUrl, webOf } from "@/lib/client";
 import { useItemImageWidth } from "@/lib/image-width";
+import { useLive } from "@/lib/live";
 import { FIRST_RENDERS_USD_PER_VIEW, lookSummary, rendersToJudge, type RenderedView } from "@/lib/look";
 import { renderCoverage, withoutRenderFilter, type RenderCoverage, type RenderStateKey, type WithoutRender } from "@/lib/render-states";
 import { groupLabel, groupRun, hasBothGroups, viewName } from "@/lib/shot-list";
@@ -14,7 +15,7 @@ import { BriefDialog } from "./brief-dialog";
 import { GroupChoices } from "./group-choice";
 import { Coverage, EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { ReferencePhotos, type ReferenceActions } from "./references";
-import { webOf, type RenderGroup } from "./renders";
+import { type RenderGroup } from "./renders";
 import { Button, cx, ErrorNote } from "./ui";
 
 type Props = {
@@ -32,7 +33,6 @@ type Props = {
   actions: ReferenceActions;
   /** What went wrong with the last change to the reference photos, in one sentence. */
   error: string;
-  agentRunning: boolean;
   hrefFor: (to: Destination) => string;
 };
 
@@ -41,7 +41,8 @@ type Props = {
  * what comes back (the renders to judge the look on, or the action that starts the first renders).
  * Choices, approving a look and the outside and inside looks are added to these columns by their issues.
  */
-export const LookCanvas = memo(function LookCanvas({ project, views: allViews, listed, states, onSortView, references, groups, uploads, actions, error, agentRunning, hrefFor }: Props) {
+export const LookCanvas = memo(function LookCanvas({ project, views: allViews, listed, states, onSortView, references, groups, uploads, actions, error, hrefFor }: Props) {
+  const agentRunning = useLive((state) => state.agent.running);
   const hasBrief = Boolean(project.briefLook || project.briefScene || project.briefViews);
   // Each view with its place in the shot list; a view whose place has not arrived yet counts as included and not sorted.
   const places = useMemo(

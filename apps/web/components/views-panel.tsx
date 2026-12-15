@@ -5,10 +5,10 @@ import { memo, useMemo, useState } from "react";
 import type { InputFile, View } from "@renderism/core";
 import type { Destination } from "@/lib/address";
 import { followInPlace } from "@/lib/address";
-import { isImageName } from "@/lib/client";
+import { isImageName, webOf } from "@/lib/client";
 import type { ReviewState } from "@/lib/render-states";
 import { groupLabel, viewGroups, viewName } from "@/lib/shot-list";
-import { webOf, type RenderGroup } from "./renders";
+import { type RenderGroup } from "./renders";
 import { ErrorNote } from "./ui";
 import { ViewRowItem, type ShotListActions, type ViewRow } from "./view-row";
 

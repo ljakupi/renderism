@@ -1,7 +1,6 @@
 "use client";
 
 import type { Artifact, InputFile } from "@renderism/core";
-import { displayPath } from "@/lib/client";
 import { fourKPrice } from "@/lib/deliver";
 
 export type RenderGroup = { source: string; title: string; versions: Artifact[]; chosen: Artifact };
@@ -24,8 +23,6 @@ export function groupRenders(artifacts: Artifact[], inputs: InputFile[]): Render
 /** Below this, the outlines of a render differ enough from its source that it needs a human look. */
 export const DOUBTFUL = 0.45;
 export const structureOf = (artifact: Artifact) => (typeof artifact.meta.structure === "number" ? artifact.meta.structure : undefined);
-/** The browser copy of a render, which its thumbnails are made from too. */
-export const webOf = (artifact: Artifact) => String(artifact.meta.web ?? displayPath(artifact.relPath));
 
 /** The price "Download 4K" states before the click: the one the server charges (PRICE_4K_USD in @renderism/core). */
 export const PRICE_4K = fourKPrice(1);
