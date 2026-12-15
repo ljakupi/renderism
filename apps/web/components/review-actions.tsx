@@ -2,14 +2,13 @@
 
 import { Check } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { estimateFrom } from "@renderism/core/estimates";
 import { api } from "@/lib/client";
-import { renderPrice } from "@/lib/deliver";
+import { useLive } from "@/lib/live";
 import type { ReviewState } from "@/lib/render-states";
+import { estimateRange } from "@/lib/spending";
 import { PRICE_4K } from "./renders";
 import { Badge, Button, ErrorNote, Modal, Textarea } from "./ui";
-
-/** What a render costs, said before the note that starts one is sent: the estimate without reference images (PRICE_RENDER_USD in @renderism/core). */
-const PRICE_RENDER = renderPrice(1);
 
 /** A click on "Approve" not yet in the project's state: the render it approved and the state it was clicked in. */
 type Claim = { render: string; from: ReviewState["key"] };
@@ -114,6 +113,7 @@ function ChangeNote({ projectId, listId, onSent, onCancel }: NoteProps) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const hintId = useId();
+  const estimate = estimateFrom(useLive((state) => state.requestHistory), 1);
 
   async function send() {
     if (!text.trim() || sending) return;
@@ -153,7 +153,7 @@ function ChangeNote({ projectId, listId, onSent, onCancel }: NoteProps) {
         />
       </label>
       <p id={hintId} className="mt-1.5 text-xs leading-snug text-ink-soft">
-        The assistant renders this view again, about <span className="figures">{PRICE_RENDER}</span> a render.
+        The assistant renders this view again. Estimate, its work and the image together: <span className="figures">{estimateRange(estimate)}</span>.
       </p>
       {error && <div className="mt-2"><ErrorNote>{error}</ErrorNote></div>}
       <div className="mt-2.5 flex justify-end gap-2">

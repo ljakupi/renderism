@@ -2,8 +2,8 @@ import { isAgentRunning } from "@renderism/agent";
 import { measureViewSizes } from "@renderism/render";
 import { keepJobs, RECENT_JOBS } from "./render-states";
 import {
-  costSummary, listApprovals, listArtifacts, listArtifactsOfKind, listInputs, listJobs, listJobsOfType, listMessages, listViews,
-  type Approval, type Artifact, type ChatMessage, type CostSummary, type InputFile, type Job, type Project, type View,
+  costSummary, listApprovals, listArtifacts, listArtifactsOfKind, listInputs, listJobs, listJobsOfType, listMessages, listViews, requestHistory,
+  type Approval, type Artifact, type ChatMessage, type CostSummary, type InputFile, type Job, type Project, type RequestHistory, type View,
 } from "@renderism/core";
 
 export type ProjectState = {
@@ -16,6 +16,8 @@ export type ProjectState = {
   artifacts: Artifact[];
   jobs: Job[];
   cost: CostSummary;
+  /** What this installation's own requests have cost, for the price said before the next one (`estimateFrom`). */
+  requestHistory: RequestHistory;
   agent: { running: boolean; activity?: string };
 };
 
@@ -45,6 +47,7 @@ export function projectState(project: Project): ProjectState {
     artifacts: projectArtifacts(project.id),
     jobs: projectJobs(project.id),
     cost: costSummary(project.id),
+    requestHistory: requestHistory(),
     agent: { running: isAgentRunning(project.id) },
   };
 }

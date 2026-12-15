@@ -63,6 +63,7 @@ export function reduce(state: ViewState, action: Action): ViewState {
         artifacts: keepRecords(state.artifacts, action.state.artifacts),
         jobs: keepRecords(state.jobs, action.state.jobs),
         cost: keep(state.cost, action.state.cost),
+        requestHistory: keep(state.requestHistory, action.state.requestHistory),
         agent: keep(state.agent, action.state.agent),
         streaming: action.state.agent.running ? state.streaming : {},
         connected: state.connected,
@@ -95,6 +96,8 @@ export function reduce(state: ViewState, action: Action): ViewState {
       return { ...state, views: action.views };
     case "cost.updated":
       return { ...state, cost: action.cost };
+    case "estimates.updated":
+      return { ...state, requestHistory: action.requestHistory };
     case "project.updated":
       return { ...state, project: action.project, cost: { ...state.cost, budgetUsd: action.project.budgetUsd, remainingUsd: Math.max(0, action.project.budgetUsd - state.cost.spentUsd) } };
     default:
