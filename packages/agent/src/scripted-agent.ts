@@ -39,7 +39,7 @@ export async function runScriptedTurn(projectId: string, signal: AbortSignal, on
   }
 
   const brief = onlyView === undefined
-    ? await recordToolCall(projectId, "set_brief", "Writing the render brief", () => callTool(tools.set_brief, BRIEF), signal)
+    ? await recordToolCall(projectId, "set_brief", "Describing the building and the look", () => callTool(tools.set_brief, BRIEF), signal)
     : "kept";
   const notRendered: string[] = [];
   for (const view of views) {
@@ -62,9 +62,9 @@ export async function runScriptedTurn(projectId: string, signal: AbortSignal, on
 /** What the turn did, from what succeeded: a failed render is named, never counted as made. */
 function closingMessage(viewCount: number, notRendered: string[], briefStatus: ToolStatus | "kept"): string {
   const rendered = viewCount - notRendered.length;
-  const brief = briefStatus === "done" || briefStatus === "kept" ? "" : "I could not write the render brief; the reason is shown above. ";
+  const brief = briefStatus === "done" || briefStatus === "kept" ? "" : "I could not save the description of the building and the look; the reason is shown above. ";
   if (!notRendered.length) {
-    return `${briefStatus === "done" ? "I wrote the render brief and rendered" : `${brief}I rendered`} ${viewCount === 1 ? "your view" : `your ${viewCount} views`}.`;
+    return `${briefStatus === "done" ? "I described the building and the look, and rendered" : `${brief}I rendered`} ${viewCount === 1 ? "your view" : `your ${viewCount} views`}.`;
   }
   const names = notRendered.length === 1 ? notRendered[0] : `${notRendered.slice(0, -1).join(", ")} and ${notRendered[notRendered.length - 1]}`;
   const done = rendered === 0 ? "None of your views could be rendered." : `I rendered ${rendered} of your ${viewCount} views.`;
