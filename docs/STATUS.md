@@ -395,7 +395,7 @@ What exists:
 - **Route**: `GET /api/projects/[id]/renders?render=<relPath>[&size=working|4k]` serves one render as a download (`Content-Disposition: attachment`, the ASCII name in `filename`, the full one in `filename*`, no caching since the name follows the view's). The name is the zip's without its place in the list: `<view name as file words>-v<version>.png`, `...-v<version>-4k<4K file's extension>` (`downloadName` in `packages/render/src/file-names.ts`, now also used by the zip; `singleDownload` in `packages/render/src/single-download.ts` finds the file, the view's current name and the render's place among its view's versions). A render whose view is gone is named after its original's file. A GET makes and charges nothing: in 4K before the 4K version is made it is a 409 with a sentence. A render that is not one of the project's (unknown path, another project's, an input) is a 404; a missing `render` or another `size` a 400.
 - **One view**: "Download", "Download 4K" (once made, and right after it is made) and the rail's Download link to that route, so the browser saves `street-side-v2.png` and `street-side-v2-4k.png`. A renamed view downloads under its new name.
 
-Measured: 12 unit tests (`apps/web/test/single-download.test.ts`) and the browser test `e2e/single-download.spec.ts` (1), free, image model stubbed.
+Measured: 15 unit tests (`apps/web/test/single-download.test.ts`) and the browser tests `e2e/single-download.spec.ts` (2), free, image model stubbed.
 
 Known limits:
 - Deliver's rows are unchanged: they still save the working-size JPEG under the names of `downloadNames` (with a number for a name two rows share), not through this route.
