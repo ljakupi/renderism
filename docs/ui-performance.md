@@ -8,7 +8,7 @@ The budget of issue #55, how it is checked, and what was measured on 2026-12-15 
 corepack pnpm --filter @renderism/web test:perf
 ```
 
-It builds the app, makes the heavy project in a temporary folder, visits it five times and ends with a failing exit code when an item is over its budget. It takes about a minute and a half on a quiet Mac and costs nothing: both stand-ins are on, the keys are empty, the network guard of the browser tests is loaded, and an attempt to reach a paid service fails the check. `--runs <n>` sets the number of visits, `--no-build` measures the build that is already there, `RENDERISM_PERF_PORT` changes the port (3455). It needs the browser of the browser tests.
+It builds the app, makes the heavy project in a temporary folder, visits it five times and ends with a failing exit code when an item is over its budget. It takes a couple of minutes and costs nothing: both stand-ins are on, the keys are empty, the network guard of the browser tests is loaded, and an attempt to reach a paid service fails the check. `--runs <n>` sets the number of visits, `--no-build` measures the build that is already there, `RENDERISM_PERF_PORT` changes the port (3455). It needs the browser of the browser tests.
 
 It is run by hand, before and after a change to the gallery, the viewer, the compare slider or the chat. It is not part of `corepack pnpm test`.
 
@@ -42,7 +42,9 @@ Also measured, without a budget:
 | Components rendered again in the assistant's column, per chat event | 1,514 | 3 |
 | Work of the page for one word of an answer | 22 ms | 2.6 ms |
 
-**On a busy Mac the gallery goes over its budget.** With other work pushing the load average to 111 to 312, the middle figure was 2.0 to 2.6 seconds, and one visit took 10.9. The first image in the viewer stayed at 111 to 116 ms. The budget was not changed for that; measure again when the load is below about 30.
+**On a very busy Mac the gallery goes over its budget.** Two runs of five visits, taken while other work pushed the load average to 27 to 179 and to 287 to 313, failed: the middle figure for the gallery was 2,007 and 2,609 ms, and the slowest visit took 10.9 seconds. The middle figure for the first image in the viewer was 116 and 111 ms, but one visit took 821. The budget was not changed for that; measure again when the Mac is calmer.
+
+The table was measured before the last change to the code, which lets `views.updated` replace the shot list as it comes. Three visits after it (load 10 to 15) were within the budget on every item: gallery 311 ms, first image 67 ms, nothing rendered again outside.
 
 ## What each change moved
 

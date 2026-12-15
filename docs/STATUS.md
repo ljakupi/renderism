@@ -474,7 +474,7 @@ What exists:
 Measured: every item is within the budget. The first image in the viewer went from 399 to 66 ms; a turn's chat events and a render's progress draw nothing again outside their own part (875 and 616 components before); the page loads 0.37 MB of images on opening instead of 32.5.
 
 Known limits:
-- On a Mac busy with other work (load average above 100) the gallery takes 2 seconds and more, which is over its budget.
+- On a Mac very busy with other work (load average above 100) most openings of the gallery took more than its budget of 2 seconds.
 - The check covers Render with the assistant open. Model, Look and Deliver are not measured.
 
 ## Next
