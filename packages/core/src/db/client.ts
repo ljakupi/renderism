@@ -81,6 +81,13 @@ const MIGRATIONS: (string | ((raw: Database.Database) => void))[] = [
   `,
   // Image calls recorded at a guess get their cost from the token counts stored with them (issue #46).
   correctImageCosts,
+  // What a charge was for (issue #113): the request (the user's message that started the turn) and the
+  // view's image. Charges from before have neither.
+  `
+  ALTER TABLE cost_ledger ADD COLUMN turn_id TEXT;
+  ALTER TABLE cost_ledger ADD COLUMN view TEXT;
+  CREATE INDEX idx_cost_turn ON cost_ledger(turn_id);
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema>;
@@ -101,8 +108,8 @@ function migrate(raw: Database.Database) {
 }
 
 /**
- * Job handlers and approval waiters live in memory, so anything still open when the
- * process starts belongs to a previous run and can never finish.
+ * Job handlers, approval waiters and agent turns live in memory, so anything still open when the
+ * process starts belongs to a previous run and can never finish. A turn's cost so far stays as it is.
  */
 function recoverAfterRestart(raw: Database.Database) {
   const t = Date.now();
@@ -112,6 +119,9 @@ function recoverAfterRestart(raw: Database.Database) {
   raw.prepare(
     "UPDATE approvals SET status = 'expired', note = 'The app was restarted before this was answered.', resolved_at = ? WHERE status = 'pending'",
   ).run(t);
+  raw.prepare(
+    "UPDATE cost_ledger SET meta = json_set(json_remove(meta, '$.running'), '$.stopped', json('true')) WHERE kind = 'agent_turn' AND CASE WHEN json_valid(meta) THEN json_extract(meta, '$.running') END",
+  ).run();
 }
 
 export function db(): Db {

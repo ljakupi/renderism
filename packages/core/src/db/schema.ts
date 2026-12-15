@@ -84,6 +84,10 @@ export const costLedger = sqliteTable("cost_ledger", {
   kind: text("kind").notNull(),
   amountUsd: real("amount_usd").notNull(),
   meta: text("meta").notNull().default("{}"),
+  /** The request the charge belongs to: the id of the user's message that started the turn. Null outside a turn (a 4K click) and for older charges. */
+  turnId: text("turn_id"),
+  /** The image of the view an image was made of, as in a render's meta.source. */
+  view: text("view"),
   createdAt: createdAt(),
 });
 
