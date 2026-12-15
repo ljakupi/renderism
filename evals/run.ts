@@ -50,7 +50,7 @@ async function askOnStdin(question: string): Promise<boolean> {
   }
 }
 
-/** "$0.06 (2 renders at $0.03)" */
+/** "$0.10 (2 renders at $0.05)" */
 function costDetail(options: RunOptions, views: BenchmarkView[], estimate: number) {
   const times = options.repeat > 1 ? ` × ${options.repeat} repeats` : "";
   return options.agent

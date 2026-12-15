@@ -8,7 +8,7 @@ import type { ReviewState } from "@/lib/render-states";
 import { PRICE_4K } from "./renders";
 import { Badge, Button, ErrorNote, Modal, Textarea } from "./ui";
 
-/** What a render costs, said before the note that starts one is sent: the one the server charges (PRICE_RENDER_USD in @renderism/core). */
+/** What a render costs, said before the note that starts one is sent: the estimate without reference images (PRICE_RENDER_USD in @renderism/core). */
 const PRICE_RENDER = renderPrice(1);
 
 /** A click on "Approve" not yet in the project's state: the render it approved and the state it was clicked in. */

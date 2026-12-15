@@ -10,6 +10,8 @@ export * from "./views.ts";
 export * from "./failures.ts";
 export * from "./jobs.ts";
 export * from "./cost.ts";
+export * from "./image-cost.ts";
+export * from "./image-prices.ts";
 export * from "./artifacts.ts";
 export * from "./approvals.ts";
 export * from "./messages.ts";

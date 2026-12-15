@@ -1,11 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
-  addArtifact, addCost, checkBudget, clearViewReview, ensureProjectDirs, FailureWithReason, getArtifactByPath, listArtifacts, listArtifactsOfKind, newId, reasonOf,
-  registerJobHandler, requireProject, resolveInProject, runJob, updateArtifactMeta, type Artifact, type Job,
+  addArtifact, addCost, checkBudget, clearViewReview, ensureProjectDirs, FailureWithReason, getArtifactByPath, imageUsageCost, listArtifacts, listArtifactsOfKind, newId, reasonOf,
+  registerJobHandler, requireProject, resolveInProject, runJob, showsBilledTokens, updateArtifactMeta, type Artifact, type Job,
 } from "@renderism/core";
+import { renderEstimateUsd } from "@renderism/core/estimates";
 import { z } from "zod";
 import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
-import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE, generateImage, upscaleImage, type Generated, type ImageSize, type Part } from "./nano-banana.ts";
+import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, NoImageReturned, WORKING_SIZE, generateImage, upscaleImage, type Generated, type ImageSize, type Part } from "./nano-banana.ts";
 import { buildRenderText, recordRequest } from "./prompt.ts";
 import { checkRenderSource } from "./render-source.ts";
 
@@ -78,10 +79,33 @@ export const webCopyPath = (relPath: string) => relPath.replace(/\.png$/, ".web.
 /** The text of the request a render was made from, written next to it. */
 export const requestFilePath = (relPath: string) => relPath.replace(/\.png$/, ".request.txt");
 
-/** Record the estimated price of an image the model made. What its stand-in made was not paid for. */
-function chargeImage(projectId: string, kind: "render" | "upscale", size: ImageSize, generated: Generated): void {
-  if (generated.standIn) return;
-  addCost(projectId, { provider: "gemini", kind, amountUsd: ESTIMATED_PRICE_USD[size], meta: { estimated: true, model: IMAGE_MODEL, size, usage: generated.usage } });
+type ImageCall = { kind: "render" | "upscale"; size: ImageSize; estimateUsd: number };
+
+/**
+ * Record what a billed call to the image model cost, from its token counts; when they give no cost,
+ * the estimate, marked as such. A billed call is never free: a cost of zero is no cost.
+ */
+function chargeImage(projectId: string, { kind, size, estimateUsd }: ImageCall, usage: unknown): void {
+  const usd = imageUsageCost(IMAGE_MODEL, usage) || null;
+  addCost(projectId, {
+    provider: "gemini", kind, amountUsd: usd ?? estimateUsd, meta: { ...(usd === null ? { estimated: true } : {}), model: IMAGE_MODEL, size, usage },
+  });
+}
+
+/**
+ * Wait for an image and charge it as soon as the call returns: it is billed whatever happens to the
+ * file afterwards. What the model's stand-in made was not paid for; an answer without a picture is
+ * charged when its token counts show that it was billed.
+ */
+async function charged(projectId: string, call: ImageCall, answer: Promise<Generated>): Promise<Generated> {
+  try {
+    const generated = await answer;
+    if (!generated.standIn) chargeImage(projectId, call, generated.usage);
+    return generated;
+  } catch (error) {
+    if (error instanceof NoImageReturned && showsBilledTokens(error.usage)) chargeImage(projectId, call, error.usage);
+    throw error;
+  }
 }
 
 /** The image model call a render job makes: `generateImage`, or a stand-in where no paid call may be made. */
@@ -131,9 +155,11 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     }
 
     ctx.progress(0.15, "Rendering (about 20 seconds)");
-    const generated = await generate(parts, { size: WORKING_SIZE, signal: ctx.signal });
-    // The call is billed once it returns, whatever happens to the file afterwards.
-    chargeImage(projectId, "render", WORKING_SIZE, generated);
+    const referenceImages = parts.filter((part) => "image" in part).length - 1; // all but the source view
+    const generated = await charged(
+      projectId, { kind: "render", size: WORKING_SIZE, estimateUsd: renderEstimateUsd(referenceImages) },
+      generate(parts, { size: WORKING_SIZE, signal: ctx.signal }),
+    );
 
     ctx.progress(0.85, "Checking the result against the source");
     const relPath = `renders/${newId().slice(0, 8)}.png`;
@@ -175,8 +201,11 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     const full = imagePath(projectId, payload.render);
 
     ctx.progress(0.1, `Making the ${DELIVERY_SIZE} version (about half a minute)`);
-    const generated = await upscaleImage({ data: readFileSync(full).toString("base64"), mimeType: "image/png", ...(await readable(imageSize(full))) }, { size: DELIVERY_SIZE, signal: ctx.signal });
-    chargeImage(projectId, "upscale", DELIVERY_SIZE, generated);
+    const image = { data: readFileSync(full).toString("base64"), mimeType: "image/png", ...(await readable(imageSize(full))) };
+    const generated = await charged(
+      projectId, { kind: "upscale", size: DELIVERY_SIZE, estimateUsd: ESTIMATED_PRICE_USD[DELIVERY_SIZE] },
+      upscaleImage(image, { size: DELIVERY_SIZE, signal: ctx.signal }),
+    );
 
     const relPath = payload.render.replace(/\.png$/, `.${DELIVERY_SIZE.toLowerCase()}.png`);
     const out = resolveInProject(projectId, relPath);

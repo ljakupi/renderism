@@ -8,10 +8,12 @@
 //
 //       renderPrice(count: number): string                             (lib/deliver.ts, beside fourKPrice)
 //
-//     the price of `count` renders as the page writes it, in dollars with two decimals ("$0.03"
-//     for one at today's price, "$0.09" for three), computed from PRICE_RENDER_USD.
+//     the price of `count` renders as the page writes it, in dollars with two decimals,
+//     computed from PRICE_RENDER_USD.
 //
-// So what the page states before a render is started is what the ledger records for it. The image
+// So what the page states before a render is started is what the ledger records for a render without
+// references whose token counts are missing (with them, the ledger holds the real cost: issue #46,
+// packages/render/test/image-charges.test.ts). The image
 // model is stubbed: the render job's client is replaced. No browser spec keeps its own copy of the
 // 4K price either: they read PRICE_4K_USD from @renderism/core/estimates.
 import assert from "node:assert/strict";
@@ -87,13 +89,11 @@ test("the working-size price is defined once: the price the server charges for a
 test("the working-size price is defined once: the price the page states for one render is the defined price", async () => {
   const defined = await priceRenderUsd();
   assert.equal(await pagePrice(1), dollars(defined));
-  assert.equal(await pagePrice(1), "$0.03", "the price itself is not changed by this issue");
 });
 
 test("the working-size price is defined once: the page's price for several renders is that many times the defined price", async () => {
   const defined = await priceRenderUsd();
   assert.equal(await pagePrice(3), dollars(3 * defined));
-  assert.equal(await pagePrice(3), "$0.09");
 });
 
 test("the price the page states for one render equals what one render charges in the ledger (image model stubbed)", async () => {

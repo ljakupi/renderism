@@ -1,8 +1,10 @@
 import { appendFileSync } from "node:fs";
 import type { HookCallback, HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
 import { checkBudget, ensureProjectDirs, resolveInProject } from "@renderism/core";
-import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/render";
+import { renderEstimateUsd } from "@renderism/core/estimates";
 import { qualified } from "./tools.ts";
+
+const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
 
 /**
  * Estimated cost in USD of one call to a tool that spends money outside the model
@@ -10,7 +12,7 @@ import { qualified } from "./tools.ts";
  * estimate does not fit in what is left of the project budget.
  */
 export const PAID_TOOLS: Record<string, (input: Record<string, unknown>) => number> = {
-  render_view: () => ESTIMATED_PRICE_USD[WORKING_SIZE],
+  render_view: (input) => renderEstimateUsd(count(input.style_references) + count(input.samples) + (input.fix ? 1 : 0)),
 };
 
 /** PreToolUse: refuse a tool call that would take the project over its budget. */

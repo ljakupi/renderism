@@ -173,7 +173,7 @@ export function projectTools(projectId: string, signal: AbortSignal) {
 
   const renderViewTool = tool(
     "render_view",
-    `Make a photoreal render of one view with the image model (paid, about $${ESTIMATED_PRICE_USD[WORKING_SIZE].toFixed(2)}, about 20 seconds). Renders are working size, about 1400 px wide: enough to judge and to show, and cheap to repeat. \`source\` is the image whose geometry must be kept: an uploaded view or a scene preview. The saved brief (scene and look) is added automatically, so \`view_notes\` only says what this frame shows and where. Returns the source and the render so you can compare them, plus a structure score.`,
+    `Make a photoreal render of one view with the image model (paid, about $${ESTIMATED_PRICE_USD[WORKING_SIZE].toFixed(2)} and a little more with each reference image, about 20 seconds). Renders are working size, about 1400 px wide: enough to judge and to show, and cheap to repeat. \`source\` is the image whose geometry must be kept: an uploaded view or a scene preview. The saved brief (scene and look) is added automatically, so \`view_notes\` only says what this frame shows and where. Returns the source and the render so you can compare them, plus a structure score.`,
     {
       source: z.string().describe("Project-relative path of the view to render, e.g. inputs/ab12cd34-front.jpg"),
       view_notes: z.string().max(4000).describe("What is where in this frame, by position: ground surfaces by area, which stretches of wall are solid and which are glazed, how many windows per floor, anything easy to get wrong"),

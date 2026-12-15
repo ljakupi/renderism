@@ -24,5 +24,5 @@ export function groupRenders(artifacts: Artifact[], inputs: InputFile[]): Render
 export const DOUBTFUL = 0.45;
 export const structureOf = (artifact: Artifact) => (typeof artifact.meta.structure === "number" ? artifact.meta.structure : undefined);
 
-/** The price "Download 4K" states before the click: the one the server charges (PRICE_4K_USD in @renderism/core). */
+/** The price "Download 4K" states before the click: the estimate the server checks the budget with (PRICE_4K_USD in @renderism/core). */
 export const PRICE_4K = fourKPrice(1);

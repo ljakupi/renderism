@@ -1,10 +1,10 @@
 import { GoogleGenAI } from "@google/genai";
-import { FailureWithReason, stubSwitchedOn } from "@renderism/core";
+import { FailureWithReason, IMAGE_MODEL, stubSwitchedOn } from "@renderism/core";
 import { PRICE_4K_USD, PRICE_RENDER_USD } from "@renderism/core/estimates";
 import { stubImage } from "./image-model-stub.ts";
 import type { EncodedImage } from "./images.ts";
 
-export const IMAGE_MODEL = "gemini-nano-banana-3";
+export { IMAGE_MODEL };
 export const IMAGE_SIZES = ["1K", "2K", "4K"] as const;
 export type ImageSize = (typeof IMAGE_SIZES)[number];
 /**
@@ -17,16 +17,29 @@ export const WORKING_SIZE: ImageSize = "1K";
 export const DELIVERY_SIZE: ImageSize = "4K";
 
 /**
- * Estimated USD per generated image. The API reports token usage but no price, and these
- * figures come from third-party price lists (docs/phase0-findings.md). Replace them with
- * the billed amounts from the Google billing page; ledger rows made from them are marked
- * `estimated`.
+ * Estimated USD per generated image, for what is said and checked before a call. The ledger holds
+ * the cost worked out from the token counts of the answer (imageUsageCost in @renderism/core); only
+ * without them does it hold an estimate, marked `estimated`. A render with references is estimated
+ * by renderEstimateUsd.
  */
 export const ESTIMATED_PRICE_USD: Record<ImageSize, number> = { "1K": PRICE_RENDER_USD, "2K": 0.05, "4K": PRICE_4K_USD };
 
 export type Part = { text: string } | { image: EncodedImage };
 /** `standIn` marks an image the stand-in made: nothing was paid for it, so nothing is charged. */
 export type Generated = { png: Buffer; seconds: number; usage: unknown; standIn?: true };
+
+/** The image model answered without a picture. The call may be billed all the same: `usage` holds its token counts. */
+export class NoImageReturned extends FailureWithReason {
+  readonly usage: unknown;
+  constructor(said: string, usage: unknown) {
+    super(
+      `The image model returned no image.${said ? ` It said: ${said}` : ""}`,
+      "The image model sent back no picture this time. Try again; if it keeps happening, ask the assistant to change what it asks for.",
+    );
+    this.name = "NoImageReturned";
+    this.usage = usage;
+  }
+}
 
 const MISSING_KEY = "GEMINI_API_KEY is not set. Add it to .env.local and restart the app.";
 
@@ -47,6 +60,15 @@ export function imageModelReason(error: unknown): string {
   return "The image model refused this request. Try again, or ask the assistant to change what it asks for.";
 }
 
+/**
+ * The token counts of an answer as the service returned them. The client library adds
+ * `initial_input_tokens`, for conversations of several requests; for one request it repeats the input.
+ */
+function returnedUsage(usage: unknown): unknown {
+  if (typeof usage !== "object" || usage === null) return null;
+  return Object.fromEntries(Object.entries(usage).filter(([name]) => name !== "initial_input_tokens"));
+}
+
 async function create(body: Record<string, unknown>, signal?: AbortSignal): Promise<Generated> {
   const started = Date.now();
   const model = ai();
@@ -59,14 +81,12 @@ async function create(body: Record<string, unknown>, signal?: AbortSignal): Prom
     throw new FailureWithReason(error instanceof Error ? error.message : String(error), imageModelReason(error), { cause: error });
   }
   const data = interaction?.output_image?.data;
+  const usage = returnedUsage(interaction?.usage);
   if (!data) {
     const said = (interaction?.outputs ?? []).map((o: any) => o?.text).filter(Boolean).join(" ").slice(0, 300);
-    throw new FailureWithReason(
-      `The image model returned no image.${said ? ` It said: ${said}` : ""}`,
-      "The image model sent back no picture this time. Try again; if it keeps happening, ask the assistant to change what it asks for.",
-    );
+    throw new NoImageReturned(said, usage);
   }
-  return { png: Buffer.from(data, "base64"), seconds: Math.round((Date.now() - started) / 100) / 10, usage: interaction.usage ?? null };
+  return { png: Buffer.from(data, "base64"), seconds: Math.round((Date.now() - started) / 100) / 10, usage };
 }
 
 /** Text and images in, one image out. With no aspect ratio given, the output follows the first input image. */
