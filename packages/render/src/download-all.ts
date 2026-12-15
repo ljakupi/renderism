@@ -4,7 +4,7 @@
 // price, through deliveryVersion, which charges each once.
 import { existsSync } from "node:fs";
 import { checkBudget, listArtifactsOfKind, listViews, requireProject, resolveInProject, type Artifact, type View } from "@renderism/core";
-import { fileWords } from "./file-names.ts";
+import { downloadName, extensionOf } from "./file-names.ts";
 import { deliveryVersion, storedDeliveryVersion } from "./jobs.ts";
 import { DELIVERY_SIZE, ESTIMATED_PRICE_USD } from "./nano-banana.ts";
 import { zipStream, type ZipSource } from "./zip.ts";
@@ -142,9 +142,8 @@ export async function downloadAll(projectId: string, options: DownloadAllOptions
 
 /** "03-street-side-v2.png": its place in the shot list first, so the files sort in that order. */
 function entryName(entry: Entry, index: number, width: number, relPath: string, fourK: boolean): string {
-  const extension = /\.[a-z0-9]+$/i.exec(relPath)?.[0].toLowerCase() ?? ".png";
   const place = String(index + 1).padStart(width, "0");
-  return `${place}-${fileWords(entry.view.name)}-v${entry.version}${fourK ? "-4k" : ""}${extension}`;
+  return `${place}-${downloadName(entry.view.name, entry.version, fourK, extensionOf(relPath))}`;
 }
 
 /** The notes file: each view by its name, with its file and the agent's notes on its chosen render. */

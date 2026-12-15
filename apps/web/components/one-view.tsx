@@ -4,7 +4,7 @@ import { Download } from "lucide-react";
 import { memo, useCallback, useEffect, useState, type Ref } from "react";
 import type { Artifact, InputFile } from "@renderism/core";
 import { navigate } from "@/lib/address";
-import { api, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
+import { api, downloadUrl, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
 import { shownRender, type ReviewState, type ViewRenders } from "@/lib/render-states";
 import { ViewSwitch } from "./render-canvas";
 import { DOUBTFUL, PRICE_4K, structureOf, webOf } from "./renders";
@@ -235,8 +235,8 @@ function useMake4k(projectId: string) {
       setError("");
       setMaking({ relPath: render.relPath, version });
       try {
-        const { hires: made } = await api<{ hires: Hires }>(`/api/projects/${projectId}/renders`, { method: "POST", json: { render: render.relPath } });
-        saveFile(fileUrl(projectId, made.relPath));
+        await api(`/api/projects/${projectId}/renders`, { method: "POST", json: { render: render.relPath } });
+        saveFile(downloadUrl(projectId, render.relPath, "4k"));
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       } finally {
@@ -261,17 +261,17 @@ type DownloadsProps = {
 /** Download the version shown at working size, or in 4K: its price is said before the click. */
 function Downloads({ projectId, render, hires, making, onMake4k, ask }: DownloadsProps) {
   const [asking, setAsking] = useState(false);
-  const download4k = () => (hires ? saveFile(fileUrl(projectId, hires.relPath)) : onMake4k());
+  const download4k = () => (hires ? saveFile(downloadUrl(projectId, render.relPath, "4k")) : onMake4k());
   const busy = making === null ? null : making.relPath === render.relPath ? "Making 4K, about half a minute" : `Making 4K of version ${making.version}`;
   return (
     <>
-      <a href={fileUrl(projectId, render.relPath)} download title={`Working size, ${String(render.meta.width)} × ${String(render.meta.height)} px`} className={cx(linkButton, "border-line-strong bg-surface hover:bg-sunken")}>
+      <a href={downloadUrl(projectId, render.relPath)} download title={`Working size, ${String(render.meta.width)} × ${String(render.meta.height)} px`} className={cx(linkButton, "border-line-strong bg-surface hover:bg-sunken")}>
         <Download className="size-4" aria-hidden />
         Download
       </a>
       {hires ? (
         <a
-          href={fileUrl(projectId, hires.relPath)}
+          href={downloadUrl(projectId, render.relPath, "4k")}
           download
           onClick={(event) => {
             if (ask === null) return;

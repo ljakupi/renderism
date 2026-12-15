@@ -212,7 +212,7 @@ Known limits:
 ## Deliver (#61, 2026-12-13)
 
 What exists:
-- **The list** (`apps/web/components/deliver.tsx`): one table row per view with a render, on one `surface` card, with row and column headers: a thumbnail of the chosen version, the view's name (its file's name without the extension, as in the views panel), the version number, the working size in pixels, the 4K column ("4K ready", "Making 4K" with "about half a minute" under it, or "Not made yet · about $0.11") and the two downloads. On a narrow canvas the version and size go under the name, one to a line, the 4K column is left out (the 4K button still states the price) and the two downloads stack. Since #44 each row of a view in the shot list has a checkbox for the zip, and the footer holds "Download all" (below). Views without a render follow under "Not rendered yet", each with "Open in Render" (and its state when it is rendering or failed), which opens it in One view. With no render at all, the empty phase says what Deliver will hold and leads to Render.
+- **The list** (`apps/web/components/deliver.tsx`): one table row per view with a render, on one `surface` card, with row and column headers: a thumbnail of the chosen version, the view's name (its file's name without the extension, as in the views panel), the version number, the working size in pixels, the 4K column ("4K ready", "Making 4K" with "about half a minute" under it, or "Not made yet · about $0.11") and the two downloads. On a narrow canvas the version and size go under the name, one to a line, the 4K column is left out (the 4K button still states the price) and the two downloads stack. Below 448 px of canvas (since #89; for example 900 px with the views panel and the assistant open, about 250 px of canvas) the table has no columns: each row is two lines, the checkbox beside the name with its version and size, and the two downloads (icons and "4K · $0.11") side by side under them, wrapping when they do not fit, so the name keeps the width of the card. At 448 px and wider the rows are unchanged (at 1280 and 1440 px the canvas left of the assistant was pixel-identical before and after). Since #44 each row of a view in the shot list has a checkbox for the zip, and the footer holds "Download all" (below). Views without a render follow under "Not rendered yet", each with "Open in Render" (and its state when it is rendering or failed), which opens it in One view. With no render at all, the empty phase says what Deliver will hold and leads to Render.
 - **Downloads**: "Download" saves the chosen version's working-size JPEG (the browser copy, written at working size next to every render) under a readable name; "Download 4K · $0.11" calls the existing 4K action (`POST /api/projects/[id]/renders`), then saves the 4K file as `<name>-4k.png`; a row whose 4K file exists offers "Download 4K" without a price and makes nothing. Several rows can make their 4K file at once; the rest of the page stays usable. Whether a 4K file is being made comes from the project's jobs as well as from the click, so it survives leaving Deliver and a reload, and the button stays disabled meanwhile; a file finished after the user left Deliver is not saved, and its row then offers it ready. Starting and finishing a 4K file is announced to screen readers. A failed request leaves the row as it was, with a sentence under its downloads on what happened (in plain words, `failureReason`; a render file that cannot be read says to make a new version), and the button to try again.
 - **File names** (`apps/web/lib/deliver.ts`, `downloadNames`): lower-case words of the view's name joined by hyphens, accents dropped from Latin letters, other scripts kept with their marks, at most 200 bytes (cut between characters), "view" when nothing usable is left, then `-v<version>.jpg`. Rows whose names would collide keep the plain name for the first and get a number for the others, skipping names other rows have.
 - **Selecting**: the view's name in a row selects the view (address and views panel); the selected row has a blueprint mark on its left edge. The rail of Deliver: Select and "Download the selected render" (D), which saves the selected row's working-size file under its readable name, and is marked unavailable without a selected rendered view.
@@ -223,7 +223,7 @@ Measured (browser tests, `e2e/deliver.spec.ts`, image model stubbed, `next dev`)
 Known limits:
 - The page keeps the 30 newest jobs (`keepJobs`): a 4K file still being made after 30 newer jobs started (a large batch of renders) no longer shows as being made after a reload or on coming back to Deliver. Pressing again joins the same request on the server, so it is charged once.
 - The working-size download is the browser copy (JPEG, quality 88), which is the working size because it is capped at 2048 px and working size is about 1400 px; the PNG the model returned is not offered.
-- One view's downloads still save under the stored file names, not the readable ones.
+- One view's downloads saved under the stored file names until #87 (below).
 
 ## Shot list (#39, 2026-12-13)
 
@@ -295,7 +295,18 @@ Known limits:
 - The footer's count and price are the page's estimate (from the 4K files it shows); the question states the server's plan, and that is what is confirmed and charged. They differ only when a 4K file has gone from the disk.
 - A row of a view left out of the shot list, and a render whose view is gone, have no checkbox and are not in the zip; they can still be downloaded one at a time.
 - Closing the page while 4K versions are being made does not stop them; those made are kept and charged once, and the zip is then not saved.
-- If the working-size or 4K link ever meets a refusal (a race with another tab), the browser saves the error text as a file instead of showing it.
+- If the working-size or 4K link ever meets a refusal (a race with another tab), the browser saves the error text as a file instead of showing it. Since #88 only in the moment between the page's check and the download (see below).
+
+## A refused zip says why (#88, 2026-12-15)
+
+What exists:
+- `GET /api/projects/[id]/download?...&check` runs every check of the same download (the files are on the disk, the 4K versions are made, the views are the project's) and answers 204, or the refusal: a 409 with its sentence. It reads and zips nothing: the zip stream starts only when it is read.
+- Deliver's footer (`apps/web/components/download-all.tsx`) checks before the browser saves either zip: "Download working size" is still a link to the GET (right-click and save works as before), but a click asks the check first; the 4K one checks after the plan or after the 4K versions are made. A refused zip is said above the footer as "The zip was not downloaded." followed by the server's sentence (what is missing and what to do); nothing is saved. A zip that passes is saved straight from the GET as before.
+
+Measured: free, image model and agent stubbed. Unit tests: 4 route tests of `?check` in `apps/web/test/download-all.test.ts` (apps/web 229 passed, 0 failed); type check and every unit test pass. Browser tests `e2e/refused-download.spec.ts` (2) and `e2e/download-all.spec.ts` (3): 5 passed. The successful zips are still saved straight from the GET route. The whole browser suite was not run for this change.
+
+Known limits:
+- A file removed in the moment between the check and the download is still saved as the error text; the window is one request long.
 
 ## Views panel names and honest counts (#73, 2026-12-14)
 
@@ -399,6 +410,17 @@ Not done here: no paid run. By the owner's decision the stubbed tests stand for 
 Known limits:
 - The agent-mode estimate is a round figure ($1.20 per two views), not a measurement.
 - Renders made before this change have no stored request; for those, agent mode records none.
+
+## Readable names on a single download (#87, 2026-12-15)
+
+What exists:
+- **Route**: `GET /api/projects/[id]/renders?render=<relPath>[&size=working|4k]` serves one render as a download (`Content-Disposition: attachment`, the ASCII name in `filename`, the full one in `filename*`, no caching since the name follows the view's). The name is the zip's without its place in the list: `<view name as file words>-v<version>.png`, `...-v<version>-4k<4K file's extension>` (`downloadName` in `packages/render/src/file-names.ts`, now also used by the zip; `singleDownload` in `packages/render/src/single-download.ts` finds the file, the view's current name and the render's place among its view's versions). A render whose view is gone is named after its original's file. A GET makes and charges nothing: in 4K before the 4K version is made it is a 409 with a sentence. A render that is not one of the project's (unknown path, another project's, an input) is a 404; a missing `render` or another `size` a 400.
+- **One view**: "Download", "Download 4K" (once made, and right after it is made) and the rail's Download link to that route, so the browser saves `street-side-v2.png` and `street-side-v2-4k.png`. A renamed view downloads under its new name.
+
+Measured: 15 unit tests (`apps/web/test/single-download.test.ts`) and the browser tests `e2e/single-download.spec.ts` (2), free, image model stubbed.
+
+Known limits:
+- Deliver's rows are unchanged: they still save the working-size JPEG under the names of `downloadNames` (with a number for a name two rows share), not through this route.
 
 ## Next
 Groundwork that is still open (the reference photographs, the live cost check; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
