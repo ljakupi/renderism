@@ -5,7 +5,7 @@ import { memo, useRef, useState } from "react";
 import type { InputFile, View, ViewGroup } from "@renderism/core";
 import { thumbUrl } from "@/lib/client";
 import { placeOf } from "@/lib/focus";
-import { groupLabel } from "@/lib/shot-list";
+import { groupLabel, viewName } from "@/lib/shot-list";
 import type { Uploads } from "@/lib/uploads";
 import { PendingTiles, TILE } from "./pending-tiles";
 import { tileBox, tileSources, useTileImageWidth } from "./tile-images";
@@ -36,7 +36,7 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, liste
       </div>
       <ul ref={list} aria-labelledby="views-heading" className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5">
         {views.map((view, index) => (
-          <ViewTile key={view.id} projectId={projectId} view={view} name={listed.get(view.id)?.name ?? view.filename} group={listed.get(view.id)?.group ?? null} eager={index < EAGER} imageWidth={imageWidth} actions={actions} />
+          <ViewTile key={view.id} projectId={projectId} view={view} name={viewName(view, listed.get(view.id))} group={listed.get(view.id)?.group ?? null} eager={index < EAGER} imageWidth={imageWidth} actions={actions} />
         ))}
         <PendingTiles uploads={uploads} section="view" />
         <li className="self-stretch">
