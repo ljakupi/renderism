@@ -79,16 +79,21 @@ export const UNREADABLE_IMAGE = "The image could not be read. Export the view ag
 
 /**
  * Failures the render and job code stored in its own words before it stored a reason beside them,
- * each with what it means for the user and what to do. The patterns follow the messages in packages/render/src/jobs.ts,
- * packages/core/src/jobs.ts, packages/core/src/db/client.ts, packages/blender/src/worker.ts, blender_exec in
- * packages/agent/src/tools.ts, budgetGuard in packages/agent/src/hooks.ts and sharp's decoding errors.
+ * and errors written for the assistant, each with what it means for the user and what to do. The patterns follow the
+ * messages in packages/render/src (jobs.ts, render-source.ts), packages/core/src (jobs.ts, views.ts, db/client.ts),
+ * packages/blender/src/worker.ts, blender_exec and set_shot_list in packages/agent/src/tools.ts, budgetGuard in
+ * packages/agent/src/hooks.ts and sharp's decoding errors.
  */
 const KNOWN_FAILURES: Array<[RegExp, string]> = [
-  // First: a script's own error is quoted in the text and could match any pattern below.
+  // The texts that quote something (a script's error, a name the assistant gave) come first: the quote could match a pattern below.
   [/^script failed\b/i, "A step in building the 3D scene did not work, so the scene was put back as it was. Ask the assistant to try again."],
   [/^blender (not found|exited|did not)\b|connection to blender/i,
     "The program that builds the 3D scene stopped or did not answer. Try again; if it keeps happening, restart the app."],
   [/Stop here and tell the user|Do not retry\. Tell the user/, "What is left of the project budget does not cover this step. Raise the budget in the project settings to continue."],
+  [/is not a view of the design in this project|order must (list all|name every)\b/,
+    "The names or the order of the views could not be saved. Ask the assistant to try again."],
+  [/is not a file of this project as it is listed/,
+    "The picture to render is not one of the project's views. Ask the assistant to render a view from the list of views."],
   [/unsupported image format|not a readable image|corrupt|premature end|vips|bad seek|jpeg.*error|png.*error/i, UNREADABLE_IMAGE],
   [/is not an image in |does not exist in this project/i,
     "An image this needed is no longer in the project. Add the view again in Model, then try again."],
@@ -118,14 +123,23 @@ export function jobFailureReason(job: Job): string {
   return job.reason?.trim() || failureReason(job.error);
 }
 
+const STEP_FAILED = "This step did not work. Ask the assistant to try again, or to tell you what happened.";
+
+/** Errors of a tool call that say to the user, in so many words, what to do: shown as they are. */
+const WRITTEN_FOR_THE_USER = /^The project budget is used up\. Raise it |^GEMINI_API_KEY is not set\./;
+
 /**
  * Why a tool call failed, in plain words, from the data of its row in the chat: the sentence stored
- * with the failure, else the fallback for older rows. `output` is what the assistant was given,
- * where the app puts "Error: " before the error's message.
+ * with the failure, else the fallback for rows without one. `output` is what the assistant was given,
+ * where the app puts "Error: " before the error's message. A tool's errors are written for the
+ * assistant and often read like sentences, so one that failureReason passes through is shown only
+ * when it is known to be written for the user.
  */
 export function toolFailureReason({ reason, output }: ChatMessage["data"]): string {
   if (typeof reason === "string" && reason.trim()) return reason.trim();
-  return failureReason(typeof output === "string" ? output.replace(/^Error: /, "") : null);
+  const error = typeof output === "string" ? output.replace(/^Error: /, "").trim() : "";
+  const said = failureReason(error);
+  return said === error && !WRITTEN_FOR_THE_USER.test(error) ? STEP_FAILED : said;
 }
 
 /** What is running, what is waiting and what failed since `openedAt` (ms), and the line that sums it up. */
