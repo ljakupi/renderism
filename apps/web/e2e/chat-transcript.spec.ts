@@ -1,0 +1,89 @@
+// Issue #55 (W10 · Keep the app fast with many renders): what makes the long chat fast must not cost
+// the reader their place, and a picture in it is a small one. Nothing below the browser can show
+// either: the place is kept by the browser's scrolling, and the browser asks for the picture's file.
+// The image model and the assistant are stubbed. Their stand-in does not write its answers word by
+// word, so those events are handed to the page as the server sends them.
+import { readFileSync } from "node:fs";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { expect, sampleViewPath, seedProject, test } from "./support/harness.ts";
+
+type Sources = { __eventSources?: EventSource[] };
+
+/** Keeps the page's event stream at hand, so the test can hand it an event. */
+async function watchEvents(page: Page) {
+  await page.addInitScript(() => {
+    const Original = window.EventSource;
+    const sources: EventSource[] = [];
+    (window as unknown as Sources).__eventSources = sources;
+    window.EventSource = class extends Original {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        sources.push(this);
+      }
+    } as typeof EventSource;
+  });
+}
+
+/** An answer being written: a piece of text at a time, the last one a paragraph of its own. */
+async function writeAnswer(page: Page, lastParagraph: string) {
+  const pieces = [...Array.from({ length: 40 }, (_, index) => `A sentence of the answer, number ${index}.\n\n`), lastParagraph];
+  await page.evaluate(async (texts) => {
+    const source = (window as unknown as Sources).__eventSources!.find((candidate) => candidate.readyState === EventSource.OPEN)!;
+    for (const text of texts) {
+      source.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "assistant.delta", messageId: "answer-being-written", text }) }));
+      await new Promise((done) => requestAnimationFrame(done));
+    }
+  }, pieces);
+}
+
+/** Ask through the app's API and wait for the whole answer. */
+async function ask(request: APIRequestContext, projectId: string, text: string) {
+  const asked = await request.post(`/api/projects/${projectId}/chat`, { data: { text } });
+  expect(asked.status(), await asked.text()).toBe(202);
+  await expect
+    .poll(async () => ((await (await request.get(`/api/projects/${projectId}/state`)).json()) as { agent: { running: boolean } }).agent.running, { timeout: 90_000 })
+    .toBe(false);
+}
+
+test("chat: a render's picture loads a small file; the transcript stays at its end while an answer is written, and where the user reads further up", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Long conversation" });
+  for (let number = 1; number <= 20; number++) await ask(request, project.id, `Question number ${number}`); // answered at once: there are no views yet
+
+  const loaded: string[] = [];
+  page.on("request", (asked) => loaded.push(new URL(asked.url()).pathname));
+  await watchEvents(page);
+  const stateRead = page.waitForResponse((response) => response.url().endsWith(`/api/projects/${project.id}/state`));
+  await page.goto(`${project.url}?phase=model`);
+  await stateRead;
+  const assistant = page.getByRole("complementary", { name: "Assistant" });
+  await expect(assistant.getByText("Question number 20", { exact: true }), "a long conversation opens at its end").toBeInViewport();
+  await expect(assistant.getByText("Question number 3", { exact: true }), "it is longer than its column").not.toBeInViewport();
+
+  // A render arrives in the conversation with its picture.
+  const upload = await request.post(`/api/projects/${project.id}/inputs`, {
+    multipart: { file: { name: "street-side.jpg", mimeType: "image/jpeg", buffer: readFileSync(sampleViewPath("street-side.jpg")) }, kind: "snapshot" },
+  });
+  expect(upload.status(), await upload.text()).toBe(201);
+  await ask(request, project.id, "Make a photoreal render of my view.");
+  const picture = assistant.getByRole("img", { name: /Street side/i });
+  await expect(picture, "the conversation followed the new messages").toBeInViewport();
+  await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth), { message: "the picture has loaded" }).toBeGreaterThan(0);
+  // In Model nothing else shows a render at full size, so a request for its file would be this picture's.
+  expect(loaded.filter((path) => path.includes("/files/renders/")), "the render's full-size file or its copy of the same size was loaded").toEqual([]);
+
+  await writeAnswer(page, "The roof is darker now.");
+  await expect(assistant.getByText("The roof is darker now.", { exact: true }), "the end of the answer stays in sight while it is written").toBeInViewport();
+
+  // Further up, the reader keeps their place.
+  const read = assistant.getByText("Question number 10", { exact: true });
+  await assistant.getByText("The roof is darker now.", { exact: true }).hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, -300);
+    await expect(read).toBeInViewport({ timeout: 300 });
+  }).toPass();
+  await writeAnswer(page, "The windows are larger now.");
+  await ask(request, project.id, "And the door?");
+  await expect(assistant.getByText("And the door?", { exact: true })).toBeAttached();
+  await expect(read, "what the user was reading is still in sight").toBeInViewport();
+  await expect(assistant.getByText("And the door?", { exact: true }), "the new message waits at the end").not.toBeInViewport();
+});

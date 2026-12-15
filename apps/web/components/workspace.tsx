@@ -1,47 +1,38 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Artifact, InputFile, View, ViewGroup } from "@renderism/core";
 import { navigate, useAddress, type Destination } from "@/lib/address";
-import { api, downloadUrl, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
+import { api, downloadUrl, fileUrl, isTypingOrInDialog, saveFile, webOf } from "@/lib/client";
 import { deliveryRows, fourKInProgress } from "@/lib/deliver";
 import { useFollowNewRender } from "@/lib/follow-new-render";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
+import { useLive, useLiveProject } from "@/lib/live";
 import { phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
 import { approvalCount, shownRender, viewRenders, viewReviewState, type ReviewState } from "@/lib/render-states";
 import type { ProjectState } from "@/lib/state";
-import { reduce, type Action, type ViewState } from "@/lib/store";
+import { sameButProgress } from "@/lib/store";
 import { movedOrder, orderedUploads } from "@/lib/shot-list";
 import { createUploads } from "@/lib/uploads";
-import { Chat, RunningJobMessage, type ChatAbout, type ChatState } from "./chat";
+import { Chat, type ChatAbout } from "./chat";
 import { DeliverCanvas } from "./deliver";
 import { DropTarget } from "./drop-target";
 import { FileChoosers, type FileChoosersHandle } from "./file-choosers";
+import { LiveProject } from "./live-project";
 import { LookCanvas } from "./look-canvas";
 import { isModelFile, ModelCanvas, type ModelActions } from "./model-canvas";
 import { Lightbox } from "./previews";
 import { ProjectSettings } from "./project-form";
 import type { OneViewEntry } from "./one-view";
+import { OneViewOnDemand, useOneViewAhead } from "./one-view-on-demand";
 import type { ReferenceActions } from "./references";
 import { RenderCanvas } from "./render-canvas";
-import { groupRenders, webOf } from "./renders";
+import { groupRenders } from "./renders";
 import { ToolRail } from "./tool-rail";
 import { TopBar } from "./top-bar";
 import { cx } from "./ui";
 import type { ZoomControls } from "./view-frame";
 import { stateLine, viewRows, ViewsPanel, type ShotListActions } from "./views-panel";
-
-// Most visits never open one view on its own, so its code loads when it is first shown.
-const OneView = dynamic(() => import("./one-view").then((module) => module.OneView), {
-  // Quiet boxes where the title and the picture will be, so the canvas is not blank while it loads.
-  loading: () => (
-    <div className="flex min-h-0 flex-1 flex-col gap-3" aria-hidden>
-      <div className="h-[38px] w-64 max-w-full rounded-md bg-sunken" />
-      <div className="min-h-0 flex-1 bg-sunken" />
-    </div>
-  ),
-});
 
 const NO_RENDER_YET = "Available once a view has a render.";
 const NO_SELECTED_RENDER = "Select a view that has a render first.";
@@ -84,8 +75,15 @@ type Props = { initial: ProjectState; fallbackPhase: PhaseKey; layout: ShellLayo
  * the phase's canvas and the assistant on the right. The phase and the selected view live in the
  * address; changing them, or opening and closing panels, keeps the one event stream and the state.
  */
-export function Workspace({ initial, fallbackPhase, layout }: Props) {
-  const [state, dispatch] = useReducer(reduce, { ...initial, streaming: {}, connected: true } satisfies ViewState);
+export function Workspace({ initial, ...screen }: Props) {
+  return (
+    <LiveProject initial={initial}>
+      <ProjectScreen projectId={initial.project.id} {...screen} />
+    </LiveProject>
+  );
+}
+
+function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initial"> & { projectId: string }) {
   const { phase, viewId, oneView, version: addressVersion, hrefFor } = useAddress(fallbackPhase);
   const [viewsOpen, setViewsOpen] = useState(layout.viewsOpen);
   const [assistantOpen, setAssistantOpen] = useState(layout.assistantOpen);
@@ -102,44 +100,14 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const [modelError, setModelError] = useState("");
   const [lookError, setLookError] = useState("");
   const [listError, setListError] = useState("");
-  const projectId = initial.project.id;
 
-  useEffect(() => {
-    let source: EventSource | undefined;
-    // Opened a moment after mounting: React mounts twice in development, and a stream opened on
-    // the first mount would be closed again at once, leaving the server a connection to drop.
-    const opening = setTimeout(() => {
-      source = new EventSource(`/api/projects/${projectId}/events`);
-      // Events sent while the stream was down are gone, so every (re)connect reloads the full state.
-      // Events that arrive while it loads may be newer than what it returns: they are held and
-      // applied after it, so an older state never overwrites them (such as the assistant starting).
-      let held: Action[] | null = null;
-      source.onopen = () => {
-        dispatch({ type: "connection", connected: true });
-        const waiting: Action[] = [];
-        held = waiting;
-        api<ProjectState>(`/api/projects/${projectId}/state`)
-          .then((fresh) => dispatch({ type: "reset", state: fresh }))
-          .catch(() => {})
-          .finally(() => {
-            if (held === waiting) held = null;
-            for (const action of waiting) dispatch(action);
-          });
-      };
-      source.onerror = () => dispatch({ type: "connection", connected: false });
-      source.onmessage = (event) => {
-        const action = JSON.parse(event.data) as Action;
-        if (held) held.push(action);
-        else dispatch(action);
-      };
-    });
-    return () => {
-      clearTimeout(opening);
-      source?.close();
-    };
-  }, [projectId]);
-
-  const { project, inputs, artifacts, jobs, views: shotList } = state;
+  const { dispatch } = useLiveProject();
+  const project = useLive((state) => state.project);
+  const inputs = useLive((state) => state.inputs);
+  const artifacts = useLive((state) => state.artifacts);
+  const shotList = useLive((state) => state.views);
+  // What shows how far a job has come reads that itself (a tile, the running indicator, the assistant's status line).
+  const jobs = useLive((state) => state.jobs, sameButProgress);
 
   // Adding files settles how a project that has not said so yet starts: from an existing design.
   const startMode = useRef(project.startMode);
@@ -189,9 +157,6 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   const fourKKey = fourKInProgress(jobs).join("\n");
   const fourKMaking = useMemo(() => new Set(fourKKey ? fourKKey.split("\n") : []), [fourKKey]);
   const notRendered = useMemo(() => rows.filter((row) => !groups.some((group) => group.source === row.relPath)), [rows, groups]);
-  const { messages, approvals, streaming, agent, cost } = state;
-  const jobMessage = agent.running ? (jobs.find((job) => job.status === "running")?.message ?? "") : "";
-  const chatState = useMemo((): ChatState => ({ project, messages, approvals, streaming, agent, cost }), [project, messages, approvals, streaming, agent, cost]);
 
   const selectedView = views.find((view) => view.id === selected);
   const selectedGroup = groups.find((group) => group.source === selectedView?.relPath);
@@ -217,6 +182,8 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   // looking at; a user looking at another version on purpose stays on it.
   const { version, followed } = useFollowNewRender(oneViewView?.id ?? null, oneViewRenders, addressVersion);
   const shown = oneViewEntry ? shownRender(oneViewEntry, version) : null;
+
+  useOneViewAhead(phase === "render");
 
   // Read when a view is opened, so the handlers given to every tile stay the same while renders arrive.
   const latestArtifacts = useRef(artifacts);
@@ -406,9 +373,6 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
     <div className="flex h-dvh flex-col">
       <TopBar
         project={project}
-        cost={state.cost}
-        jobs={jobs}
-        connected={state.connected}
         phase={phase}
         hrefFor={hrefFor}
         failuresSince={failuresSince}
@@ -435,11 +399,10 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
                 uploads={uploads}
                 actions={lookActions}
                 error={lookError}
-                agentRunning={state.agent.running}
                 hrefFor={hrefFor}
               />
             )}
-            {oneViewEntry && <OneView projectId={projectId} entry={oneViewEntry} version={version} followed={followed} compare={compare} controls={zoom} onMoveView={moveView} />}
+            {oneViewEntry && <OneViewOnDemand projectId={projectId} entry={oneViewEntry} version={version} followed={followed} compare={compare} controls={zoom} onMoveView={moveView} />}
             {phase === "render" && !oneViewEntry && (
               <RenderCanvas
                 projectId={projectId}
@@ -463,9 +426,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
 
         {/* Hidden rather than removed, so a message being typed survives closing the column. */}
         <aside aria-label="Assistant" data-own-arrow-keys hidden={!assistantOpen} className="flex w-[360px] shrink-0 flex-col border-l border-line bg-surface">
-          <RunningJobMessage value={jobMessage}>
-            <Chat state={chatState} about={about} onOpenImage={openImage} />
-          </RunningJobMessage>
+          <Chat about={about} onOpenImage={openImage} />
         </aside>
       </div>
 

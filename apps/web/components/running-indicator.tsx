@@ -4,6 +4,7 @@ import { CircleAlert, Loader2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Job } from "@renderism/core";
 import { api } from "@/lib/client";
+import { useLive } from "@/lib/live";
 import { jobTitle, runningIndicator } from "@/lib/phases";
 import { cx } from "./ui";
 
@@ -11,7 +12,8 @@ import { cx } from "./ui";
  * The top bar's line on what is running ("Rendering 1 of 2"). It opens a list of what runs, what
  * waits and what failed since `since`; when only failures are left it says how many, until cleared.
  */
-export function RunningIndicator({ jobs, since, onClear }: { jobs: Job[]; since: number; onClear: () => void }) {
+export function RunningIndicator({ since, onClear }: { since: number; onClear: () => void }) {
+  const jobs = useLive((state) => state.jobs);
   const { text, running, waiting, failed } = useMemo(() => runningIndicator(jobs, since), [jobs, since]);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");

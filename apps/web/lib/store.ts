@@ -1,4 +1,4 @@
-import type { ProjectEvent } from "@renderism/core";
+import type { Job, ProjectEvent } from "@renderism/core";
 import { keepJobs } from "./render-states";
 import type { ProjectState } from "./state";
 
@@ -10,27 +10,63 @@ export type ViewState = ProjectState & {
 
 export type Action = ProjectEvent | { type: "reset"; state: ProjectState } | { type: "connection"; connected: boolean };
 
-/** Whether two records hold the same values, compared field by field (nested objects by identity). */
-const sameFields = <T extends object>(a: T, b: T) =>
-  Object.keys(a).length === Object.keys(b).length && (Object.keys(a) as (keyof T)[]).every((key) => Object.is(a[key], b[key]));
+/**
+ * Whether two values that came over the wire say the same, nested data included. A field that is
+ * missing and one that is undefined are the same: JSON does not carry the second.
+ */
+function sameContent(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const [before, after] = [new Map(Object.entries(a)), new Map(Object.entries(b))];
+  return [...new Set([...before.keys(), ...after.keys()])].every((key) => sameContent(before.get(key), after.get(key)));
+}
+
+// What shows a list or a record re-renders when it is handed another object. So when the full state
+// is read again, or one record of a list arrives, whatever did not change in content stays the very
+// same object. An event that replaces a piece whole (the views, the cost, the project) is taken as it comes.
+
+const keep = <T>(before: T, after: T): T => (sameContent(before, after) ? before : after);
+
+/** The list as it is now, with every record that did not change, and the list itself when none did. */
+function keepRecords<T extends { id: string }>(before: T[], after: T[]): T[] {
+  const known = new Map(before.map((record) => [record.id, record]));
+  const records = after.map((record) => keep(known.get(record.id) ?? record, record));
+  return records.length === before.length && records.every((record, index) => record === before[index]) ? before : records;
+}
+
+/** Put `item` in the list, replacing the one with its id. */
+function upsert<T extends { id: string }>(list: T[], item: T, where: "start" | "end"): T[] {
+  if (list.some((record) => record.id === item.id)) return keepRecords(list, list.map((record) => (record.id === item.id ? item : record)));
+  return where === "start" ? [item, ...list] : [...list, item];
+}
 
 /**
- * Put `item` in the list, replacing the one with its id. A record that arrives again unchanged (a
- * file the page already added from the upload's answer, then announced by the event) keeps the
- * list and the record as they were, so nothing that shows it re-renders.
+ * Whether the jobs are the same but for how far they have come. Progress arrives many times a
+ * second, and most of the screen shows only which jobs there are and where each one stands.
  */
-function upsert<T extends { id: string }>(list: T[], item: T, where: "start" | "end"): T[] {
-  const index = list.findIndex((x) => x.id === item.id);
-  if (index < 0) return where === "start" ? [item, ...list] : [...list, item];
-  const current = list[index];
-  if (current && sameFields(current, item)) return list;
-  return list.map((x, i) => (i === index ? item : x));
-}
+export const sameButProgress = (a: readonly Job[], b: readonly Job[]): boolean =>
+  a.length === b.length &&
+  a.every((job, index) => {
+    const other = b[index];
+    return other !== undefined && (job === other || sameContent(job, { ...other, progress: job.progress, message: job.message }));
+  });
 
 export function reduce(state: ViewState, action: Action): ViewState {
   switch (action.type) {
     case "reset":
-      return { ...action.state, streaming: action.state.agent.running ? state.streaming : {}, connected: state.connected };
+      return {
+        project: keep(state.project, action.state.project),
+        inputs: keepRecords(state.inputs, action.state.inputs),
+        views: keepRecords(state.views, action.state.views),
+        messages: keepRecords(state.messages, action.state.messages),
+        approvals: keepRecords(state.approvals, action.state.approvals),
+        artifacts: keepRecords(state.artifacts, action.state.artifacts),
+        jobs: keepRecords(state.jobs, action.state.jobs),
+        cost: keep(state.cost, action.state.cost),
+        agent: keep(state.agent, action.state.agent),
+        streaming: action.state.agent.running ? state.streaming : {},
+        connected: state.connected,
+      };
     case "connection":
       return { ...state, connected: action.connected };
     case "message.created": {
@@ -54,6 +90,8 @@ export function reduce(state: ViewState, action: Action): ViewState {
     case "input.deleted":
       return { ...state, inputs: state.inputs.filter((i) => i.id !== action.inputId) };
     case "views.updated":
+      // Not through keepRecords: whoever moves a view takes a refused order back only while the list is
+      // still the very one it handed in here (`move` in components/workspace.tsx).
       return { ...state, views: action.views };
     case "cost.updated":
       return { ...state, cost: action.cost };

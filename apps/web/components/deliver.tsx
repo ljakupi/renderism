@@ -3,11 +3,11 @@
 import { Download } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { followInPlace, type Destination } from "@/lib/address";
-import { fileUrl, saveFile } from "@/lib/client";
+import { fileUrl, saveFile, webOf } from "@/lib/client";
 import { deliverySections, fourKName, type DeliveryRow } from "@/lib/deliver";
 import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { DownloadAllBar } from "./download-all";
-import { PRICE_4K, webOf } from "./renders";
+import { PRICE_4K } from "./renders";
 import { FourKQuestion } from "./review-actions";
 import { Thumbnail } from "./thumbnail";
 import { Badge, cx, Spinner } from "./ui";

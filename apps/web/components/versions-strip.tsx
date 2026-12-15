@@ -2,8 +2,7 @@
 
 import { memo, useLayoutEffect, useRef } from "react";
 import type { Artifact } from "@renderism/core";
-import { thumbUrl } from "@/lib/client";
-import { webOf } from "./renders";
+import { thumbUrl, webOf } from "@/lib/client";
 import { cx } from "./ui";
 
 type Props = {

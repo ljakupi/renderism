@@ -3,10 +3,11 @@
 import { CircleAlert, Images } from "lucide-react";
 import { memo, useEffect, useId, useState } from "react";
 import type { Artifact, InputFile, Job } from "@renderism/core";
-import { isImageName, thumbUrl } from "@/lib/client";
+import { isImageName, thumbUrl, webOf } from "@/lib/client";
+import { useLive } from "@/lib/live";
 import { secondsLeft, statedSeconds, timeLeft, type ReviewState } from "@/lib/render-states";
 import { TILE } from "./pending-tiles";
-import { DOUBTFUL, structureOf, webOf } from "./renders";
+import { DOUBTFUL, structureOf } from "./renders";
 import { tileBox, tileSources } from "./tile-images";
 import { Badge, cx } from "./ui";
 
@@ -20,7 +21,7 @@ export type TileEntry = {
   version: number;
   versions: number;
   state: ReviewState;
-  /** The render of the view that runs or waits, while its state is "Rendering". */
+  /** The render of the view that runs or waits, while its state is "Rendering". How far it has come may be out of date (`Progress`). */
   job: Job | null;
   /** Whether the user left the view out of the renders (the shot list). */
   leftOut: boolean;
@@ -206,7 +207,9 @@ function useTimeLeft(job: Job): string | null {
 }
 
 /** Over the greyed original: how far the render is, and the time left once it can be told. */
-function Progress({ job, name }: { job: Job; name: string }) {
+function Progress({ job: known, name }: { job: Job; name: string }) {
+  // Read here, so that a step of the render re-renders these lines and not the tile or the grid.
+  const job = useLive((state) => state.jobs.find((candidate) => candidate.id === known.id)) ?? known;
   const percent = Math.round(Math.min(1, Math.max(0, job.progress)) * 100);
   const left = useTimeLeft(job);
   return (

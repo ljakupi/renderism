@@ -5,9 +5,11 @@ import { memo, useCallback, useEffect, useState, type Ref } from "react";
 import type { Artifact, InputFile } from "@renderism/core";
 import { navigate } from "@/lib/address";
 import { api, downloadUrl, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
+import { fourKOf, type FourK } from "@/lib/deliver";
 import { shownRender, type ReviewState, type ViewRenders } from "@/lib/render-states";
+import { viewerFiles } from "@/lib/viewer-files";
 import { ViewSwitch } from "./render-canvas";
-import { DOUBTFUL, PRICE_4K, structureOf, webOf } from "./renders";
+import { DOUBTFUL, PRICE_4K, structureOf } from "./renders";
 import { FourKQuestion, ReviewActions, useApproval } from "./review-actions";
 import { Button, cx, ErrorNote, Spinner } from "./ui";
 import { VersionsStrip } from "./versions-strip";
@@ -16,8 +18,6 @@ import { ViewFrame, type Picture, type ZoomControls } from "./view-frame";
 /** A view as One view shows it: the view, its renders and where it stands. */
 /** `name` is the view's name in the shot list, `listId` its id there (null until its place arrives). */
 export type OneViewEntry = ViewRenders & { view: InputFile; listId: string | null; name: string; state: ReviewState };
-
-type Hires = { relPath: string; width: number; height: number };
 
 type Props = {
   projectId: string;
@@ -33,12 +33,6 @@ type Props = {
 };
 
 const numberOf = (value: unknown) => (typeof value === "number" && value > 0 ? value : null);
-const hiresOf = (render: Artifact): Hires | null => {
-  const hires = render.meta.hires;
-  if (typeof hires !== "object" || hires === null) return null;
-  const { relPath, width, height } = hires as Record<string, unknown>;
-  return typeof relPath === "string" && numberOf(width) && numberOf(height) ? { relPath, width: Number(width), height: Number(height) } : null;
-};
 
 /** What the frame shows, with the stored size that sets its box. */
 type Shown = { picture: Picture; width: number; height: number };
@@ -46,10 +40,11 @@ const keyOf = (shown: Shown) => `${shown.picture.src} ${shown.width} ${shown.hei
 
 /**
  * The picture once its file is decoded. Until then the frame keeps the one before, with its box,
- * so swapping a version or a view neither flashes nor jumps.
+ * so swapping a version or a view neither flashes nor jumps. When One view opens there is none
+ * before: it starts with `first`, a small file of the same picture.
  */
-function useDecoded(next: Shown): Shown {
-  const [shown, setShown] = useState(next);
+function useDecoded(next: Shown, first: string): Shown {
+  const [shown, setShown] = useState<Shown>(() => ({ ...next, picture: { ...next.picture, src: first } }));
   const key = keyOf(next);
   const ready = keyOf(shown) === key;
   useEffect(() => {
@@ -84,7 +79,8 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
   const { view, renders, chosen, state } = entry;
   const render = shownRender(entry, version);
   const number = render ? renders.indexOf(render) + 1 : 0;
-  const hires = render ? hiresOf(render) : null;
+  const hires = render ? fourKOf(render) : null;
+  const files = render ? viewerFiles(projectId, render) : null;
   /** The render whose 4K file is shown, once zoomed past what its working-size file can show. */
   const [sharpFor, setSharpFor] = useState<string | null>(null);
   const sharp = render !== null && hires !== null && sharpFor === render.relPath;
@@ -93,10 +89,10 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
   const width = (render ? numberOf(render.meta.width) : numberOf(view.width)) ?? 16;
   const height = (render ? numberOf(render.meta.height) : numberOf(view.height)) ?? 9;
   const file = sharp && hires ? hires : { width, height };
-  const next: Shown = render
-    ? { picture: { src: fileUrl(projectId, sharp && hires ? hires.relPath : webOf(render)), alt: `Render: ${entry.name}, version ${number}` }, width, height }
+  const next: Shown = files
+    ? { picture: { src: (sharp ? files.fourK : null) ?? files.working, alt: `Render: ${entry.name}, version ${number}` }, width, height }
     : { picture: original, width, height };
-  const shown = useDecoded(next);
+  const shown = useDecoded(next, files?.first ?? original.src);
   const needSharper = useCallback(() => {
     if (render && hires) setSharpFor(render.relPath);
   }, [render, hires]);
@@ -251,7 +247,7 @@ function useMake4k(projectId: string) {
 type DownloadsProps = {
   projectId: string;
   render: Artifact;
-  hires: Hires | null;
+  hires: FourK | null;
   making: Making | null;
   onMake4k: () => void;
   /** The view's name when "Download 4K" asks first (the version shown is not an approved one); null when it does not. */

@@ -3,9 +3,10 @@
 import { Settings2 } from "lucide-react";
 import Link from "next/link";
 import { memo } from "react";
-import type { CostSummary, Job, Project } from "@renderism/core";
+import type { Project } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
 import { money } from "@/lib/client";
+import { useLive } from "@/lib/live";
 import { PHASES, type PhaseKey } from "@/lib/phases";
 import { Mark } from "./logo";
 import { RunningIndicator } from "./running-indicator";
@@ -13,9 +14,6 @@ import { cx } from "./ui";
 
 type Props = {
   project: Project;
-  cost: CostSummary;
-  jobs: Job[];
-  connected: boolean;
   phase: PhaseKey;
   hrefFor: (to: Destination) => string;
   failuresSince: number;
@@ -24,7 +22,9 @@ type Props = {
 };
 
 /** The bar across the top: the mark, the project's name, the phases, what is running, the spend and the settings. */
-export const TopBar = memo(function TopBar({ project, cost, jobs, connected, phase, hrefFor, failuresSince, onClearFailures, onOpenSettings }: Props) {
+export const TopBar = memo(function TopBar({ project, phase, hrefFor, failuresSince, onClearFailures, onOpenSettings }: Props) {
+  const cost = useLive((state) => state.cost);
+  const connected = useLive((state) => state.connected);
   const spentShare = cost.budgetUsd > 0 ? Math.min(1, cost.spentUsd / cost.budgetUsd) : 1;
   return (
     <header className="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-6 border-b border-line bg-surface px-4">
@@ -56,7 +56,7 @@ export const TopBar = memo(function TopBar({ project, cost, jobs, connected, pha
 
       <div className="flex min-w-0 items-center justify-end gap-3">
         {!connected && <span className="text-xs text-warn">Reconnecting…</span>}
-        <RunningIndicator jobs={jobs} since={failuresSince} onClear={onClearFailures} />
+        <RunningIndicator since={failuresSince} onClear={onClearFailures} />
         <div className="text-right" title="Spent so far on AI models and renders, out of this project's budget">
           <p className="figures whitespace-nowrap text-[13px] text-ink">
             {money(cost.spentUsd)} <span className="text-ink-faint">of {money(cost.budgetUsd)}</span>

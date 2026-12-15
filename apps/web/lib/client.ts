@@ -1,3 +1,5 @@
+import type { Artifact } from "@renderism/core";
+
 /** Call the app's own API. Throws an Error carrying the server's message. */
 export async function api<T = any>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {};
@@ -34,6 +36,8 @@ export function saveFile(href: string, name = "") {
 
 /** Full-size renders are large PNGs; each has a browser-sized JPEG next to it. */
 export const displayPath = (relPath: string) => (/^renders\/[\w.\-]+\.png$/.test(relPath) ? relPath.replace(/\.png$/, ".web.jpg") : relPath);
+/** The browser copy of a render, which its thumbnails are made from too. */
+export const webOf = (render: Artifact) => String(render.meta.web ?? displayPath(render.relPath));
 export const isImageName = (name: string) => /\.(png|jpe?g|webp|avif|gif)$/i.test(name);
 
 /** A number with its noun: "1 view", "3 views". */
