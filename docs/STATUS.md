@@ -341,6 +341,29 @@ Measured: unit tests, free, image model stubbed (core 2, web 4): the plan route'
 
 Known limits: none left for the prices; the working-size price was given one definition by #96.
 
+## Browser tests tightened (#92, 2026-12-15)
+
+The review of #82 left seven points on the browser tests that remained. This issue settles them. Only tests changed; no file of the app did.
+
+What changed:
+- **A failed render** (`render-grid.spec.ts`): the test waits for the opened view's address and requires the sentence that its picture cannot be shown. Before, that check was skipped when the view had not opened.
+- **The brief** (`look.spec.ts`): "Edit" is required, no longer optional; so is "Save" where the test checks that it cannot be used.
+- **The start action** (`look.spec.ts`): the test requires that Look says the start waits for the assistant.
+- **The running indicator** (`shell.spec.ts`): the list must hold the running render with its step, the waiting one, and the failed one with its reason.
+- **A refused reference** (`look.spec.ts`): the card must carry the reason the app gives for refusing the file, not just any word.
+- **An unused local** in `shot-list.spec.ts` is gone.
+- **Three behaviours that had no test since #82 have one again**: in Model, the focus stays on the canvas after the last view is removed by keyboard while a model file remains; the progress on a running tile follows the render's; a tile says "Rendering" until the new version's picture has loaded.
+
+One departure from the issue's wording: it asks that the start action is still there and cannot be used while the assistant works. The app replaces the action in Look by a sentence then, so the test requires that sentence instead of a disabled button.
+
+The suite has 99 tests in 19 files, with those of #71. The cap is 100 since the owner's decision of 2026-12-15 (90 before).
+
+Measured (2026-12-15, free: image model and agent stubbed), on this Mac while other work was running, all 99 passing each time: 3 min 36 s, 3 min 40 s and 4 min 3 s at load averages between about 11 and 44; 6 min 8 s and 11 min 32 s at load averages of 120 to 230.
+
+Known limits:
+- That the suite stays within 3 min 30 s on a quiet Mac is not shown: no quiet run was possible. The owner accepted merging with this open (2026-12-15).
+- Two weak checks outside the issue remain, found in review: in `model.spec.ts`, "upload: a file the server fails on…" checks the tile's text only with `/[a-z]{3,}/i`, so any word that is not the server's own fault text passes; in `look.spec.ts`, the test of an unsaved edit has a conditional branch (the user is asked, or reopening shows the edit).
+
 ## Browser tests pruned to flows (#82, 2026-12-14)
 
 By the owner's decision of 2026-12-13 (rule 11 in `CLAUDE.md`, `.claude/rules/testing.md`), tests cover what the app does, not how it looks; the look is checked by review in the running app. This issue took out the browser tests, and the parts of tests, that checked the look. No file of the app changed.
