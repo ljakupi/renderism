@@ -453,9 +453,9 @@ Known limits:
 
 What exists:
 - **The assistant's name**: every text and accessible name of the chat says "the assistant", also in what the app writes into the transcript (a tool call's line, the line of a new conversation) and in the refusals while it is working. No text says "render brief"; the line for saving it is "Describing the building and the look".
-- **A failed tool call says why in a plain sentence** (`toolFailureReason` in `apps/web/lib/phases.ts`): the one stored with the failure since #74, or for a row without one what `failureReason` gives for its error. The technical error is never shown, also not when the row is opened; it stays stored in the row's `output`. The script of a scene step can still be opened. `failureReason` now also knows a failed scene script, a Blender that stopped and a step refused for the budget.
+- **A failed tool call says why in a plain sentence** (`toolFailureReason` in `apps/web/lib/phases.ts`): the one stored with the failure since #74, or for a row without one what `failureReason` gives for its error. The technical error is never shown, also not when the row is opened; it stays stored in the row's `output`. The script of a scene step can still be opened. `failureReason` now also knows a failed scene script, a Blender that stopped, a step refused for the budget, names or an order of views that could not be saved and a picture that is not a view. Any other error of a tool call that reads like a sentence is taken as written for the assistant: the row says that the step did not work and to ask the assistant.
 
-Measured: 10 unit tests (`plain-chat.test.ts` in `apps/web` and `packages/agent`) and one browser test (`e2e/plain-chat.spec.ts`), free.
+Measured: 24 unit tests (`plain-chat.test.ts` and `plain-chat-causes.test.ts` in `apps/web`, `plain-chat.test.ts` in `packages/agent`) and one browser test (`e2e/plain-chat.spec.ts`), free.
 
 Known limits:
 - Lines stored in existing projects before this change keep their old words.
