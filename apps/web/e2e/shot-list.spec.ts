@@ -133,14 +133,14 @@ test("shot list: after a rename, the view's tile in Render and in Model carries 
   const renamed = await request.patch(`/api/views/${street!.id}`, { data: { name: "Entrance court" } });
   expect(renamed.status(), await renamed.text()).toBe(200);
 
-  const tilesIn = (phase: string) => page.getByRole("main").getByRole("list", { name: /\bviews\b/i }).getByRole("listitem");
+  const tiles = page.getByRole("main").getByRole("list", { name: /\bviews\b/i }).getByRole("listitem");
   for (const phase of ["render", "model"]) {
     await page.goto(`${project.url}?phase=${phase}`);
     for (const pass of ["opened", "reloaded"]) {
       if (pass === "reloaded") await page.reload();
-      await expect(tilesIn(phase).filter({ hasText: "Entrance court" }), `${phase}, ${pass}: the tile carries the view's new name`).toHaveCount(1);
-      await expect(tilesIn(phase).filter({ hasText: /street-side/i }), `${phase}, ${pass}: no tile carries the file name instead`).toHaveCount(0);
-      await expect(tilesIn(phase).filter({ hasText: /from.above/i }), `${phase}, ${pass}: the other view is still there`).toHaveCount(1);
+      await expect(tiles.filter({ hasText: "Entrance court" }), `${phase}, ${pass}: the tile carries the view's new name`).toHaveCount(1);
+      await expect(tiles.filter({ hasText: /street-side/i }), `${phase}, ${pass}: no tile carries the file name instead`).toHaveCount(0);
+      await expect(tiles.filter({ hasText: /from.above/i }), `${phase}, ${pass}: the other view is still there`).toHaveCount(1);
     }
   }
 });

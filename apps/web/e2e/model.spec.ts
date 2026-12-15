@@ -454,6 +454,21 @@ test("keyboard: adding files, opening a view, removing the model file and removi
   await imageLoaded(tile(page, "street-side.jpg").locator("img").first());
 });
 
+test("keyboard: after the last view is removed while a model file remains, the focus stays on the canvas", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Last view, model file stays", views: ["street-side.jpg"] });
+  await upload(request, project.id, skp());
+  await openModel(page, project.url);
+
+  await tabTo(page, removeButton(tile(page, "street-side.jpg"), "street-side.jpg"));
+  await page.keyboard.press("Enter");
+  await expect(tile(page, "street-side.jpg")).toHaveCount(0);
+  await expect(modelCard(page, SKP_NAME), "the model file is still there").toBeVisible();
+  await expect
+    .poll(() => focusNow(page), { message: "the focus is on the canvas, not lost to the page" })
+    .toEqual({ lost: false, onCanvas: true });
+  expect((await inputsOf(request, project.id)).map((input) => input.filename), "only the view was removed").toEqual([SKP_NAME]);
+});
+
 // ---------------------------------------------------------------------------------------------
 // A view's size, stored when it is added (through the app's own upload route)
 // ---------------------------------------------------------------------------------------------

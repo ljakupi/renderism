@@ -226,6 +226,7 @@ test("thumbnails: served from their own address as a small JPEG with long-lived 
 test("running indicator: while renders run it shows the count, and opens a list of what runs, waits and failed, each failure with its reason", async ({ page, request }) => {
   const project = await seedProject(request, { views: ["street-side.jpg", "from-above.jpg"] });
   const [street, above] = await inputsOf(request, project.id);
+  const STEP = "Checking the result against the source";
   const REASON = "The view could not be read. Export it as JPEG or PNG and add it again.";
   // The stubbed image model answers at once, so a running render is shown by giving the page, when
   // it loads the project's state, one render running, one waiting and one that failed just now.
@@ -239,7 +240,7 @@ test("running indicator: while renders run it shows the count, and opens a list 
       createdAt: at, startedAt: status === "queued" ? null : at, finishedAt: status === "failed" ? at : null, ...extra,
     });
     state.jobs = [
-      job("job-waiting", "queued", above!), job("job-running", "running", street!), job("job-failed", "failed", above!, { error: REASON }), ...state.jobs,
+      job("job-waiting", "queued", above!), job("job-running", "running", street!, { message: STEP }), job("job-failed", "failed", above!, { error: REASON }), ...state.jobs,
     ];
     await route.fulfill({ response, json: state });
   });
@@ -250,7 +251,10 @@ test("running indicator: while renders run it shows the count, and opens a list 
   const indicator = banner(page).getByRole("button", { name: /Rendering 1 of 2/ });
   await expect(indicator).toBeVisible();
   await indicator.click();
-  await expect(page.getByText(REASON)).toBeVisible();
+  const listed = (view: string) => banner(page).getByRole("listitem").filter({ hasText: view });
+  await expect(listed("street-side").filter({ hasText: STEP }), "the running render, with its step").toBeVisible();
+  await expect(listed("from-above").filter({ hasText: /wait/i }), "the render waiting its turn").toBeVisible();
+  await expect(listed("from-above").filter({ hasText: REASON }), "the failed render, with its reason").toBeVisible();
 });
 
 // ---------------------------------------------------------------------------------------------

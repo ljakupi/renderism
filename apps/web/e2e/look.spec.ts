@@ -66,6 +66,8 @@ const STREET_NAME = /street.side/i;
 const ABOVE_NAME = /from.above/i;
 const GARDEN_NAME = /garden.side/i;
 const DOLLARS = /\$\s?\d+(\.\d{1,2})?/;
+/** A sentence that the assistant is at work, so what it stands in for has to wait. */
+const WAITS_FOR_ASSISTANT = /\bassistant\b[^.]*\b(working|works|busy|finished|done)\b/i;
 /** A sentence that an image cannot be shown or loaded. */
 // No word boundary after the verb: the card's text runs on into the file or view name ("…can't be shownboard-warm.jpg").
 const CANNOT_SHOW = /\b(can(no|’|')t|could ?n[o’']t|could not)\b[^.]*\b(shown|show|loaded|load|opened|open|read)/i;
@@ -237,7 +239,7 @@ test.describe("files the server refuses", () => {
   // The browser reports the refused upload request in the console; that is the refusal under test.
   test.use({ allowedConsoleErrors: [/Failed to load resource: .*\/api\/projects\/[^/]+\/inputs/] });
 
-  test("references: a file that cannot be used is never sent and a file the server refuses keeps its reason; each keeps its card and can be dismissed; the good file is added", async ({ page, request }) => {
+  test("references: a file that cannot be used is never sent, and a file the server refuses is not added; each keeps its card with the reason and can be dismissed; the good file is added", async ({ page, request }) => {
     const project = await seedProject(request, { title: "Files that cannot be used", views: ["street-side.jpg"] });
     await openLook(page, project.url);
     const REFUSED = "too-large-for-the-server.jpg";
@@ -252,14 +254,19 @@ test.describe("files the server refuses", () => {
       }
       await route.continue();
     });
+    const { planReferences } = await import("../lib/model-files.ts");
     const heic = { name: "facade-mood.heic", mimeType: "image/heic", buffer: Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(2048, 7)]) };
     await dropFiles(page, [heic, jpeg(REFUSED, STREET), reference("board-warm.jpg")]);
 
     await imageLoaded(refItem(page, "board-warm.jpg").locator("img").first());
     const bad = refItem(page, heic.name);
+    // The app refuses this one itself; what it decides to say reaches the card, and tells the user what to do.
+    const [plan] = planReferences([{ name: heic.name, size: heic.buffer.length }]);
+    const reason = plan?.becomes === "refused" ? plan.reason : "";
+    expect(reason, "the reason names a file type that can be used").toMatch(/JPEG|PNG/);
     await expect(bad, "the file that cannot be used keeps its card").toBeVisible();
     await expect(bad.getByRole("progressbar"), "it shows no progress").toHaveCount(0);
-    expect((await bad.innerText()).replace(heic.name, "").trim(), "the card says what is wrong").toMatch(/[a-z]{3,}/i);
+    await expect(bad, "the card says why the file cannot be used").toContainText(reason);
     expect(bodies.some((body) => body.includes(heic.name)), "the file is never sent").toBe(false);
     await expect(refItem(page, REFUSED), "the server's reason in words is passed on").toContainText(REASON);
     expect(await referenceNames(request, project.id)).toEqual(["board-warm.jpg"]);
@@ -351,9 +358,7 @@ test("read the brief: editing the look in the dialog and saving it changes the s
   await readBrief(page).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  // The brief used to open for reading, with an "Edit" button; a dialog that opens on the form needs none.
-  const edit = dialog.getByRole("button", { name: /^edit\b/i });
-  if (await edit.count()) await edit.click();
+  await dialog.getByRole("button", { name: /^edit\b/i }).click();
   await dialog.getByRole("textbox", { name: /\blook\b/i }).fill(NEW_LOOK);
   await dialog.getByRole("button", { name: /^save\b/i }).click();
 
@@ -377,7 +382,7 @@ test("read the brief: while the assistant works the brief can be read but not ed
   await expect(dialog, "the brief can be read").toContainText(stored.briefScene);
   await expect(dialog.getByRole("textbox"), "no text box to edit the brief while the assistant works").toHaveCount(0);
   const edit = dialog.getByRole("button", { name: /^edit\b/i });
-  if (await edit.count()) await expect(edit, '"Edit" cannot be used while the assistant works').toBeDisabled();
+  await expect(edit, '"Edit" cannot be used while the assistant works').toBeDisabled();
 
   await announceAssistant(page, false);
   await edit.click();
@@ -387,7 +392,7 @@ test("read the brief: while the assistant works the brief can be read but not ed
   await expect(save).toBeEnabled();
 
   await announceAssistant(page, true);
-  if (await save.count()) await expect(save, "Save cannot be used while the assistant works").toBeDisabled();
+  await expect(save, "Save cannot be used while the assistant works").toBeDisabled();
   await expect(lookBox, "the edit is still there").toHaveValue("Overcast morning light. Wet paving.");
   expect((await stateOf(request, project.id)).project.briefLook, "nothing was saved").toBe(stored.briefLook);
 
@@ -521,13 +526,15 @@ test.describe("files that cannot be loaded", () => {
 // Starting, and a project with no views
 // ---------------------------------------------------------------------------------------------
 
-test("start: a project with views and no look shows the start action with its cost; while the assistant works it cannot be used; once it has finished, it starts the renders", async ({ page, request }) => {
+test("start: a project with views and no look shows the start action with its cost; while the assistant works it cannot be used and its place says why; once it has finished, it starts the renders", async ({ page, request }) => {
   const project = await seedSampleBuilding(request, "Ready to start", { renders: false });
   await openLook(page, project.url);
   await expect(startAction(page), "the cost is stated on the button").toContainText(DOLLARS);
   await expect(startAction(page)).toBeEnabled();
+  await expect(canvas(page)).not.toContainText(WAITS_FOR_ASSISTANT);
 
   await announceAssistant(page, true);
+  await expect(canvas(page), "the canvas says the start waits for the assistant").toContainText(WAITS_FOR_ASSISTANT);
   await expect(canvas(page).getByRole("button", { name: /create renders/i, disabled: false }), "the start action cannot be used while the assistant works").toHaveCount(0);
 
   await announceAssistant(page, false);
