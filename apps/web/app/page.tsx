@@ -2,8 +2,7 @@ import Link from "next/link";
 import { listArtifacts, listProjects } from "@renderism/core";
 import { NewProjectButton } from "@/components/project-form";
 import { Logo } from "@/components/logo";
-import { Badge } from "@/components/ui";
-import { displayPath, fileUrl, STAGE_LABELS, timeAgo } from "@/lib/client";
+import { displayPath, fileUrl, timeAgo } from "@/lib/client";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +22,7 @@ export default function ProjectsPage() {
         <div className="rounded-2xl border border-dashed border-line-strong bg-surface/60 px-6 py-16 text-center">
           <h2 className="text-base font-semibold">No projects yet</h2>
           <p className="mx-auto mt-1 max-w-md text-ink-soft">
-            A project holds one building: its plans or model, the 3D scene built from them, and every render, video and tour made from that scene.
+            A project holds one building: the views of your design, the look you settle on, and every render made from them.
           </p>
           <div className="mt-5 flex justify-center"><NewProjectButton /></div>
         </div>
@@ -37,14 +36,11 @@ export default function ProjectsPage() {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={fileUrl(project.id, displayPath(cover.relPath))} alt="" className="h-full w-full object-cover" />
                   ) : (
-                    <div className="flex h-full items-center justify-center text-xs text-ink-faint">No previews yet</div>
+                    <div className="flex h-full items-center justify-center text-xs text-ink-faint">No renders yet</div>
                   )}
                 </div>
                 <div className="p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <h2 className="truncate text-[15px] font-semibold group-hover:text-accent">{project.title}</h2>
-                    <Badge tone="accent">{STAGE_LABELS[project.stage] ?? project.stage}</Badge>
-                  </div>
+                  <h2 className="truncate text-[15px] font-semibold group-hover:text-accent">{project.title}</h2>
                   <p className="mt-0.5 truncate text-[13px] text-ink-soft">{project.buildingType || project.description || "No description"}</p>
                   <p className="mt-2 text-xs text-ink-faint">Updated {timeAgo(project.updatedAt)}</p>
                 </div>
