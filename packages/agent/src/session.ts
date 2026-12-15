@@ -87,8 +87,11 @@ export function startAgentTurn(projectId: string, userText: string, context = ""
   touchProject(projectId);
 
   const abort = new AbortController();
+  // The cap is enforced here, from token usage, for the same reason the cost is: the SDK's own
+  // budget option would be measured against the conversation's running total.
+  const capUsd = Math.min(TURN_CAP_USD, costSummary(projectId).remainingUsd);
   const prompt = context.trim() ? `${context.trim()}\n\n${text}` : text;
-  const done = (scripted ? runScriptedTurn(projectId, turnId, abort.signal, onlyView?.source) : runTurn({ projectId, turnId, text: prompt, abort, onlyView, usage: new Map() }))
+  const done = (scripted ? runScriptedTurn(projectId, turnId, abort.signal, onlyView?.source) : runTurn({ projectId, turnId, text: prompt, abort, onlyView, usage: new Map(), capUsd }))
     .catch((error) => {
       if (!abort.signal.aborted) {
         addMessage({ projectId, role: "system", kind: "error", data: { text: error instanceof Error ? error.message : String(error) } });
@@ -104,8 +107,13 @@ export function startAgentTurn(projectId: string, userText: string, context = ""
   return { done };
 }
 
-/** One turn. `usage` is its usage so far by API message id, kept when it is started again, so that nothing counted is lost. */
-type Turn = { projectId: string; turnId: string; text: string; abort: AbortController; onlyView: OnlyView | undefined; usage: Map<string, any> };
+type Turn = {
+  projectId: string; turnId: string; text: string; abort: AbortController; onlyView: OnlyView | undefined;
+  /** The turn's usage so far by API message id, kept when the turn is started again, so that nothing counted is lost. */
+  usage: Map<string, any>;
+  /** The most the whole turn may spend on the model, also when it is started again. */
+  capUsd: number;
+};
 
 async function runTurn(turn: Turn) {
   const { projectId, abort } = turn;
@@ -123,10 +131,9 @@ async function runTurn(turn: Turn) {
   }
 }
 
-async function consume({ projectId, turnId, text, abort, onlyView, usage: usageByMessage }: Turn, resume: string | undefined) {
-  // The cap is enforced here, from token usage, for the same reason the cost is: the SDK's own
-  // budget option would be measured against the conversation's running total.
-  const cap = Math.min(TURN_CAP_USD, costSummary(projectId).remainingUsd);
+async function consume({ projectId, turnId, text, abort, onlyView, usage: usageByMessage, capUsd }: Turn, resume: string | undefined) {
+  /** What the turn had cost when its conversation was lost and it was started again; the SDK's figures leave it out. */
+  const usdBefore = usageCost(usageByMessage.values());
   let overCap = false;
   // Read before this turn has a row of its own, which would be the last one of the conversation.
   const sdkTotalBefore = resume ? lastSdkRunningTotal(projectId, resume) : 0;
@@ -187,7 +194,7 @@ async function consume({ projectId, turnId, text, abort, onlyView, usage: usageB
     recordedUsd = usd;
   }
   function checkCap() {
-    if (!overCap && usageCost(usageByMessage.values()) >= cap) {
+    if (!overCap && usageCost(usageByMessage.values()) >= capUsd) {
       overCap = true;
       abort.abort();
     }
@@ -279,16 +286,16 @@ async function consume({ projectId, turnId, text, abort, onlyView, usage: usageB
     }
 
     if (message.type === "result") {
-      // On a new conversation the SDK's total is this turn alone and exact, so it is a floor for
-      // our own count; on a resumed one it is the running total, and its increase is only compared.
+      // On a new conversation the SDK's total is this turn alone (since it was last started) and
+      // exact, so it is a floor for our own count; on a resumed one it is the running total, and its increase is only compared.
       const counted = usageCost(usageByMessage.values());
-      const costUsd = resume ? counted : Math.max(counted, message.total_cost_usd ?? 0);
+      const costUsd = resume ? counted : Math.max(counted, usdBefore + (message.total_cost_usd ?? 0));
       const sdkTurnUsd = sdkTurnCost(message.total_cost_usd, sdkTotalBefore);
       recordTurnCost(projectId, turnId, {
         amountUsd: costUsd, running: false,
         meta: { turns: message.num_turns, subtype: message.subtype, sdkRunningTotalUsd: message.total_cost_usd, sdkTurnUsd, conversationId },
       });
-      if (sdkTurnUsd !== undefined) logCostGap(projectId, costUsd, sdkTurnUsd);
+      if (sdkTurnUsd !== undefined) logCostGap(projectId, costUsd - usdBefore, sdkTurnUsd);
       const note = RESULT_NOTES[message.subtype] ?? (message.subtype === "success" ? undefined : `The run ended early (${message.subtype}).`);
       closeTurn(projectId, turnId, { turns: message.num_turns, durationMs: message.duration_ms, note });
       return true;
