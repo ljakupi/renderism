@@ -32,6 +32,8 @@ export type RenderResult = {
   camera: CameraReport;
   /** The attempt before this one, when its camera moved and this one was made in its place. */
   rejectedAttempt?: { relPath: string; camera: CameraReport };
+  /** Why a render whose camera moved was not made once more: the budget, or the user's Stop. */
+  retryNotMade?: "budget" | "stopped";
 };
 /** The delivery version of a render, recorded on the render it was made from. */
 export type Hires = { relPath: string; size: string; width: number; height: number };
@@ -205,9 +207,13 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     };
 
     ctx.progress(0.15, "Rendering (about 20 seconds)");
-    // The retry is a paid call of its own: without the budget for it, the first attempt stands.
-    const first = await attempt(text, parts, () => checkBudget(projectId, call.estimateUsd).allowed);
-    if (!first.rejected) return first.result;
+    // The retry is a paid call of its own: after Stop, or without the budget for it, the first attempt stands.
+    let retryNotMade: RenderResult["retryNotMade"];
+    const first = await attempt(text, parts, () => {
+      retryNotMade = ctx.stop?.aborted ? "stopped" : checkBudget(projectId, call.estimateUsd).allowed ? undefined : "budget";
+      return retryNotMade === undefined;
+    });
+    if (!first.rejected) return { ...first.result, ...(retryNotMade ? { retryNotMade } : {}) };
 
     ctx.signal.throwIfAborted();
     const { relPath, camera } = first.result;
@@ -245,10 +251,13 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
   });
 }
 
-/** Render one view. A source that may not be rendered is refused before a job is recorded, so no failed render shows. */
-export async function renderView(projectId: string, payload: z.input<typeof renderViewPayload>): Promise<RenderResult> {
+/**
+ * Render one view. A source that may not be rendered is refused before a job is recorded, so no failed render shows.
+ * Once `stop` is aborted no further paid call is started; one in flight runs to its end, is charged and its picture kept.
+ */
+export async function renderView(projectId: string, payload: z.input<typeof renderViewPayload>, stop?: AbortSignal): Promise<RenderResult> {
   checkRenderSource(projectId, payload.source);
-  return (await runJob<RenderResult>({ projectId, type: "render.view", payload })).result;
+  return (await runJob<RenderResult>({ projectId, type: "render.view", payload, stop })).result;
 }
 
 /**
