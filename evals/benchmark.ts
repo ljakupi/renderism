@@ -12,7 +12,8 @@ export const evalsDir = dirname(fileURLToPath(import.meta.url));
 const box = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1)])
   .refine(([x0, y0, x1, y1]) => x1 > x0 && y1 > y0, "a crop box is [left, top, right, bottom] as fractions, right of left and below top");
 const crop = z.object({ box, what: z.string().trim().min(10).max(300) });
-const relativeFile = z.string().regex(/^[\w.-]+(\/[\w.-]+)*$/, "a plain relative path").refine((p) => !p.split("/").includes(".."), "no ..");
+/** A file of the owner's or a fixture's folder, named from inside it. */
+export const relativeFile = z.string().regex(/^[\w.-]+(\/[\w.-]+)*$/, "a plain relative path").refine((p) => !p.split("/").includes(".."), "no ..");
 
 /** A view id: lower-case letters, digits and dashes. It names files and page elements, so nothing else is allowed. */
 export const viewId = z.string().regex(/^[a-z0-9-]+$/, {

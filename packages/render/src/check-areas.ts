@@ -3,6 +3,7 @@
 import sharp from "sharp";
 import type { Framing } from "./framing.ts";
 import { imageSize, type Box, type EncodedImage } from "./images.ts";
+import { fromPixels, readPixels, type Pixels } from "./pixels.ts";
 
 /** An area, as fractions of the source's frame, and what the source and the render show there. */
 export type CheckPair = { area: Box; source: EncodedImage; render: EncodedImage };
@@ -52,15 +53,6 @@ function areaInRender([left, top, right, bottom]: Box, { scale, shiftX, shiftY }
   return [x(left), y(top), x(right), y(bottom)];
 }
 
-type Pixels = { data: Buffer; width: number; height: number };
-
-async function readPixels(path: string): Promise<Pixels> {
-  const { data, info } = await sharp(path, { failOn: "none" }).rotate()
-    .resize({ width: READ_EDGE, height: READ_EDGE, fit: "inside", withoutEnlargement: true })
-    .flatten({ background: "#ffffff" }).toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
-  return { data, width: info.width, height: info.height };
-}
-
 /** One direction of a crop: which pixels of the picture it takes, and where they go among the crop's `out` pixels. */
 function span(from: number, to: number, pixels: number, out: number) {
   const within = (value: number, most: number) => Math.min(most, Math.max(0, Math.round(value)));
@@ -76,7 +68,7 @@ async function crop(picture: Pixels, box: Box, size: { width: number; height: nu
   const down = span(box[1], box[3], picture.height, size.height);
   let image = sharp({ create: { ...size, channels: 3, background: OUTSIDE } });
   if (across.taken > 0 && down.taken > 0 && across.size > 0 && down.size > 0) {
-    const part = await sharp(picture.data, { raw: { width: picture.width, height: picture.height, channels: 3 } })
+    const part = await fromPixels(picture)
       .extract({ left: across.start, top: down.start, width: across.taken, height: down.taken })
       .resize(across.size, down.size, { fit: "fill" }).raw().toBuffer();
     image = image.composite([{ input: part, raw: { width: across.size, height: down.size, channels: 3 }, left: across.at, top: down.at }]);
@@ -92,7 +84,7 @@ async function crop(picture: Pixels, box: Box, size: { width: number; height: nu
  */
 export async function checkPairs(sourcePath: string, renderPath: string, framing: Framing): Promise<CheckPair[]> {
   const size = await imageSize(sourcePath);
-  const [source, render] = await Promise.all([readPixels(sourcePath), readPixels(renderPath)]);
+  const [source, render] = await Promise.all([readPixels(sourcePath, READ_EDGE), readPixels(renderPath, READ_EDGE)]);
   return Promise.all(checkAreas(size).map(async (area) => {
     const width = (area[2] - area[0]) * size.width, height = (area[3] - area[1]) * size.height;
     const enlarge = CROP_EDGE / Math.max(width, height);
