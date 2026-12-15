@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2, X } from "lucide-react";
-import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 
 const cx = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(" ");
 export { cx };
@@ -118,5 +118,69 @@ export function IconButton({ label, danger, onClick, children }: { label: string
     >
       {children}
     </button>
+  );
+}
+
+/** How long the pointer rests on a control before its tooltip shows, in ms, so that passing over it shows nothing. */
+const TOOLTIP_DELAY = 300;
+/** Only one tooltip shows at a time: how to hide that one, and when the last one was hidden. */
+let hideShownTooltip: (() => void) | null = null;
+let tooltipHiddenAt = -Infinity;
+
+/**
+ * Shows a control's name, its key and a note (such as why it cannot work yet) to its right while the
+ * pointer rests on it or the keyboard focuses it, until either moves away, the control is pressed, or
+ * Escape. It takes no space and lets clicks through to what is under it. It is for the eye only: the
+ * control inside carries its own accessible name, key and description.
+ */
+export function Tooltip({ label, shortcut, note, children }: { label: string; shortcut?: string; note?: string; children: ReactNode }) {
+  const [shown, setShown] = useState(false);
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const hide = useCallback(() => {
+    clearTimeout(resting.current);
+    setShown(false);
+  }, []);
+
+  useEffect(() => () => clearTimeout(resting.current), []);
+  useEffect(() => {
+    if (!shown) return;
+    hideShownTooltip?.();
+    hideShownTooltip = hide;
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && hide();
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (hideShownTooltip === hide) hideShownTooltip = null;
+      tooltipHiddenAt = performance.now();
+    };
+  }, [shown, hide]);
+
+  return (
+    <span
+      className="relative flex"
+      onMouseEnter={() => {
+        // Going from one control to the next, the following tooltips show at once.
+        const justHidden = performance.now() - tooltipHiddenAt < TOOLTIP_DELAY;
+        resting.current = setTimeout(() => setShown(true), justHidden || hideShownTooltip ? 0 : TOOLTIP_DELAY);
+      }}
+      onMouseLeave={(event) => {
+        clearTimeout(resting.current);
+        if (!event.currentTarget.querySelector(":focus-visible")) hide();
+      }}
+      onPointerDown={hide}
+      onFocus={(event) => event.target.matches(":focus-visible") && setShown(true)}
+      onBlur={hide}
+    >
+      {children}
+      {shown && (
+        <span aria-hidden className="pointer-events-none absolute top-1/2 left-full z-30 ml-2.5 w-max max-w-64 -translate-y-1/2 rounded-lg border border-line bg-surface px-2.5 py-1 text-[13px] text-ink shadow-float">
+          <span className="flex items-baseline gap-2.5">
+            {label}
+            {shortcut && <span className="figures text-ink-faint">{shortcut}</span>}
+          </span>
+          {note && <span className="block text-xs text-ink-soft">{note}</span>}
+        </span>
+      )}
+    </span>
   );
 }
