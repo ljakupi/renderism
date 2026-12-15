@@ -436,5 +436,17 @@ Measured: 15 unit tests (`apps/web/test/single-download.test.ts`) and the browse
 Known limits:
 - Deliver's rows are unchanged: they still save the working-size JPEG under the names of `downloadNames` (with a number for a name two rows share), not through this route.
 
+## Tool rail from the keyboard (#72, 2026-12-15)
+
+What exists:
+- **Tooltip** (`Tooltip` in `apps/web/components/ui.tsx`): a tool's name and key, and for a tool that cannot work yet the reason, to the right of the tool. It shows at once on keyboard focus and after 300 ms under the pointer (at once when going from one tool to the next); it goes when either moves away, when the tool is pressed, or on Escape. One shows at a time. It replaces the `title` of the rail's buttons; a screen reader gets the name, key and reason from the button itself.
+- **Toolbar keys** (`toolbarMove` in `apps/web/lib/toolbar.ts`): the rail keeps its toolbar role and is one tab stop, at the tool that last had the focus (the first tool when the phase does not have that one). Up and Down move between the tools and go round at the ends, Home and End go to the ends. While the focus is in the rail, Up and Down do not change the view in One view; Left and Right still step through the versions.
+
+Measured in the running app at 1024 x 700, in all four phases, with keyboard and pointer: the widest tooltip ends at 277 px, layout shift 0, no box of the page moved.
+
+Known limits:
+- The rail is 12 px from the views panel, so a tooltip lies over part of the panel (or of the canvas, when the panel is closed) while it shows. Clicks go through it.
+- The other icon buttons of the app still use the browser's `title`.
+
 ## Next
 Groundwork that is still open (the reference photographs, the live cost check; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
