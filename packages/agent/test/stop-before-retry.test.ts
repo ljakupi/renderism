@@ -3,8 +3,9 @@
 // After Stop no further paid call is started. The call already in flight is paid for whatever happens,
 // so it runs to its end: its charge is recorded with its view and the request (the turn) it belongs
 // to, and its picture is kept. When its camera moved, that first attempt stands, not rejected, as it
-// does when the budget does not allow a retry: the view is not left without a render. The one line
-// that closes the turn holds what the ledger holds.
+// does when the budget does not allow a retry: the view is not left without a render. A render that
+// still waits in the queue (renders are made one at a time, whatever project they are for) is
+// canceled and never makes its paid call. The one line that closes the turn holds what the ledger holds.
 //
 // Whole turns run with the SDK replaced (./support/live-sdk.ts), and once with the browser test's
 // stand-in agent. The image model is stubbed and, as the real client, gives up when its signal is
@@ -22,7 +23,7 @@ process.env.RENDERISM_DATA_DIR = dir;
 process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:9";
 for (const key of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "RENDERISM_STUB_IMAGE_MODEL"]) delete process.env[key];
 const core = await import("@renderism/core");
-const { registerRenderJobs } = await import("@renderism/render");
+const { registerRenderJobs, renderView } = await import("@renderism/render");
 const { startAgentTurn, stopAgentTurn } = await import("../src/index.ts");
 after(() => {
   core.closeDb();
@@ -178,4 +179,100 @@ test("regression guard: Stop while the retry is already in flight: it is recorde
   assert.equal(closings.length, 1);
   assert.equal(closings[0]!.data.cost?.images, 2);
   near(closings[0]!.data.cost?.totalUsd, core.costSummary(id).spentUsd, "the closing line and the ledger");
+});
+
+/** The image model, stubbed: every picture is right, and is made only once `finish()` is called. */
+function slowImageModel() {
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => (finish = resolve));
+  let started = () => {};
+  const inFlight = new Promise<void>((resolve) => (started = resolve));
+  const model = { calls: 0, finish, inFlight, register };
+  function register() {
+    registerRenderJobs({
+      generate: async (parts, opts = {}) => {
+        model.calls += 1;
+        started();
+        await finished;
+        opts.signal?.throwIfAborted();
+        const source = parts.flatMap((part) => ("image" in part ? [part.image.data] : []))[0]!;
+        return { png: await renderOf(Buffer.from(source, "base64")), seconds: 1, usage: USAGE };
+      },
+    });
+  }
+  return model;
+}
+const renderCall = (source: string) => ({ source, view_notes: "", style_references: [], samples: [], label: "" });
+const jobOf = (id: string, source: string) => core.listJobsOfType(id, "render.view").find((job) => (job.payload as { source: string }).source === source);
+
+test("Stop while the turn's render waits for another project's: it is canceled, with no call, no charge and no render, the closing line holds the ledger's total, and the other project's render is made", async () => {
+  const other = projectWithView();
+  const { id, source } = projectWithView();
+  const model = slowImageModel();
+  model.register();
+  const othersRender = renderView(other.id, { source: other.source });
+  await model.inFlight;
+
+  let before: string | undefined;
+  scriptTurn(async function* ({ callTool }) {
+    model.register(); // the turn registered the app's own client when it started
+    yield replyStarts("reply-1", 0.1);
+    yield replyEnds(0.2);
+    void callTool("render_view", renderCall(source));
+    before = jobOf(id, source)?.status;
+    stopAgentTurn(id);
+    yield replyStarts("reply-2", 0); // the SDK ends here
+  });
+  await startAgentTurn(id, "Render my view").done;
+  model.finish();
+  await othersRender;
+  await jobsOver(id);
+
+  assert.equal(before, "queued", "the render was waiting when Stop was pressed");
+  assert.equal(jobOf(id, source)?.status, "canceled");
+  assert.equal(model.calls, 1, "calls to the image model: the other project's only");
+  const { renders, charges, closings } = held(id);
+  assert.equal(renders.length, 0);
+  assert.equal(charges.length, 0);
+  assert.equal(closings.length, 1, "one closing line");
+  assert.equal(closings[0]!.data.cost?.images, 0);
+  near(closings[0]!.data.cost?.totalUsd, ASSISTANT_USD, "the closing line's total");
+  near(closings[0]!.data.cost?.totalUsd, core.costSummary(id).spentUsd, "which is the ledger's");
+  assert.equal(held(other.id).renders.length, 1, "the other project's render is made");
+  assert.equal(held(other.id).charges.length, 1, "and charged");
+});
+
+test("Stop while one render of the turn is being made and the next one waits: the first is finished and recorded, the second is canceled and never paid for", async () => {
+  const { id, source } = projectWithView();
+  const waiting = core.saveInput(id, {
+    filename: "from-above.jpg", mime: "image/jpeg", bytes: sampleView("from-above.jpg"), kind: "snapshot", size: { width: 1480, height: 740 },
+  }).relPath;
+  const model = slowImageModel();
+
+  let before: string | undefined;
+  scriptTurn(async function* ({ callTool }) {
+    model.register();
+    yield replyStarts("reply-1", 0.1);
+    yield replyEnds(0.2);
+    void callTool("render_view", renderCall(source));
+    void callTool("render_view", renderCall(waiting));
+    await model.inFlight;
+    before = jobOf(id, waiting)?.status;
+    stopAgentTurn(id);
+    yield replyStarts("reply-2", 0); // the SDK ends here
+  });
+  await startAgentTurn(id, "Render my views").done;
+  model.finish();
+  await jobsOver(id);
+
+  assert.equal(before, "queued", "the second render was waiting when Stop was pressed");
+  assert.equal(jobOf(id, waiting)?.status, "canceled");
+  assert.equal(model.calls, 1, "calls to the image model");
+  const { renders, charges, closings } = held(id);
+  assert.deepEqual(renders.map((render) => render.meta.source), [source]);
+  assert.deepEqual(charges.map((charge) => charge.view), [source]);
+  assert.equal(closings.length, 1, "one closing line");
+  assert.equal(closings[0]!.data.cost?.images, 1);
+  near(closings[0]!.data.cost?.totalUsd, ASSISTANT_USD + IMAGE_USD, "the closing line's total");
+  near(closings[0]!.data.cost?.totalUsd, core.costSummary(id).spentUsd, "which is the ledger's");
 });
