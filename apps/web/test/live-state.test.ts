@@ -126,3 +126,13 @@ test("guard: a render's progress changes only that job", () => {
     assert.ok(next[key] === before[key], `${key} changed with a render's progress`);
   }
 });
+
+// Undoing an order of the views the server refused asks whether the list on the page is still the
+// very one the move put there (`move` in components/workspace.tsx).
+test("guard: the list of views of an event is taken over as the very array it came in, also when it says the same as the one before", () => {
+  const before = openPage();
+  for (const views of [[...before.views].reverse(), [...before.views], overTheWire(before.views)]) {
+    const next = reduce(before, { type: "views.updated", views });
+    assert.ok(next.views === views, "the page holds another array than the event's");
+  }
+});
