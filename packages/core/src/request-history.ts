@@ -17,12 +17,16 @@ function quantile(sorted: readonly number[], share: number): number {
 /**
  * The requests of every project that ran to their end, by how many different views they rendered:
  * the median of what they cost, and the range that the middle half of them lies in. A request that
- * is running, was stopped or ended early is left out: it cost less than the work it was asked for.
+ * is running, was stopped, failed or ended early is left out: it cost less than the work it was asked for.
  */
 export function requestHistory(): RequestHistory {
   const { costLedger } = schema;
   const finished = db().select({ turnId: costLedger.turnId }).from(costLedger)
-    .where(and(eq(costLedger.kind, "agent_turn"), sql`json_extract(${costLedger.meta}, '$.subtype') = 'success'`));
+    .where(and(
+      eq(costLedger.kind, "agent_turn"),
+      sql`json_extract(${costLedger.meta}, '$.subtype') = 'success'`,
+      sql`json_extract(${costLedger.meta}, '$.failed') is null`,
+    ));
   const requests = db()
     .select({
       views: sql<number>`count(distinct case when ${costLedger.kind} = 'render' then ${costLedger.view} end)`,

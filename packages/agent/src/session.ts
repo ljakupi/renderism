@@ -91,12 +91,18 @@ export function startAgentTurn(projectId: string, userText: string, context = ""
   // budget option would be measured against the conversation's running total.
   const capUsd = Math.min(TURN_CAP_USD, costSummary(projectId).remainingUsd);
   const prompt = context.trim() ? `${context.trim()}\n\n${text}` : text;
-  const done = (scripted ? runScriptedTurn(projectId, turnId, abort.signal, onlyView?.source) : runTurn({ projectId, turnId, text: prompt, abort, onlyView, usage: new Map(), capUsd }))
+  const turn: Turn = { projectId, turnId, text: prompt, abort, onlyView, usage: new Map(), capUsd };
+  const done = (scripted ? runScriptedTurn(projectId, turnId, abort.signal, onlyView?.source) : runTurn(turn))
     .catch((error) => {
       if (!abort.signal.aborted) {
         addMessage({ projectId, role: "system", kind: "error", data: { text: error instanceof Error ? error.message : String(error) } });
-        if (turnSpending(projectId, turnId).totalUsd > 0) closeTurn(projectId, turnId);
+        if (turnSpending(projectId, turnId).totalUsd > 0) turn.closing ??= {};
       }
+    })
+    .then(() => {
+      // Here and nowhere earlier, so that the turn has one line: the SDK can report an error result
+      // and then throw, and a turn can be started again after its result.
+      if (turn.closing) closeTurn(projectId, turnId, turn.closing);
     })
     .finally(() => {
       running.delete(projectId);
@@ -113,6 +119,8 @@ type Turn = {
   usage: Map<string, any>;
   /** The most the whole turn may spend on the model, also when it is started again. */
   capUsd: number;
+  /** What the message that closes the turn says beside its cost; absent while there is nothing to close. */
+  closing?: Record<string, unknown>;
 };
 
 async function runTurn(turn: Turn) {
@@ -124,6 +132,7 @@ async function runTurn(turn: Turn) {
     // A session file can be missing (deleted, or made on another machine): start fresh once.
     if (resume && !abort.signal.aborted && /no conversation found|session.*not found|ENOENT/i.test(String(error))) {
       clearAgentSession(projectId);
+      turn.closing = undefined; // the lost attempt's, whose end is not the turn's
       await consume(turn, undefined);
     } else {
       throw error;
@@ -131,7 +140,8 @@ async function runTurn(turn: Turn) {
   }
 }
 
-async function consume({ projectId, turnId, text, abort, onlyView, usage: usageByMessage, capUsd }: Turn, resume: string | undefined) {
+async function consume(turn: Turn, resume: string | undefined) {
+  const { projectId, turnId, text, abort, onlyView, usage: usageByMessage, capUsd } = turn;
   /** What the turn had cost when its conversation was lost and it was started again; the SDK's figures leave it out. */
   const usdBefore = usageCost(usageByMessage.values());
   let overCap = false;
@@ -172,8 +182,8 @@ async function consume({ projectId, turnId, text, abort, onlyView, usage: usageB
       if (recordedUsd !== undefined) {
         recordTurnCost(projectId, turnId, { amountUsd: usageCost(usageByMessage.values()), running: false, meta: { stopped: true, overCap, conversationId } });
       }
-      if (overCap) closeTurn(projectId, turnId, { note: RESULT_NOTES.error_max_budget_usd });
-      else if (abort.signal.aborted) closeTurn(projectId, turnId, { note: "Stopped." });
+      if (overCap) turn.closing = { note: RESULT_NOTES.error_max_budget_usd };
+      else if (abort.signal.aborted) turn.closing = { note: "Stopped." };
     }
   }
 
@@ -293,11 +303,11 @@ async function consume({ projectId, turnId, text, abort, onlyView, usage: usageB
       const sdkTurnUsd = sdkTurnCost(message.total_cost_usd, sdkTotalBefore);
       recordTurnCost(projectId, turnId, {
         amountUsd: costUsd, running: false,
-        meta: { turns: message.num_turns, subtype: message.subtype, sdkRunningTotalUsd: message.total_cost_usd, sdkTurnUsd, conversationId },
+        // A request that failed at the API has the subtype "success" too; only is_error tells it apart.
+        meta: { turns: message.num_turns, subtype: message.subtype, ...(message.is_error ? { failed: true } : {}), sdkRunningTotalUsd: message.total_cost_usd, sdkTurnUsd, conversationId },
       });
       if (sdkTurnUsd !== undefined) logCostGap(projectId, costUsd - usdBefore, sdkTurnUsd);
-      const note = RESULT_NOTES[message.subtype] ?? (message.subtype === "success" ? undefined : `The run ended early (${message.subtype}).`);
-      closeTurn(projectId, turnId, { turns: message.num_turns, durationMs: message.duration_ms, note });
+      turn.closing = { turns: message.num_turns, durationMs: message.duration_ms, note: resultNote(message.subtype, message.is_error) };
       return true;
     }
     return false;
@@ -308,6 +318,12 @@ const RESULT_NOTES: Record<string, string> = {
   error_max_turns: `Paused after ${MAX_TURNS} steps. Say "continue" to carry on.`,
   error_max_budget_usd: `Paused: this turn reached its spending cap. Say "continue" to carry on, or raise the project budget.`,
 };
+
+/** Why a turn ended early, for its closing line; undefined for one that ran to its end. */
+function resultNote(subtype: string, isError: boolean): string | undefined {
+  if (subtype === "success") return isError ? "The run ended early." : undefined;
+  return RESULT_NOTES[subtype] ?? `The run ended early (${subtype}).`;
+}
 
 /** A view's name in the shot list, from the file a tool was given; undefined for a file that is not a view. */
 type ViewNamer = (file: unknown) => string | undefined;
