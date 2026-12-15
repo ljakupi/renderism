@@ -1,4 +1,4 @@
-import { addMessage, emitEvent, isImageInput, listInputs, listViews, updateMessage } from "@renderism/core";
+import { addMessage, closeTurn, emitEvent, isImageInput, listInputs, listViews, updateMessage } from "@renderism/core";
 import { z } from "zod";
 import { splitToolOutput } from "./tool-failures.ts";
 import { projectTools } from "./tools.ts";
@@ -20,10 +20,10 @@ const BRIEF = {
  * brief, then renders each included view of the shot list once, in its order. No model is asked anything. It is refused while
  * any real key is set, so its renders can only come from the image model's stand-in. With
  * `onlyView` (a view's image) it renders that view alone and keeps the shared brief as it is, as a
- * "needs changes" turn must.
+ * "needs changes" turn must. `turnId` is the user's message that started the turn.
  */
-export async function runScriptedTurn(projectId: string, signal: AbortSignal, onlyView?: string): Promise<void> {
-  const tools = projectTools(projectId, signal);
+export async function runScriptedTurn(projectId: string, turnId: string, signal: AbortSignal, onlyView?: string): Promise<void> {
+  const tools = projectTools(projectId, signal, turnId);
   const images = listInputs(projectId).filter(isImageInput);
   // The views the user kept in the shot list, in its order; a view left out is not rendered.
   const filenames = new Map(images.map((input) => [input.relPath, input.filename]));
@@ -52,11 +52,11 @@ export async function runScriptedTurn(projectId: string, signal: AbortSignal, on
   }
 
   if (signal.aborted) {
-    addMessage({ projectId, role: "system", kind: "result", data: { note: "Stopped." } });
+    closeTurn(projectId, turnId, { note: "Stopped." });
     return;
   }
   addMessage({ projectId, role: "assistant", kind: "text", data: { text: closingMessage(views.length, notRendered, brief) } });
-  addMessage({ projectId, role: "system", kind: "result", data: { costUsd: 0, turns: views.length + 1 } });
+  closeTurn(projectId, turnId, { turns: views.length + 1 });
 }
 
 /** What the turn did, from what succeeded: a failed render is named, never counted as made. */

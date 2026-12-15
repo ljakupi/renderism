@@ -18,6 +18,8 @@ export const renderViewPayload = z.object({
   samples: z.array(z.object({ from: z.string(), box, what: z.string().min(1).max(300) })).max(10).default([]),
   fix: z.object({ render: z.string(), problems: z.string().min(1).max(3000) }).optional(),
   label: z.string().max(120).default(""),
+  /** The request the render is charged to: the id of the user's message that started the turn. None outside a turn. */
+  turnId: z.string().min(1).optional(),
 });
 export const renderUpscalePayload = z.object({ render: z.string().min(1) });
 
@@ -79,16 +81,16 @@ export const webCopyPath = (relPath: string) => relPath.replace(/\.png$/, ".web.
 /** The text of the request a render was made from, written next to it. */
 export const requestFilePath = (relPath: string) => relPath.replace(/\.png$/, ".request.txt");
 
-type ImageCall = { kind: "render" | "upscale"; size: ImageSize; estimateUsd: number };
+type ImageCall = { kind: "render" | "upscale"; size: ImageSize; estimateUsd: number; view?: string; turnId?: string };
 
 /**
  * Record what a billed call to the image model cost, from its token counts; when they give no cost,
  * the estimate, marked as such. A billed call is never free: a cost of zero is no cost.
  */
-function chargeImage(projectId: string, { kind, size, estimateUsd }: ImageCall, usage: unknown): void {
+function chargeImage(projectId: string, { kind, size, estimateUsd, view, turnId }: ImageCall, usage: unknown): void {
   const usd = imageUsageCost(IMAGE_MODEL, usage) || null;
   addCost(projectId, {
-    provider: "gemini", kind, amountUsd: usd ?? estimateUsd, meta: { ...(usd === null ? { estimated: true } : {}), model: IMAGE_MODEL, size, usage },
+    provider: "gemini", kind, view, turnId, amountUsd: usd ?? estimateUsd, meta: { ...(usd === null ? { estimated: true } : {}), model: IMAGE_MODEL, size, usage },
   });
 }
 
@@ -157,7 +159,7 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     ctx.progress(0.15, "Rendering (about 20 seconds)");
     const referenceImages = parts.filter((part) => "image" in part).length - 1; // all but the source view
     const generated = await charged(
-      projectId, { kind: "render", size: WORKING_SIZE, estimateUsd: renderEstimateUsd(referenceImages) },
+      projectId, { kind: "render", size: WORKING_SIZE, estimateUsd: renderEstimateUsd(referenceImages), view: payload.source, turnId: payload.turnId },
       generate(parts, { size: WORKING_SIZE, signal: ctx.signal }),
     );
 
@@ -202,8 +204,9 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
 
     ctx.progress(0.1, `Making the ${DELIVERY_SIZE} version (about half a minute)`);
     const image = { data: readFileSync(full).toString("base64"), mimeType: "image/png", ...(await readable(imageSize(full))) };
+    const view = typeof artifact.meta.source === "string" ? artifact.meta.source : undefined;
     const generated = await charged(
-      projectId, { kind: "upscale", size: DELIVERY_SIZE, estimateUsd: ESTIMATED_PRICE_USD[DELIVERY_SIZE] },
+      projectId, { kind: "upscale", size: DELIVERY_SIZE, estimateUsd: ESTIMATED_PRICE_USD[DELIVERY_SIZE], view },
       upscaleImage(image, { size: DELIVERY_SIZE, signal: ctx.signal }),
     );
 
