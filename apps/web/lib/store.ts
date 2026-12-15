@@ -89,7 +89,7 @@ export function reduce(state: ViewState, action: Action): ViewState {
     case "input.deleted":
       return { ...state, inputs: state.inputs.filter((i) => i.id !== action.inputId) };
     case "views.updated":
-      return { ...state, views: keepRecords(state.views, action.views) };
+      return { ...state, views: action.views };
     case "cost.updated":
       return { ...state, cost: action.cost };
     case "project.updated":
