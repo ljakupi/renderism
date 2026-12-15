@@ -4,13 +4,15 @@ import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { INTERRUPTED_REASON } from "../failures.ts";
 import { dataDir } from "../paths.ts";
+import { correctImageCosts } from "./correct-image-costs.ts";
 import * as schema from "./schema.ts";
 
 /**
  * Schema changes are appended here and applied in order; `PRAGMA user_version` records
- * how many have run. Never edit an entry that has shipped: add a new one.
+ * how many have run. Never edit an entry that has shipped: add a new one. An entry is SQL, or a
+ * function where the stored rows have to be worked out in code.
  */
-const MIGRATIONS: string[] = [
+const MIGRATIONS: (string | ((raw: Database.Database) => void))[] = [
   `
   CREATE TABLE projects (
     id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
@@ -77,6 +79,8 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE jobs ADD COLUMN reason TEXT;
   `,
+  // Image calls recorded at a guess get their cost from the token counts stored with them (issue #46).
+  correctImageCosts,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema>;
@@ -86,9 +90,11 @@ const holder: Holder = ((globalThis as any).__renderismDb ??= {});
 
 function migrate(raw: Database.Database) {
   const current = raw.pragma("user_version", { simple: true }) as number;
-  for (let i = current; i < MIGRATIONS.length; i++) {
+  for (const [i, migration] of MIGRATIONS.entries()) {
+    if (i < current) continue;
     raw.transaction(() => {
-      raw.exec(MIGRATIONS[i]!);
+      if (typeof migration === "string") raw.exec(migration);
+      else migration(raw);
       raw.pragma(`user_version = ${i + 1}`);
     })();
   }
