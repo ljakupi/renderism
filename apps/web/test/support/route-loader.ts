@@ -30,6 +30,8 @@ function withExtension(path: string): string | null {
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "@anthropic-ai/claude-agent-sdk") return { url: stubUrl, shortCircuit: true };
+    // Next.js's own entry points ("next/navigation") are files without an "exports" map, found by the bundler without ".js".
+    if (/^next\/[\w-]+$/.test(specifier)) return nextResolve(`${specifier}.js`, context);
     if (specifier.startsWith("@/")) {
       const file = withExtension(join(webDir, specifier.slice(2)));
       if (file) return { url: pathToFileURL(file).href, shortCircuit: true };

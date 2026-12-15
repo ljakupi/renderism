@@ -7,11 +7,12 @@ import { followInPlace, type Destination } from "@/lib/address";
 import { api, count, fileUrl, money, thumbUrl } from "@/lib/client";
 import { useItemImageWidth } from "@/lib/image-width";
 import { FIRST_RENDERS_USD_PER_VIEW, lookSummary, rendersToJudge, type RenderedView } from "@/lib/look";
-import { groupLabel, groupRun, hasBothGroups } from "@/lib/shot-list";
+import { renderCoverage, withoutRenderFilter, type RenderCoverage, type RenderStateKey, type WithoutRender } from "@/lib/render-states";
+import { groupLabel, groupRun, hasBothGroups, viewName } from "@/lib/shot-list";
 import type { Uploads } from "@/lib/uploads";
 import { BriefDialog } from "./brief-dialog";
 import { GroupChoices } from "./group-choice";
-import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
+import { Coverage, EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { ReferencePhotos, type ReferenceActions } from "./references";
 import { webOf, type RenderGroup } from "./renders";
 import { Button, cx, ErrorNote } from "./ui";
@@ -21,6 +22,8 @@ type Props = {
   /** The views of the design, in the order of the shot list, and each one's place in it by its upload. */
   views: InputFile[];
   listed: ReadonlyMap<string, View>;
+  /** Where each view stands (the key of its `viewReviewState`), `states[i]` for `views[i]`. */
+  states: readonly { key: RenderStateKey }[];
   /** Mark a view of the shot list (by its id there) as outside or inside. */
   onSortView: (listId: string, group: ViewGroup) => void;
   references: InputFile[];
@@ -38,13 +41,13 @@ type Props = {
  * what comes back (the renders to judge the look on, or the action that starts the first renders).
  * Choices, approving a look and the outside and inside looks are added to these columns by their issues.
  */
-export const LookCanvas = memo(function LookCanvas({ project, views: allViews, listed, onSortView, references, groups, uploads, actions, error, agentRunning, hrefFor }: Props) {
+export const LookCanvas = memo(function LookCanvas({ project, views: allViews, listed, states, onSortView, references, groups, uploads, actions, error, agentRunning, hrefFor }: Props) {
   const hasBrief = Boolean(project.briefLook || project.briefScene || project.briefViews);
   // Each view with its place in the shot list; a view whose place has not arrived yet counts as included and not sorted.
   const places = useMemo(
     () => allViews.map((view) => {
       const place = listed.get(view.id);
-      return { view, listId: place?.id ?? null, name: place?.name ?? view.filename, group: place?.group ?? null, included: place?.included ?? true };
+      return { view, listId: place?.id ?? null, name: viewName(view, place), group: place?.group ?? null, included: place?.included ?? true };
     }),
     [allViews, listed],
   );
@@ -56,6 +59,13 @@ export const LookCanvas = memo(function LookCanvas({ project, views: allViews, l
   const views = useMemo(() => (group ? places.filter((place) => place.group === group).map((place) => place.view) : allViews), [places, allViews, group]);
   // Every view that has a render; renders of a view that was removed or turned into a reference photo are left out.
   const rendered = useMemo(() => rendersToJudge(views, groups, Infinity), [views, groups]);
+  const coverage = useMemo(() => renderCoverage(views, groups.flatMap((entry) => entry.versions)), [views, groups]);
+  // Where the views of the group without a render are listed in Render.
+  const without = useMemo(() => {
+    const shown = group ? states.filter((_, index) => places[index]?.group === group) : states;
+    const filter = withoutRenderFilter(shown);
+    return filter && { filter, href: hrefFor({ phase: "render", filter }) };
+  }, [states, places, group, hrefFor]);
   return (
     <>
       <PhaseHeader
@@ -92,7 +102,7 @@ export const LookCanvas = memo(function LookCanvas({ project, views: allViews, l
             ) : rendered.length === 0 ? (
               <StartRenders projectId={project.id} views={run.views.length} group={group} references={references.length} agentRunning={agentRunning} />
             ) : (
-              <RendersToJudge projectId={project.id} rendered={rendered} hrefFor={hrefFor} />
+              <RendersToJudge projectId={project.id} rendered={rendered} coverage={coverage} without={without} hrefFor={hrefFor} />
             )}
           </div>
         </div>
@@ -218,10 +228,20 @@ function StartRenders({ projectId, views, group, references, agentRunning }: Sta
 /** How many renders the look is judged on. */
 const TO_JUDGE = 2;
 
-type JudgeProps = { projectId: string; rendered: RenderedView<InputFile, RenderGroup>[]; hrefFor: (to: Destination) => string };
+type JudgeProps = {
+  projectId: string;
+  rendered: RenderedView<InputFile, RenderGroup>[];
+  /** How many of the views have a render, and where in Render those without one are listed. */
+  coverage: RenderCoverage;
+  without: { filter: WithoutRender; href: string } | null;
+  hrefFor: (to: Destination) => string;
+};
 
-/** The first two views that have a render, each with its chosen version; one opens that view in Render. */
-function RendersToJudge({ projectId, rendered, hrefFor }: JudgeProps) {
+/**
+ * The first two views that have a render, each with its chosen version; one opens that view in
+ * Render. While some views have no render, it says how many have one and leads to the others.
+ */
+function RendersToJudge({ projectId, rendered, coverage, without, hrefFor }: JudgeProps) {
   const picked = rendered.slice(0, TO_JUDGE);
   const list = useRef<HTMLUListElement>(null);
   const imageWidth = useItemImageWidth(list, CARD_INSET);
@@ -239,9 +259,14 @@ function RendersToJudge({ projectId, rendered, hrefFor }: JudgeProps) {
           </li>
         ))}
       </ul>
+      {coverage.rendered < coverage.total && (
+        <p className="mt-3 text-[13px] text-ink-soft">
+          <Coverage coverage={coverage} without={without} />
+        </p>
+      )}
       {rendered.length > picked.length && (
         <p className="mt-3">
-          <PhaseLink href={hrefFor({ phase: "render" })}>All {count(rendered.length, "rendered view", "rendered views")} in Render</PhaseLink>
+          <PhaseLink href={hrefFor({ phase: "render", filter: null })}>All {count(rendered.length, "rendered view", "rendered views")} in Render</PhaseLink>
         </p>
       )}
     </section>

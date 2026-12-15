@@ -4,9 +4,9 @@ import { useSearchParams } from "next/navigation";
 import { memo, useMemo, useRef } from "react";
 import type { Artifact, InputFile, Job, View } from "@renderism/core";
 import { followInPlace, type Destination } from "@/lib/address";
-import { activeRenderJob, renderFilters, viewRenders, type RenderFilter, type ReviewState } from "@/lib/render-states";
-import { groupLabel, viewGroups } from "@/lib/shot-list";
-import { EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
+import { activeRenderJob, renderCoverage, renderFilters, viewRenders, withoutRenderFilter, type RenderFilter, type ReviewState } from "@/lib/render-states";
+import { groupLabel, viewGroups, viewName } from "@/lib/shot-list";
+import { Coverage, EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { RenderTile, type OpenView, type TileEntry } from "./render-tile";
 import { useTileImageWidth } from "./tile-images";
 import { cx } from "./ui";
@@ -46,11 +46,13 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, liste
         const state = states[index] ?? NOT_RENDERED;
         const job = state.key === "rendering" ? activeRenderJob(view, jobs) : null;
         const place = listed.get(view.id);
-        return { view, name: place?.name ?? view.filename, chosen, version, versions: renders.length, state, job, leftOut: place?.included === false };
+        return { view, name: viewName(view, place), chosen, version, versions: renders.length, state, job, leftOut: place?.included === false };
       }),
     [views, listed, artifacts, jobs, states],
   );
   const nothingYet = entries.every(({ state }) => state.key === "not-rendered" || state.key === "failed");
+  const coverage = useMemo(() => renderCoverage(views, artifacts), [views, artifacts]);
+  const without = withoutRenderFilter(states);
 
   return (
     <>
@@ -63,6 +65,8 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, liste
               Nothing is rendered yet. The renders of every view start in Look, in one look.{" "}
               <PhaseLink href={hrefFor({ phase: "look" })}>Go to Look</PhaseLink>
             </>
+          ) : coverage.rendered < coverage.total ? (
+            <Coverage coverage={coverage} without={without && { filter: without, href: hrefFor({ filter: without }) }} />
           ) : (
             "All your views side by side, to check they look alike. Choose one to see it on its own."
           )

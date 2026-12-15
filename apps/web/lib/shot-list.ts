@@ -2,6 +2,7 @@
 // browser (test/shot-list.test.ts): which groups the views panel, Render and Look show, and the
 // order a view's move gives.
 import type { InputFile, View, ViewGroup } from "@renderism/core";
+import { defaultViewName } from "@renderism/core/view-names";
 
 type Grouped = { group: ViewGroup | null };
 type Listed = Grouped & { included: boolean };
@@ -57,6 +58,14 @@ export function movedOrder<V extends Grouped & { id: string }>(views: readonly V
   order[from] = neighbour.id;
   order[from + step] = view.id;
   return order;
+}
+
+/**
+ * The name a view is shown under: its name in the shot list, as stored; for a view whose place in
+ * the list has not arrived yet, the name the list will give it (never the file name with its extension).
+ */
+export function viewName(file: Pick<InputFile, "filename">, listed?: Pick<View, "name"> | null): string {
+  return listed?.name ?? defaultViewName(file.filename);
 }
 
 /**

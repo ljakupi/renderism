@@ -3,14 +3,15 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useMemo, type MouseEvent } from "react";
 import { isPhase, type PhaseKey } from "./phases";
+import type { RenderStateKey } from "./render-states";
 
 /**
  * Where to go. `view` selects a view (null: none). `one` opens Render's One view (true) or goes
  * back to All views (false); `version` is the version shown there, counted from 1 (null: the
- * chosen one). Left out, each keeps what the address holds, except that another view forgets the
- * version of the view before it.
+ * chosen one). `filter` is the filter by state of Render's views (null: all of them). Left out,
+ * each keeps what the address holds, except that another view forgets the version of the view before it.
  */
-export type Destination = { phase?: PhaseKey; view?: string | null; one?: boolean; version?: number | null };
+export type Destination = { phase?: PhaseKey; view?: string | null; one?: boolean; version?: number | null; filter?: RenderStateKey | null };
 
 /** The address (its query, "?...") that `to` leads to from `search`, the query of the address now. */
 export function addressFrom(search: string, phase: PhaseKey, to: Destination): string {
@@ -24,6 +25,8 @@ export function addressFrom(search: string, phase: PhaseKey, to: Destination): s
   if (to.one === false) params.delete("show");
   if (typeof to.version === "number" && to.version > 0 && to.one !== false) params.set("version", String(to.version));
   else if (to.version === null || to.one === false || view !== viewNow) params.delete("version");
+  if (to.filter) params.set("filter", to.filter);
+  else if (to.filter === null) params.delete("filter");
   return `?${params.toString()}`;
 }
 

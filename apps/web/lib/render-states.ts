@@ -112,6 +112,35 @@ export function approvalCount(views: readonly Pick<View, "included" | "review">[
   return { approved: included.filter((view) => view.review === "approved").length, total: included.length };
 }
 
+export type RenderCoverage = { rendered: number; total: number };
+
+/**
+ * How many of the views have a render, out of how many views there are: a view counts once however
+ * many renders it has, whatever its latest render did. Renders of anything else do not count.
+ */
+export function renderCoverage(views: readonly ViewImage[], artifacts: readonly Artifact[]): RenderCoverage {
+  const sources = new Set(artifacts.flatMap((artifact) => (artifact.kind === "render" ? [artifact.meta.source] : [])));
+  return { rendered: views.filter((view) => sources.has(view.relPath)).length, total: views.length };
+}
+
+/** The sentence Look and Render show while some views have no render: "8 of 20 views have a render." */
+export function coverageLine({ rendered, total }: RenderCoverage): string {
+  return `${rendered} of ${total} ${total === 1 ? "view" : "views"} ${rendered === 1 ? "has" : "have"} a render.`;
+}
+
+/** A filter of Render that holds views still needing a render. */
+export type WithoutRender = "not-rendered" | "failed";
+
+/**
+ * The filter of Render the link beside the count leads to: the views not rendered yet, else the
+ * views whose latest render failed (some of which may have an earlier render, so the link names
+ * the filter it opens); null when neither has a view (only renders on their way).
+ */
+export function withoutRenderFilter(states: readonly { key: RenderStateKey }[]): WithoutRender | null {
+  if (states.some((state) => state.key === "not-rendered")) return "not-rendered";
+  return states.some((state) => state.key === "failed") ? "failed" : null;
+}
+
 /** How many of the newest jobs the page keeps, besides the latest render of each view. */
 export const RECENT_JOBS = 30;
 

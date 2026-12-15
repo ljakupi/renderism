@@ -6,6 +6,9 @@ import { z } from "zod";
 import { db, schema } from "./db/client.ts";
 import { emitEvent } from "./events.ts";
 import { newId, now } from "./ids.ts";
+import { MAX_VIEW_NAME, defaultViewName } from "./view-names.ts";
+
+export { MAX_VIEW_NAME, defaultViewName };
 
 export const VIEW_GROUPS = ["exterior", "interior"] as const;
 export type ViewGroup = (typeof VIEW_GROUPS)[number];
@@ -16,9 +19,6 @@ export type ViewReview = (typeof VIEW_REVIEWS)[number];
 
 type ViewRow = typeof schema.views.$inferSelect;
 export type View = Omit<ViewRow, "group" | "review"> & { group: ViewGroup | null; review: ViewReview | null };
-
-/** The longest name a view may have, in characters. */
-export const MAX_VIEW_NAME = 120;
 
 export const viewName = z
   .string()
@@ -58,22 +58,6 @@ export type ViewReviewInput = z.input<typeof viewReviewInput>;
 const toGroup = (value: string | null): ViewGroup | null => VIEW_GROUPS.find((group) => group === value) ?? null;
 const toReview = (value: string | null): ViewReview | null => VIEW_REVIEWS.find((review) => review === value) ?? null;
 const fromRow = (row: ViewRow): View => ({ ...row, group: toGroup(row.group), review: toReview(row.review) });
-
-/**
- * The name a view starts with: its file's name without the extension, hyphens and underscores read
- * as spaces, the first letter a capital ("street-side.jpg" is "Street side").
- */
-export function defaultViewName(filename: string): string {
-  const words = filename.replace(/\.[^.]+$/, "").replace(/[\s_-]+/g, " ").trim() || "View";
-  const [first = "", ...rest] = Array.from(words);
-  // Kept whole characters at a time, within the length the name's schema counts (UTF-16 units).
-  let name = first.toUpperCase();
-  for (const character of rest) {
-    if (name.length + character.length > MAX_VIEW_NAME) break;
-    name += character;
-  }
-  return name.slice(0, MAX_VIEW_NAME).trim();
-}
 
 /** A change to the shot list that was refused, with the reason in a sentence. */
 export class ShotListError extends Error {}
