@@ -78,8 +78,10 @@ export async function renderMode(
         });
         if (view.hero) heroRenders.set(groupOf(view), result.relPath);
         const copy = await writeBrowserCopy(resolveInProject(group.projectId, result.relPath), ctx.dir, `renders/${view.id}-${repeat}.jpg`);
-        record.renders.push({ ...copy, repeat, structure: result.structure.score, seconds: result.seconds, estimatedCostUsd: price });
-        ctx.log(`  structure ${result.structure.score.toFixed(2)}, ${result.seconds} s, ${usd(price)}`);
+        // A render whose camera moved was made once more, and both were charged.
+        const cost = result.rejectedAttempt ? 2 * price : price;
+        record.renders.push({ ...copy, repeat, structure: result.structure.score, seconds: result.seconds, estimatedCostUsd: cost });
+        ctx.log(`  structure ${result.structure.score.toFixed(2)}, ${result.seconds} s, ${usd(cost)}${result.rejectedAttempt ? " (made twice: the camera moved in the first attempt)" : ""}`);
       } catch (error) {
         fail(error instanceof Error ? error.message : String(error));
       }

@@ -12,6 +12,8 @@ export type RenderRequest = {
   samples: string[];
   /** Set when this render corrects an earlier attempt, which is then passed as an image. */
   fixProblems?: string;
+  /** Set when the camera moved in the attempt before this one: what became of the picture (`framingChange`). */
+  cameraMoved?: string;
 };
 
 /** The fixed part of every render prompt: what may change and what may not. */
@@ -39,6 +41,7 @@ export function buildRenderText(r: RenderRequest) {
     r.scene && `THE BUILDING AND ITS MATERIALS\n${r.scene}`,
     r.viewNotes && `THIS VIEW\n${r.viewNotes}`,
     r.look && `THE LOOK\n${r.look}`,
+    r.cameraMoved && `THE FRAMING\nThis request was answered once already with a moved camera: compared with IMAGE 1, ${r.cameraMoved}. That is an error. Use the camera of IMAGE 1 exactly, without zooming, cropping or reframing: whatever touches an edge of the frame in IMAGE 1 touches the same edge at the same point in the output.`,
     "IMAGE 1 follows.",
   ].filter(Boolean).join("\n\n");
 

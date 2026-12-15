@@ -1,10 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
-  addArtifact, addCost, checkBudget, clearViewReview, ensureProjectDirs, FailureWithReason, getArtifactByPath, imageUsageCost, listArtifacts, listArtifactsOfKind, newId, reasonOf,
+  addArtifact, addCost, checkBudget, chosenRender, clearViewReview, ensureProjectDirs, FailureWithReason, getArtifactByPath, imageUsageCost, listArtifacts, listArtifactsOfKind, newId, reasonOf,
   registerJobHandler, requireProject, resolveInProject, runJob, showsBilledTokens, updateArtifactMeta, type Artifact, type Job,
 } from "@renderism/core";
 import { renderEstimateUsd } from "@renderism/core/estimates";
 import { z } from "zod";
+import { checkCamera } from "./camera.ts";
+import { framingChange, type CameraReport } from "./framing.ts";
 import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
 import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, NoImageReturned, WORKING_SIZE, generateImage, upscaleImage, type Generated, type ImageSize, type Part } from "./nano-banana.ts";
 import { buildRenderText, recordRequest } from "./prompt.ts";
@@ -24,6 +26,10 @@ export const renderUpscalePayload = z.object({ render: z.string().min(1) });
 export type RenderResult = {
   relPath: string; webPath: string; artifactId: string; width: number; height: number; seconds: number;
   attempt: number; structure: StructureReport; aspectChanged: boolean;
+  /** Whether the camera moved in this render, and how. */
+  camera: CameraReport;
+  /** The attempt before this one, when its camera moved and this one was made in its place. */
+  rejectedAttempt?: { relPath: string; camera: CameraReport };
 };
 /** The delivery version of a render, recorded on the render it was made from. */
 export type Hires = { relPath: string; size: string; width: number; height: number };
@@ -127,10 +133,11 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     const sourcePath = imagePath(projectId, payload.source);
 
     ctx.progress(0.05, "Preparing images");
-    const text = buildRenderText({
+    const request = {
       scene: project.briefScene, look: project.briefLook, viewNotes: payload.viewNotes,
       styleReferences: payload.styleReferences.length, samples: payload.samples.map((s) => s.what), fixProblems: payload.fix?.problems,
-    });
+    };
+    const text = buildRenderText(request);
     const parts: Part[] = [{ text: text.main }, { image: await readable(encodeImage(sourcePath, { maxEdge: 1920, quality: 95 })) }];
     if (text.style) {
       parts.push({ text: text.style });
@@ -154,40 +161,58 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
       parts.push({ text: text.fix }, { image: await readable(encodeImage(imagePath(projectId, payload.fix.render), { maxEdge: 1568, quality: 90 })) });
     }
 
-    ctx.progress(0.15, "Rendering (about 20 seconds)");
     const referenceImages = parts.filter((part) => "image" in part).length - 1; // all but the source view
-    const generated = await charged(
-      projectId, { kind: "render", size: WORKING_SIZE, estimateUsd: renderEstimateUsd(referenceImages) },
-      generate(parts, { size: WORKING_SIZE, signal: ctx.signal }),
-    );
+    const call: ImageCall = { kind: "render", size: WORKING_SIZE, estimateUsd: renderEstimateUsd(referenceImages) };
+    /** Makes the render and stores it. An attempt whose camera moved is rejected when `rejectIfMoved` says another can be made. */
+    const attempt = async (sent: typeof text, sentParts: Part[], rejectIfMoved: () => boolean): Promise<{ result: RenderResult; rejected: boolean }> => {
+      const generated = await charged(projectId, call, generate(sentParts, { size: WORKING_SIZE, signal: ctx.signal }));
 
-    ctx.progress(0.85, "Checking the result against the source");
-    const relPath = `renders/${newId().slice(0, 8)}.png`;
-    const full = resolveInProject(projectId, relPath);
-    writeFileSync(full, generated.png);
-    const webPath = webCopyPath(relPath);
-    await writeWebCopy(full, resolveInProject(projectId, webPath));
-    // The request as sent, kept beside the render (the brief may change afterwards); a file, so the artifact list stays light.
-    const requestFile = requestFilePath(relPath);
-    writeFileSync(resolveInProject(projectId, requestFile), recordRequest(text, {
-      source: payload.source, styleReferences: payload.styleReferences, crops: payload.samples, fixOf: payload.fix?.render,
-    }));
-    const [size, sourceSize, structure] = await Promise.all([imageSize(full), imageSize(sourcePath), compareStructure(sourcePath, full)]);
-    const aspectChanged = Math.abs(size.width / size.height - sourceSize.width / sourceSize.height) / (sourceSize.width / sourceSize.height) > 0.03;
-    const attempt = listArtifacts(projectId, 1000).filter((a) => a.kind === "render" && a.meta.source === payload.source).length + 1;
+      ctx.progress(0.85, "Checking the result against the source");
+      const relPath = `renders/${newId().slice(0, 8)}.png`;
+      const full = resolveInProject(projectId, relPath);
+      writeFileSync(full, generated.png);
+      const webPath = webCopyPath(relPath);
+      await writeWebCopy(full, resolveInProject(projectId, webPath));
+      // The request as sent, kept beside the render (the brief may change afterwards); a file, so the artifact list stays light.
+      const requestFile = requestFilePath(relPath);
+      writeFileSync(resolveInProject(projectId, requestFile), recordRequest(sent, {
+        source: payload.source, styleReferences: payload.styleReferences, crops: payload.samples, fixOf: payload.fix?.render,
+      }));
+      const [size, sourceSize, structure, camera] = await Promise.all([
+        imageSize(full), imageSize(sourcePath), compareStructure(sourcePath, full), checkCamera(sourcePath, full),
+      ]);
+      const aspectChanged = Math.abs(size.width / size.height - sourceSize.width / sourceSize.height) / (sourceSize.width / sourceSize.height) > 0.03;
+      const number = listArtifacts(projectId, 1000).filter((a) => a.kind === "render" && a.meta.source === payload.source).length + 1;
+      const rejected = camera.moved && rejectIfMoved();
 
-    const artifact = addArtifact({
-      projectId, kind: "render", relPath, jobId: job.id, label: payload.label,
-      meta: {
-        source: payload.source, attempt, size: WORKING_SIZE, width: size.width, height: size.height, web: webPath,
-        structure: structure.score, regions: structure.regions, aspectChanged, viewNotes: payload.viewNotes,
-        fixOf: payload.fix?.render, seconds: generated.seconds, final: false,
-        requestFile,
-      },
-    });
-    // The decision on the view was about an earlier render: the new one is to review.
-    clearViewReview(projectId, payload.source);
-    return { relPath, webPath, artifactId: artifact.id, ...size, seconds: generated.seconds, attempt, structure, aspectChanged };
+      const artifact = addArtifact({
+        projectId, kind: "render", relPath, jobId: job.id, label: payload.label,
+        meta: {
+          source: payload.source, attempt: number, size: WORKING_SIZE, width: size.width, height: size.height, web: webPath,
+          structure: structure.score, regions: structure.regions, aspectChanged, camera, viewNotes: payload.viewNotes,
+          fixOf: payload.fix?.render, seconds: generated.seconds, final: false,
+          requestFile, ...(rejected ? { rejected } : {}),
+        },
+      });
+      // The decision on the view was about an earlier render: the new one is to review. A rejected one takes no one's place.
+      if (!rejected) clearViewReview(projectId, payload.source);
+      return {
+        result: { relPath, webPath, artifactId: artifact.id, ...size, seconds: generated.seconds, attempt: number, structure, aspectChanged, camera },
+        rejected,
+      };
+    };
+
+    ctx.progress(0.15, "Rendering (about 20 seconds)");
+    // The retry is a paid call of its own: without the budget for it, the first attempt stands.
+    const first = await attempt(text, parts, () => checkBudget(projectId, call.estimateUsd).allowed);
+    if (!first.rejected) return first.result;
+
+    ctx.signal.throwIfAborted();
+    const { relPath, camera } = first.result;
+    ctx.progress(0.5, "The framing changed, so rendering once more (about 20 seconds)");
+    const retryText = buildRenderText({ ...request, cameraMoved: framingChange(camera) });
+    const second = await attempt(retryText, [{ text: retryText.main }, ...parts.slice(1)], () => false);
+    return { ...second.result, rejectedAttempt: { relPath, camera } };
   });
 
   registerJobHandler("render.upscale", async (job: Job, ctx): Promise<UpscaleResult> => {
@@ -264,9 +289,8 @@ async function makeDeliveryVersion(projectId: string, relPath: string): Promise<
 export function setFinalRender(projectId: string, relPath: string, caveats?: string) {
   const chosen = getArtifactByPath(projectId, relPath);
   if (!chosen || chosen.kind !== "render") throw new Error(`${relPath} is not a render of this project`);
-  // Newest first, so the chosen version until now is the one marked final, else the first (as the page shows it).
   const versions = listArtifactsOfKind(projectId, "render").filter((other) => other.meta.source === chosen.meta.source);
-  const before = versions.find((other) => other.meta.final) ?? versions[0];
+  const before = chosenRender(versions);
   for (const other of versions) {
     if (other.meta.final && other.id !== chosen.id) updateArtifactMeta(other.id, { final: false });
   }

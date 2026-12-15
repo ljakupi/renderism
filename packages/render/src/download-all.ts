@@ -3,7 +3,7 @@
 // its chosen render. 4K versions are made here only after the user said yes to their number and
 // price, through deliveryVersion, which charges each once.
 import { existsSync } from "node:fs";
-import { checkBudget, listArtifactsOfKind, listViews, requireProject, resolveInProject, type Artifact, type View } from "@renderism/core";
+import { checkBudget, chosenRender, listArtifactsOfKind, listViews, requireProject, resolveInProject, type Artifact, type View } from "@renderism/core";
 import { downloadName, extensionOf } from "./file-names.ts";
 import { deliveryVersion, storedDeliveryVersion } from "./jobs.ts";
 import { DELIVERY_SIZE, ESTIMATED_PRICE_USD } from "./nano-banana.ts";
@@ -33,7 +33,7 @@ type Entry = { view: View; render: Artifact; version: number };
 
 /**
  * The views in the zip, in shot-list order: every included view with a render, narrowed to
- * `viewIds` when given. The chosen render is the version marked final, or else the newest.
+ * `viewIds` when given. A view whose only attempts were rejected has none.
  */
 function entriesOf(projectId: string, viewIds?: readonly string[]): Entry[] {
   requireProject(projectId);
@@ -56,8 +56,8 @@ function entriesOf(projectId: string, viewIds?: readonly string[]): Entry[] {
   return views.flatMap((view) => {
     if (!view.included || (wanted && !wanted.has(view.id))) return [];
     const versions = versionsBySource.get(view.relPath);
-    const render = versions?.find((version) => version.meta.final) ?? versions?.[0];
-    if (!versions || !render) return [];
+    const render = versions && chosenRender(versions);
+    if (!render) return [];
     return [{ view, render, version: versions.length - versions.indexOf(render) }];
   });
 }
