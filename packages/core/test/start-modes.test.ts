@@ -5,6 +5,8 @@
 //   updateProject(id, { startMode: "scratch" })   throws, with a sentence for the user, unless the project
 //                                                 is in "scratch" mode already. A refusal changes nothing,
 //                                                 also not the other fields of the same patch.
+//   updateProject(id, { startMode: null })        throws too, for every project: how a project starts cannot be
+//                                                 made undecided again. Nothing changes.
 //   A project stored in "scratch" mode before this issue keeps it and can be changed as before.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -70,4 +72,18 @@ test("regression guard: an existing project in scratch mode keeps it through cha
   assert.deepEqual([renamed.title, renamed.budgetUsd, renamed.startMode], ["Renamed", 40, "scratch"]);
   const saved = core.updateProject(project.id, { description: "Two floors", startMode: "scratch" });
   assert.deepEqual([saved.description, saved.startMode], ["Two floors", "scratch"]);
+});
+
+test("how a project starts cannot be set back to not chosen, and the refusal changes nothing", () => {
+  for (const project of [core.createProject({ title: "Decided" }), oldProject("Old scratch, decided", "scratch")]) {
+    const events: string[] = [];
+    const off = core.subscribe(project.id, (event) => events.push(event.type));
+    try {
+      assert.throws(() => core.updateProject(project.id, { title: "Changed", startMode: null } as object), `${project.startMode} was cleared`);
+    } finally {
+      off();
+    }
+    assert.deepEqual(core.requireProject(project.id), project);
+    assert.deepEqual(events, [], "no change is announced");
+  }
 });
