@@ -16,7 +16,7 @@
 // - the views panel is a region (or complementary) whose name starts with "Views"; each view is a
 //   link or button named with the view's name, kept in the address as ?view=<id> when chosen; the
 //   panel collapses and opens again with the button "List of views";
-// - the assistant column holds the chat's "Message to the agent" box;
+// - the assistant column holds the chat's "Message to the assistant" box;
 // - thumbnails are served from /api/projects/<id>/thumbs/<size>/<path in the project>.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
@@ -78,7 +78,7 @@ const panelToggle = (page: Page) => page.getByRole("button", { name: "List of vi
  */
 const notAControl = (name: RegExp) => new RegExp(`^(?!.*\\b(?:rename|move|leave|exclude|include)\\b)(?=.*(?:${name.source}))`, name.flags.includes("i") ? name.flags : `${name.flags}i`);
 const viewItem = (page: Page, name: RegExp) => viewsPanel(page).getByRole("link", { name: notAControl(name) }).or(viewsPanel(page).getByRole("button", { name: notAControl(name) }));
-const messageBox = (page: Page) => page.getByRole("textbox", { name: "Message to the agent" });
+const messageBox = (page: Page) => page.getByRole("textbox", { name: "Message to the assistant" });
 const STREET = /street.side/i;
 
 /** Press a single key with nothing focused, as a user does when they are not typing in a field. */

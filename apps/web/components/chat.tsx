@@ -5,6 +5,7 @@ import { createContext, memo, use, useEffect, useRef, useState, type FormEvent, 
 import Markdown from "react-markdown";
 import type { Approval, ChatMessage } from "@renderism/core";
 import { api, displayPath, fileUrl, money } from "@/lib/client";
+import { toolFailureReason } from "@/lib/phases";
 import type { ViewState } from "@/lib/store";
 import { Button, cx, ErrorNote, Spinner, Textarea } from "./ui";
 
@@ -19,7 +20,7 @@ const INTROS: Record<string, Intro> = {
     ],
   },
   scratch: {
-    text: "Describe the building and the agent models it in 3D, shows you previews and renders views of it. Reading floor plans and model files automatically is not built yet.",
+    text: "Describe the building and the assistant models it in 3D, shows you previews and renders views of it. Reading floor plans and model files automatically is not built yet.",
     starters: [
       "Build a 6 × 4 m living room with a 2.7 m ceiling and a wide window in the south wall, then show me.",
       "What is in the scene right now?",
@@ -36,7 +37,7 @@ const INTROS: Record<string, Intro> = {
 export type ChatState = Pick<ViewState, "project" | "messages" | "approvals" | "streaming" | "agent" | "cost">;
 
 /**
- * What the running job says, while the agent works ("" otherwise). Given through context, so a new
+ * What the running job says, while the assistant works ("" otherwise). Given through context, so a new
  * status line re-renders the one line that shows it, not the transcript.
  */
 export const RunningJobMessage = createContext("");
@@ -164,12 +165,12 @@ export const Chat = memo(function Chat({ state, about, onOpenImage }: ChatProps)
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}
             rows={Math.min(6, Math.max(1, draft.split("\n").length))}
-            placeholder={running ? "The agent is working…" : "Ask for renders or changes"}
-            aria-label="Message to the agent"
+            placeholder={running ? "The assistant is working…" : "Ask for renders or changes"}
+            aria-label="Message to the assistant"
             className="max-h-40 resize-none"
           />
           {running ? (
-            <Button type="button" onClick={() => call(() => api(`/api/projects/${projectId}/chat`, { method: "DELETE" }))} aria-label="Stop the agent" className="size-9 shrink-0 px-0">
+            <Button type="button" onClick={() => call(() => api(`/api/projects/${projectId}/chat`, { method: "DELETE" }))} aria-label="Stop the assistant" className="size-9 shrink-0 px-0">
               <Square className="size-3.5 fill-current" />
             </Button>
           ) : (
@@ -206,7 +207,7 @@ function AboutChip({ about, onRemove }: { about: ChatAbout; onRemove: () => void
   );
 }
 
-/** The line under the transcript while the agent works: what its running job says, or what it is doing. */
+/** The line under the transcript while the assistant works: what its running job says, or what it is doing. */
 function AgentStatus({ fromJob, activity }: { fromJob: boolean; activity: string | undefined }) {
   const jobMessage = use(RunningJobMessage);
   const status = fromJob ? jobMessage : activity ?? "Working";
@@ -248,7 +249,9 @@ function ToolRow({ data, projectId, onOpenImage }: { data: Record<string, any>; 
   const [open, setOpen] = useState(false);
   const images: string[] = data.images ?? [];
   const failed = data.status === "error";
-  const hasDetail = Boolean(data.code || (data.output && (failed || !["blender_preview", "look_at"].includes(data.name))));
+  // A failed row never shows its technical output: it stays stored for the assistant and for debugging.
+  const output = !failed && !["blender_preview", "look_at"].includes(data.name) ? data.output : "";
+  const hasDetail = Boolean(data.code || output);
   return (
     <div className="rise text-[13px]">
       <button
@@ -262,14 +265,11 @@ function ToolRow({ data, projectId, onOpenImage }: { data: Record<string, any>; 
         <span className={cx("min-w-0 flex-1 truncate", failed ? "text-bad" : "text-ink-soft")}>{data.summary}</span>
         {hasDetail && <ChevronRight className={cx("size-3.5 shrink-0 text-ink-faint transition-transform", open && "rotate-90")} aria-hidden />}
       </button>
-      {/* A failure says why in plain words; the technical output stays under the row's detail. Older rows have no sentence. */}
-      {failed && typeof data.reason === "string" && data.reason
-        ? <p className="ml-8 mt-0.5 text-xs text-bad">{data.reason}</p>
-        : failed && !open && data.output && <p className="ml-8 mt-0.5 line-clamp-2 text-xs text-bad">{data.output}</p>}
+      {failed && <p className="ml-8 mt-0.5 text-xs text-bad">{toolFailureReason(data)}</p>}
       {open && (
         <div className="ml-8 mt-1 space-y-1.5">
           {data.code && <pre className="max-h-64 overflow-auto rounded-lg bg-sunken p-2.5 font-mono text-[11.5px] leading-relaxed">{data.code}</pre>}
-          {data.output && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-line p-2.5 font-mono text-[11.5px] leading-relaxed text-ink-soft">{data.output}</pre>}
+          {output && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-line p-2.5 font-mono text-[11.5px] leading-relaxed text-ink-soft">{output}</pre>}
         </div>
       )}
       {/* The button gets its width up front: sized by its content, it would be 0 px wide until the image arrived and then jump. */}
@@ -285,7 +285,7 @@ function ToolRow({ data, projectId, onOpenImage }: { data: Record<string, any>; 
 
 const APPROVAL_STATUS: Record<string, string> = {
   approved: "You approved this.", rejected: "You rejected this.",
-  canceled: "Closed: the agent was stopped before you answered.", expired: "Closed: the app was restarted before you answered.",
+  canceled: "Closed: the assistant was stopped before you answered.", expired: "Closed: the app was restarted before you answered.",
 };
 
 function ApprovalCard({ title, detail, approval, onError }: { title: string; detail: string; approval: Approval | undefined; onError: (text: string) => void }) {
@@ -312,7 +312,7 @@ function ApprovalCard({ title, detail, approval, onError }: { title: string; det
       {detail && <p className="mt-1 whitespace-pre-wrap text-[13px] text-ink-soft">{detail}</p>}
       {status === "pending" ? (
         <div className="mt-3 space-y-2">
-          <Textarea rows={1} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note for the agent" aria-label="Note for the agent" className="resize-none bg-surface" />
+          <Textarea rows={1} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note for the assistant" aria-label="Note for the assistant" className="resize-none bg-surface" />
           <div className="flex gap-2">
             <Button size="sm" variant="primary" busy={busy === "approved"} disabled={busy !== null} onClick={() => answer("approved")}>Approve</Button>
             <Button size="sm" busy={busy === "rejected"} disabled={busy !== null} onClick={() => answer("rejected")}>Reject</Button>

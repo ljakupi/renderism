@@ -28,7 +28,7 @@ test("regression guard: an existing project in scratch mode opens, takes a view,
   }).toPass({ timeout: 60_000 });
   await expect.poll(async () => (await state()).inputs.map((input: { kind: string }) => input.kind)).toEqual(["snapshot"]);
 
-  const message = page.getByRole("textbox", { name: "Message to the agent" });
+  const message = page.getByRole("textbox", { name: "Message to the assistant" });
   if (!(await message.isVisible())) await page.getByRole("toolbar").getByRole("button", { name: /^Assistant/ }).click();
   await message.fill("Make a photoreal render of my view.");
   await page.getByRole("button", { name: "Send", exact: true }).click();

@@ -59,9 +59,9 @@ export function stopAgentTurn(projectId: string) {
 
 /** Forget the conversation (the transcript shown in the UI stays). */
 export function resetAgentSession(projectId: string) {
-  if (running.has(projectId)) throw new Error("the agent is working; stop it first");
+  if (running.has(projectId)) throw new Error("The assistant is working on this project. Stop it first, then start a new conversation.");
   clearAgentSession(projectId);
-  addMessage({ projectId, role: "system", kind: "result", data: { note: "Started a new conversation. The agent no longer remembers earlier messages." } });
+  addMessage({ projectId, role: "system", kind: "result", data: { note: "Started a new conversation. The assistant no longer remembers earlier messages." } });
 }
 
 /**
@@ -74,7 +74,7 @@ export function startAgentTurn(projectId: string, userText: string, context = ""
   const text = userText.trim();
   if (!text) throw new Error("empty message");
   requireProject(projectId);
-  if (running.has(projectId)) throw new Error("the agent is already working on this project");
+  if (running.has(projectId)) throw new Error("The assistant is already working on this project. Wait until it is done, or stop it first.");
   // The browser test's stand-in for the agent; refused (by throwing) while a real key is set.
   const scripted = stubSwitchedOn("RENDERISM_STUB_AGENT");
   if (!scripted && !process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set. Add it to .env.local and restart the app.");
@@ -294,7 +294,7 @@ function toolSummary(name: string, input: Record<string, any>, nameOf: ViewNamer
       if (files.length > 1 && (input.images ?? []).every((i: any) => i.box)) return `Comparing ${files.length} details`;
       return files.length === 1 ? `Looking at ${nameOf(input.images[0]?.file) ?? files[0]}` : `Looking at ${files.length} images`;
     }
-    case "set_brief": return input.views && !input.scene && !input.look ? "Mapping the views" : "Writing the render brief";
+    case "set_brief": return input.views && !input.scene && !input.look ? "Mapping the views" : "Describing the building and the look";
     case "render_view": {
       const view = nameOf(input.source) ?? input.label;
       return `${input.fix ? "Correcting the render" : "Rendering"}${view ? `: ${view}` : ""}`;
