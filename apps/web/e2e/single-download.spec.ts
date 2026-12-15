@@ -106,3 +106,25 @@ test("one render downloaded from One view is saved as <view name>-v<version>, at
   const afterRename = await saves(page, () => downloadWorking(page).click());
   expect(afterRename.name, "a renamed view downloads under its new name").toBe("north-court-v2.png");
 });
+
+// Added after GREEN, at the implementer's request: in All views, the rail's Download saves the
+// selected view's chosen render, under the same readable name.
+test("in All views, the rail's Download saves the selected view's chosen render as <view name>-v<version>", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Readable rail download" });
+  const upload = await request.post(`/api/projects/${project.id}/inputs`, {
+    multipart: { file: { name: "from-above.jpg", mimeType: "image/jpeg", buffer: readFileSync(sampleViewPath("from-above.jpg")) }, kind: "snapshot" },
+  });
+  expect(upload.status(), await upload.text()).toBe(201);
+  const state = await renderAll(request, project.id, 1);
+  const view = state.views.find((candidate) => ABOVE.test(candidate.name));
+  expect(view, "the view from above is in the shot list").toBeTruthy();
+  const chosen = state.artifacts.find((a) => a.kind === "render" && a.meta.source === view!.relPath);
+  expect(chosen, "the view has its render").toBeTruthy();
+
+  await page.goto(`${project.url}?phase=render&view=${view!.inputId}`);
+  await expect(canvas(page).getByRole("heading", { name: "Render", exact: true })).toBeVisible();
+
+  const saved = await saves(page, () => railTool(page, /^Download\b/).click());
+  expect(saved.name).toBe("from-above-v1.png");
+  expect(saved.bytes.equals(readFileSync(join(projectFolder(project.id), chosen!.relPath))), "the chosen render's working-size file").toBe(true);
+});

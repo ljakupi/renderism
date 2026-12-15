@@ -301,3 +301,45 @@ test("regression guard: choosing a version (PATCH) and making a 4K version (POST
   const { hires } = (await made.json()) as { hires: { relPath: string } };
   assert.ok(existsSync(core.resolveInProject(id, hires.relPath)), "the 4K file is made");
 });
+
+// ---------------------------------------------------------------------------------------------
+// Added after GREEN, at the implementer's request: a render whose view has left the list, and a
+// render whose file is gone from the disk.
+// ---------------------------------------------------------------------------------------------
+
+test("a render whose view has left the list still downloads, under a readable name with its version, not its stored file name", async () => {
+  const { id, views, renders } = await project();
+  const relPath = renders[0]![1]!;
+  core.deleteInput(views[0]!.inputId!);
+  assert.equal(shot.listViews(id).some((view) => view.id === views[0]!.id), false, "the view has left the list");
+
+  const saved = await download(await get(id, one(relPath, "working")));
+
+  assert.match(saved.name, /^[\p{L}\p{N}]+(-[\p{L}\p{N}]+)*-v2\.png$/u, `a readable name with the version: "${saved.name}"`);
+  const stored = relPath.split("/").at(-1)!.replace(/\.[^.]+$/, "");
+  assert.ok(!saved.name.includes(stored), `not the stored file name "${stored}": "${saved.name}"`);
+  assert.ok(saved.bytes.equals(fileBytes(id, relPath)), "the render's own file");
+});
+
+test("refused: a render whose working-size file is gone from the disk is a 4xx with a sentence, not a crash", async () => {
+  const { id, renders } = await project();
+  const relPath = renders[1]![0]!;
+  rmSync(core.resolveInProject(id, relPath));
+
+  await refused(await get(id, one(relPath, "working")), "4xx", "a render whose file is missing");
+});
+
+test("refused: a 4K download whose 4K file is gone from the disk is a 4xx with a sentence, and nothing is made or charged", async () => {
+  const { id, renders } = await project();
+  const relPath = renders[1]![0]!;
+  const hires = await render.deliveryVersion(id, relPath);
+  rmSync(core.resolveInProject(id, hires.relPath));
+  const spent = core.costSummary(id).spentUsd;
+  const made = upscales(id);
+
+  await refused(await get(id, one(relPath, "4k")), "4xx", "a 4K file that is missing");
+
+  assert.equal(core.costSummary(id).spentUsd, spent, "nothing charged");
+  assert.equal(upscales(id), made, "no 4K version made");
+  assert.equal(existsSync(core.resolveInProject(id, hires.relPath)), false, "the 4K file is not made again by a download");
+});
