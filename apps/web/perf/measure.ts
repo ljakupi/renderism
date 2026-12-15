@@ -213,9 +213,10 @@ async function progressEvents(page: Page): Promise<Renders> {
     return state.views[1];
   });
   if (!view) throw new Error("the heavy project has no second view to render");
+  const startedAt = Date.now();
   const job = (progress: number, text: string): Job => ({
     id: "perf-job", projectId: view.projectId, type: "render.view", status: "running", progress, message: text,
-    payload: { source: view.relPath, styleReferences: [] }, result: null, error: null, reason: null, createdAt: Date.now(), startedAt: Date.now(), finishedAt: null,
+    payload: { source: view.relPath, styleReferences: [] }, result: null, error: null, reason: null, createdAt: startedAt, startedAt, finishedAt: null,
   });
   // The render starts: that changes what the tile, the filters and the view's line say, so it is not counted.
   await countRenders(page, "progress", [
@@ -227,7 +228,7 @@ async function progressEvents(page: Page): Promise<Renders> {
   await settle(page);
   const steps = Array.from({ length: PROGRESS_STEPS }, (_, i) => ({
     type: "job.updated",
-    job: { ...job(0.15 + i * 0.05, i < PROGRESS_STEPS / 2 ? "Rendering (about 20 seconds)" : "Checking the result against the source"), createdAt: 0, startedAt: 0 },
+    job: job(0.15 + i * 0.05, i < PROGRESS_STEPS / 2 ? "Rendering (about 20 seconds)" : "Checking the result against the source"),
   }));
   return countRenders(page, "progress", steps);
 }
