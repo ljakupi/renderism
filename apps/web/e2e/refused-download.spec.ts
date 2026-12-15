@@ -29,11 +29,11 @@ const DOWNLOAD = /download(?!.*4k)/i;
 const DOWNLOAD_4K = /download.*4k/i;
 
 // The refused download is a request the page may make itself (Chromium logs its 409), and a file
-// gone from the disk may leave a thumbnail or file request answering 404.
+// gone from the disk may leave a thumbnail or file request answering 404. One pattern, because
+// Playwright reads an option given as a two-element array as [value, options].
 test.use({
   allowedConsoleErrors: [
-    /^console: Failed to load resource: the server responded with a status of 409\b.*\/api\/projects\/[^/]+\/download/,
-    /Failed to load resource.*404.*\/(thumbs|files)\//,
+    /^console: Failed to load resource: the server responded with a status of (409\b.*\/api\/projects\/[^/]+\/download|404\b.*\/(thumbs|files)\/)/,
   ],
 });
 

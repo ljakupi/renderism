@@ -383,3 +383,65 @@ test("POST 4K: when the second view's 4K version cannot be made, the first stays
   assert.equal(upscaleCharges(id), 2, "street side's 4K version was not made again");
   closeTo(spent(id) - before, 2 * PRICE_4K, "two charges in all");
 });
+
+// ---------------------------------------------------------------------------------------------
+// Issue #88 (W20 · A refused download link says why). GET .../download?check: the same request,
+// only checked, so the page can say why a zip is refused instead of the browser saving the error
+// as a file. 204 with no body when the zip would be given; otherwise the same refusal as the
+// download itself (409 with { error }). It makes, charges and serves nothing.
+// ---------------------------------------------------------------------------------------------
+
+async function refusalIn(response: Response): Promise<string> {
+  assert.equal(response.status, 409, `refused: got ${response.status} ${response.headers.get("content-type") ?? ""}`);
+  const { error } = (await response.json()) as { error?: string };
+  assert.ok(typeof error === "string" && error.trim().length > 0, "the refusal says why");
+  return error;
+}
+
+test("check: when the zip would be given, answers 204 with no body, at working size and in 4K, and makes or charges nothing", async () => {
+  const { id, renders } = await project();
+  for (const relPath of renders) await render.deliveryVersion(id, relPath);
+  const before = spent(id);
+
+  for (const query of ["?check", "?size=4k&check"]) {
+    const response = await get(id, query);
+    assert.equal(response.status, 204, `${query}: got ${response.status}`);
+    assert.equal((await response.arrayBuffer()).byteLength, 0, `${query}: no body, no zip`);
+  }
+  assert.equal(upscaleCharges(id), 2, "nothing more was made");
+  assert.equal(spent(id), before, "nothing was charged");
+});
+
+test("check: when a chosen render's file has gone, gives the same refusal as the working-size download", async () => {
+  const { id, renders } = await project();
+  rmSync(core.resolveInProject(id, renders[0]!));
+
+  const checked = await refusalIn(await get(id, "?check"));
+  const downloaded = await refusalIn(await get(id));
+  assert.equal(checked, downloaded, "the sentence the page shows is the download's own");
+  assert.ok(checked.includes("Street side"), `names the view whose file has gone: ${checked}`);
+});
+
+test("check: when a chosen view's 4K file has gone, gives the same refusal as the 4K download, and makes or charges nothing", async () => {
+  const { id, renders } = await project();
+  for (const relPath of renders) await render.deliveryVersion(id, relPath);
+  const hires = core.getArtifactByPath(id, renders[1]!)?.meta.hires as { relPath: string } | undefined;
+  assert.ok(hires?.relPath);
+  rmSync(core.resolveInProject(id, hires.relPath));
+  const before = spent(id);
+
+  const checked = await refusalIn(await get(id, "?size=4k&check"));
+  const downloaded = await refusalIn(await get(id, "?size=4k"));
+  assert.equal(checked, downloaded, "the sentence the page shows is the download's own");
+  assert.ok(checked.includes("From above"), `names the view whose 4K file has gone: ${checked}`);
+  assert.equal(upscaleCharges(id), 2, "nothing was made");
+  assert.equal(spent(id), before, "nothing was charged");
+});
+
+test("check: with views ticked, only those views are checked: a view not ticked whose file has gone does not refuse it", async () => {
+  const { id, views, renders } = await project();
+  rmSync(core.resolveInProject(id, renders[0]!));
+
+  assert.equal((await get(id, `?views=${views[1]!.id}&check`)).status, 204, "from above alone is fine");
+  await refusalIn(await get(id, `?views=${views[0]!.id}&check`));
+});
