@@ -40,13 +40,13 @@ export function fourKName(name: string, fourKPath: string): string {
 
 /**
  * The price of `count` new 4K versions as the page states it, in dollars with two decimals ("$0.11"
- * for one): the same total the server's plan states and its ledger records.
+ * for one): the same total the server's plan states. The ledger holds what each really cost.
  */
 export const fourKPrice = (count: number): string => `$${(count * PRICE_4K_USD).toFixed(2)}`;
 
 /**
- * The price of `count` renders at working size as the page states it, in dollars with two decimals
- * ("$0.03" for one): what the server records in the ledger for each.
+ * About what `count` renders at working size cost, as the page states it, in dollars with two
+ * decimals: the estimate without reference images. The ledger holds what each really cost.
  */
 export const renderPrice = (count: number): string => `$${(count * PRICE_RENDER_USD).toFixed(2)}`;
 
