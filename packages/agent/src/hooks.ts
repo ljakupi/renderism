@@ -3,16 +3,18 @@ import type { HookCallback, HookCallbackMatcher, HookEvent } from "@anthropic-ai
 import { checkBudget, ensureProjectDirs, resolveInProject } from "@renderism/core";
 import { renderEstimateUsd } from "@renderism/core/estimates";
 import { qualified } from "./tools.ts";
+import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
 
 const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
 
 /**
- * Estimated cost in USD of one call to a tool that spends money outside the model
- * itself (image and video generation). The budget guard below refuses a call whose
+ * Estimated cost in USD of one call to a tool that spends money outside the conversation
+ * itself (a generated image, a check of a render). The budget guard below refuses a call whose
  * estimate does not fit in what is left of the project budget.
  */
 export const PAID_TOOLS: Record<string, (input: Record<string, unknown>) => number> = {
   render_view: (input) => renderEstimateUsd(count(input.style_references) + count(input.samples) + (input.fix ? 1 : 0)),
+  check_render: () => CHECK_ESTIMATE_USD,
 };
 
 /** PreToolUse: refuse a tool call that would take the project over its budget. */

@@ -11,42 +11,13 @@ import { MODEL, SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
 import { runScriptedTurn } from "./scripted-agent.ts";
 import { splitToolOutput } from "./tool-failures.ts";
 import { SERVER_NAME, TOOL_NAMES, createProjectTools, qualified } from "./tools.ts";
+import { mergeUsage, usageCost } from "./usage-cost.ts";
 
-/** Most one chat turn may spend on the model, on top of the project budget check. */
+/** Most one chat turn may spend on the model, its checks of renders included, on top of the project budget check. */
 export const TURN_CAP_USD = 3;
 const MAX_TURNS = 60;
-// USD per million tokens for claude-opus-5-5. A turn's cost is worked out from its own token
-// usage: on a resumed conversation the SDK's total_cost_usd is the running total of the whole
-// conversation, not of the turn (measured: three turns reported 0.42, 0.66, 0.70 for a real
-// spend of 0.42, 0.23, 0.04).
-const PRICE = { input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 };
 
-/** Cost in USD of the model requests whose usage records are given. */
-/**
- * Combine two usage reports of the same API message. Later reports repeat or extend earlier
- * ones (counts only grow), and a report may leave fields out, so each count keeps its largest value.
- */
-export function mergeUsage(previous: any, next: any): any {
-  if (!previous) return next;
-  const merged = { ...previous, ...next };
-  for (const key of ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]) {
-    merged[key] = Math.max(previous[key] ?? 0, next[key] ?? 0);
-  }
-  merged.cache_creation = next.cache_creation ?? previous.cache_creation;
-  return merged;
-}
-
-export function usageCost(usages: Iterable<any>): number {
-  let usd = 0;
-  for (const u of usages) {
-    // Cache writes cost more with the one-hour lifetime; without the breakdown assume five minutes.
-    const write1h = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
-    const write5m = u.cache_creation?.ephemeral_5m_input_tokens ?? Math.max(0, (u.cache_creation_input_tokens ?? 0) - write1h);
-    usd += ((u.input_tokens ?? 0) * PRICE.input + (u.output_tokens ?? 0) * PRICE.output +
-      (u.cache_read_input_tokens ?? 0) * PRICE.cacheRead + write5m * PRICE.cacheWrite5m + write1h * PRICE.cacheWrite1h) / 1e6;
-  }
-  return usd;
-}
+export { mergeUsage, usageCost };
 
 type Running = { abort: AbortController; done: Promise<void> };
 // Runs live in this process, also across Next.js dev reloads.
@@ -203,8 +174,9 @@ async function consume(turn: Turn, resume: string | undefined) {
     recordTurnCost(projectId, turnId, { amountUsd: usd, running: true, meta: { conversationId } });
     recordedUsd = usd;
   }
+  /** Measured on the ledger, which holds the turn's own cost so far and its checks of renders, each a row of its own. */
   function checkCap() {
-    if (!overCap && usageCost(usageByMessage.values()) >= capUsd) {
+    if (!overCap && turnSpending(projectId, turnId).assistantUsd >= capUsd) {
       overCap = true;
       abort.abort();
     }
@@ -287,10 +259,11 @@ async function consume(turn: Turn, resume: string | undefined) {
           // The sentence the architect reads in place of the technical output.
           ...(failed && reason ? { reason } : {}),
           // Tools name the files they wrote; show those images in the transcript. (look_at names
-          // files it only read, which the user has already seen.)
-          images: toolNames.get(block.tool_use_id) === "look_at" ? [] : [...new Set(output.match(/\b(?:previews|renders|panoramas)\/[\w.\-]+\.(?:png|jpg)\b/g) ?? [])],
+          // files it only read, and check_render one it only compared: the user has already seen those.)
+          images: ["look_at", "check_render"].includes(toolNames.get(block.tool_use_id) ?? "") ? [] : [...new Set(output.match(/\b(?:previews|renders|panoramas)\/[\w.\-]+\.(?:png|jpg)\b/g) ?? [])],
         });
       }
+      checkCap(); // a check of a render may have reached it
       emitEvent(projectId, { type: "agent.status", running: true, activity: "Thinking" });
       return false;
     }
@@ -349,6 +322,7 @@ function toolSummary(name: string, input: Record<string, any>, nameOf: ViewNamer
       return `${input.fix ? "Correcting the render" : "Rendering"}${view ? `: ${view}` : ""}`;
     }
     case "set_shot_list": return "Naming and ordering the views";
+    case "check_render": return "Comparing the render with its source, area by area";
     case "set_final_render": return "Choosing the final version";
     default: return name;
   }

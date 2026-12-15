@@ -6,7 +6,7 @@ import type { CostSummary } from "./types.ts";
 import { defaultViewName } from "./view-names.ts";
 import { listViews } from "./views.ts";
 
-/** What the images of one view have cost, its 4K versions included. `view` is the view's image. */
+/** What one view has cost: its images, 4K versions included, and the checks of its renders. `view` is the view's image. */
 export type ViewSpending = { view: string; name: string; images: number; totalUsd: number };
 
 export type SpendingOverview = CostSummary & {
@@ -21,7 +21,7 @@ export type SpendingOverview = CostSummary & {
   other: Spent;
   /** In the order of the shot list, then the views that have left it. */
   views: ViewSpending[];
-  /** The assistant's work, which is for all views, and images whose view was not recorded. */
+  /** The assistant's work apart from its checks of renders, and images whose view was not recorded. */
   withoutViewUsd: number;
   /** A part of `imagesUsd`. */
   fourK: { count: number; usd: number };

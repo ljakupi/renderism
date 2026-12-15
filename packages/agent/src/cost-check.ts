@@ -21,7 +21,7 @@ export function costWarning(recordedUsd: number, sdkTurnUsd: number): string | u
   const gapUsd = Math.abs(recordedUsd - sdkTurnUsd);
   if (gapUsd <= MAX_GAP_USD || gapUsd <= MAX_GAP_SHARE * sdkTurnUsd) return undefined;
   return `The recorded cost of this turn ($${recordedUsd.toFixed(4)}) is $${gapUsd.toFixed(4)} ${recordedUsd > sdkTurnUsd ? "above" : "below"} the SDK's figure ($${sdkTurnUsd.toFixed(4)}). ` +
-    "The same factor on every turn points to the prices in session.ts, a varying one to the token counting.";
+    "The same factor on every turn points to the prices in usage-cost.ts, a varying one to the token counting.";
 }
 
 /** Append a warning to the project's log when a turn's recorded cost and the SDK's figure differ. */
