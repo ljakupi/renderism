@@ -522,14 +522,16 @@ What exists:
 - **One retry**: a render whose camera moved is made once more with the same images and the same text plus a paragraph that names the fault. Both attempts are kept and charged; the first is marked `meta.rejected`. The retry is checked against the project's budget; when it does not fit, the first attempt stands. If the retry fails, the job fails and the first attempt stays, rejected.
 - **What the assistant is told**: that the camera moved twice, by how much each time, and how to ask differently; after a good retry, that the first attempt was rejected. The project state never offers a rejected attempt as the latest render.
 - **In the app**: a rejected attempt is never the chosen version, is not counted as a render and is not in Deliver or the zip, unless the user chooses it. Versions keep their numbers. One view lists rejected attempts after "Show 1 rejected attempt", and a note says by how much the framing changed. One rule decides this everywhere: `chosenRender` and `isRejected` in `packages/core/src/chosen-render.ts`.
-- **Benchmark**: a render that was made twice is recorded at twice the price, and the runner says the most a run can cost before its question.
+- **Benchmark**: a render that was made twice is recorded at twice the price, and the cost question names the most a run can cost, every render made twice, next to the estimate.
 
 Measured, free, on copies of the sample building's two views and of the garden side in `docs/design/redesign/assets`: plain copies 4 % larger or 3 % of the width away pass; copies 7 % larger or away, 15 % smaller, and 10 to 25 % larger are detected, with the scale and the shift within 1 %. Under invented texture that halved the agreement, one of 30 moved copies was missed and none of 12 unmoved ones was reported. The check takes about 0.13 s of processor time (0.5 s for a view three times as high as it is wide).
 
+Checked, not tuned, on the one real project named in the issue (10 existing renders of three views, read only): side view 3 of 3 detected (scale 1.21 to 1.22), iso view 4 of 4 (1.13 to 1.19), front view 1 of 3 (1.35; the other two pass at 1.015). Two of its three chosen renders are detected (1.22 and 1.19).
+
 Known limits:
-- The tolerances have not been tried on photographic renders of a real design; the owner's examples (#21) are still to come.
+- The tolerances come from drawn copies and were checked on one real project only; the owner's examples of several designs (#21) are still to come.
 - Only size and shift are found. A camera that turned or went to another height is not, nor is a change where the outlines have little in common with the source.
-- Whether the worded retry helps with the real image model is not measured: that needs a paid run.
+- Whether the worded retry helps with the real image model is not known: that needs paid renders.
 - "Version 2 of 2" counts rejected attempts, so it can name more versions than the strip shows.
 
 ## Next

@@ -88,14 +88,13 @@ export async function runBenchmark(options: RunOptions, deps: RunDeps = {}): Pro
     log(`Dry run: the requests are written and nothing is called. A real run would cost about ${costDetail(options, views, estimate)}.`);
   } else {
     log(`Estimated cost: ${costDetail(options, views, estimate)}.`);
-    let question = `Spend about ${usd(estimate)}? [y/N] `;
+    // A render whose camera moved is made once more by itself, so a run can cost twice its estimate.
+    let question = `Spend about ${usd(estimate)}, at most ${usd(2 * estimate)} if every render has to be made twice? [y/N] `;
     if (options.agent) {
       const perRun = await agentRunMaximum();
       const maximum = plannedFixtures(options, benchmark).length * options.repeat * perRun.total;
       log(`At most ${usd(maximum)}: per agent run, the agent's cap of ${usd(perRun.turnCap)} on its turn plus the project's budget of ${usd(perRun.budget)} for renders.`);
       question = `Spend about ${usd(estimate)}, at most ${usd(maximum)}? [y/N] `;
-    } else {
-      log(`At most ${usd(2 * estimate)}: a render whose camera moved is made once more by itself.`);
     }
     const missing = missingKeys(options, deps);
     if (missing.length) throw new Error(`${missing.join(" and ")} ${missing.length === 1 ? "is not set. Add it" : "are not set. Add them"} to .env.local in the repository folder.`);
