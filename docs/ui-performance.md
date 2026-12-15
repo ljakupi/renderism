@@ -10,6 +10,8 @@ corepack pnpm --filter @renderism/web test:perf
 
 It builds the app, makes the heavy project in a temporary folder, visits it five times and ends with a failing exit code when an item is over its budget. It takes a couple of minutes and costs nothing: both stand-ins are on, the keys are empty, the network guard of the browser tests is loaded, and an attempt to reach a paid service fails the check. `--runs <n>` sets the number of visits, `--no-build` measures the build that is already there, `RENDERISM_PERF_PORT` changes the port (3455). It needs the browser of the browser tests.
 
+Stop any other copy of the app running in the same folder first (`next dev`, `next start` or the browser tests): the check builds into `apps/web/.next`, which they use too.
+
 It is run by hand, before and after a change to the gallery, the viewer, the compare slider or the chat. It is not part of `corepack pnpm test`.
 
 The heavy project comes from `RENDERISM_DATA_DIR=<a folder> node evals/seed-heavy.ts`: 20 views with 6 versions each (drawn pictures with grain, browser copies of about 320 KB), ten 4K files, 300 chat messages and 200 tool events, 100 of them with a picture.

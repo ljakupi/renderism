@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState, type ComponentProps } from "react";
+import { whenIdle } from "@/lib/when-idle";
 import type { OneView as OneViewComponent } from "./one-view";
 
 type OneViewType = typeof OneViewComponent;
@@ -25,7 +26,7 @@ const LazyOneView = dynamic(load, {
 export function useOneViewAhead(wanted: boolean) {
   useEffect(() => {
     if (!wanted || fetched) return;
-    const idle = requestIdleCallback(() => {
+    return whenIdle(() => {
       load().then(
         (component) => {
           fetched = component;
@@ -33,7 +34,6 @@ export function useOneViewAhead(wanted: boolean) {
         () => {}, // not reachable now: it is loaded when a view is opened, which says so if it fails
       );
     });
-    return () => cancelIdleCallback(idle);
   }, [wanted]);
 }
 

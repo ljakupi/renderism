@@ -74,7 +74,8 @@ export async function startApp({ env }: Workplace, port: number): Promise<{ url:
   const deadline = Date.now() + START_LIMIT_MS;
   // "Ready" comes from this process, so another app on the port cannot be taken for it.
   while (!/Ready in/.test(said) || !(await answers(url))) {
-    if (app.exitCode !== null) throw new Error(`The app did not start (is port ${port} free?):\n${said}`);
+    // A process ended by a signal has no exit code.
+    if (app.exitCode !== null || app.signalCode !== null) throw new Error(`The app did not start (is port ${port} free?):\n${said}`);
     if (Date.now() > deadline) {
       await stop();
       throw new Error(`The app did not answer on ${url} within ${START_LIMIT_MS / 1000} s:\n${said}`);

@@ -21,8 +21,9 @@ function sameContent(a: unknown, b: unknown): boolean {
   return [...new Set([...before.keys(), ...after.keys()])].every((key) => sameContent(before.get(key), after.get(key)));
 }
 
-// What shows a list or a record re-renders when it is handed another object, so one whose content
-// did not change stays the very same object, whatever arrives.
+// What shows a list or a record re-renders when it is handed another object. So when the full state
+// is read again, or one record of a list arrives, whatever did not change in content stays the very
+// same object. An event that replaces a piece whole (the views, the cost, the project) is taken as it comes.
 
 const keep = <T>(before: T, after: T): T => (sameContent(before, after) ? before : after);
 
@@ -89,6 +90,8 @@ export function reduce(state: ViewState, action: Action): ViewState {
     case "input.deleted":
       return { ...state, inputs: state.inputs.filter((i) => i.id !== action.inputId) };
     case "views.updated":
+      // Not through keepRecords: whoever moves a view takes a refused order back only while the list is
+      // still the very one it handed in here (`move` in components/workspace.tsx).
       return { ...state, views: action.views };
     case "cost.updated":
       return { ...state, cost: action.cost };
