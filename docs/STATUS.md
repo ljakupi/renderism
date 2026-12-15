@@ -507,7 +507,13 @@ What exists:
 - **The ledger row of a turn** now also holds the SDK's increase (`sdkTurnUsd`, when it is known) and the conversation it belongs to (`conversationId`). A turn that was stopped before it cost anything leaves a row of $0, so that the turn after it is not measured from an older total.
 - **A live check**: `packages/agent/scripts/check-cost.ts` runs three short real turns in a throwaway data folder and prints both figures for each. It stops a turn at $0.28 spent in all and limits the length of a reply, to stay under $0.50.
 
-Measured: 15 unit tests (`packages/agent/test/cost-check.test.ts`), free. From the ledger of real use, at no cost: in one resumed conversation the SDK's total rose by $1.0511, $0.8124 and $0.6064 over three turns, and the recorded costs are the same to the hundredth of a cent. The three turns of `check-cost.ts` have not been run yet.
+Measured: 15 unit tests (`packages/agent/test/cost-check.test.ts`), free. From the ledger of real use, at no cost: in one resumed conversation the SDK's total rose by $1.0511, $0.8124 and $0.6064 over three turns, and the recorded costs are the same to the hundredth of a cent. The three real turns of `check-cost.ts` (2026-12-15, $0.0932 in all) agree as well:
+
+| Turn | Recorded | SDK's increase | Gap | Recorded / SDK | Words in the reply |
+|---|---|---|---|---|---|
+| 1, first turn | $0.0510 | $0.0510 | 0.00 % | 1.0000 | 1 |
+| 2, resumed | $0.0065 | $0.0065 | 0.00 % | 1.0000 | 63 |
+| 3, resumed, tool and long reply | $0.0357 | $0.0357 | 0.00 % | 1.0000 | 778 |
 
 Known limits:
 - The increase is not known, and nothing is compared, for a turn that was stopped, reached its cap or failed without a total, for the turn after it, and for the first turn after this change in a conversation that is older than it.
