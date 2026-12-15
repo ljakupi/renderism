@@ -28,7 +28,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import sharp from "sharp";
-import { enlarged, recoloured, reduced, renderOf, SAMPLE_VIEWS, sampleView, shifted } from "./support/camera-images.ts";
+import { enlarged, recoloured, reduced, renderOf, SAMPLE_VIEWS, sampleView, shifted, whiteRoom } from "./support/camera-images.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-camera-moved-"));
 process.env.RENDERISM_DATA_DIR = dir;
@@ -122,6 +122,14 @@ test("a render without any outlines is no evidence of a moved camera", async () 
   const blank = await sharp({ create: { width: 1426, height: 713, channels: 3, background: "#808080" } }).png().toBuffer();
   const report = await checked(sampleView("street-side.jpg"), async () => blank);
   assert.equal(report.moved, false, JSON.stringify(report));
+});
+
+test("a nearly white view, as interiors often are: enlarged by 15 % is detected, unchanged is not", async () => {
+  const room = await whiteRoom();
+  const unchanged = await checked(room, async (image) => image);
+  const larger = await checked(room, (image) => enlarged(image, 1.15));
+  assert.deepEqual([unchanged.moved, larger.moved], [false, true], JSON.stringify({ unchanged, larger }));
+  near(larger.scale, 1.15, 0.03, "scale");
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -308,6 +316,24 @@ test("when the retry itself fails, the job fails with its error, and the first a
   const renders = rendersOf(id);
   assert.equal(renders.length, 1);
   assert.equal(renders[0]!.meta.rejected, true);
+});
+
+test("a rejected attempt does not clear the user's approval of the view; the retry that takes the approved render's place does", async () => {
+  const { id, source } = project();
+  const view = core.listViews(id).find((candidate) => candidate.relPath === source)!;
+  const review = () => core.getView(view.id)?.review;
+  imageModel(faithful);
+  await renderView(id, { source });
+  core.setViewReview(view.id, { review: "approved" });
+
+  imageModel(closer, new Error("the image model is busy"));
+  await assert.rejects(renderView(id, { source }), /the image model is busy/);
+  assert.equal(rendersOf(id).at(-1)!.meta.rejected, true, "only a rejected attempt was added");
+  assert.equal(review(), "approved");
+
+  imageModel(closer, faithful);
+  await renderView(id, { source });
+  assert.equal(review(), null, "a new render of the view is to review");
 });
 
 test("Download all never takes a rejected attempt as a view's render: not the newest one, and not the only one", async () => {

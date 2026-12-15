@@ -1,7 +1,8 @@
 // Issue #5 (G5 · Benchmark runner), owner's decision after review (2026-12-13): the cost question shows the most a
 // run can cost, next to the estimate, so the yes covers the real maximum. Per agent run that is the agent's per-turn
 // cap (TURN_CAP_USD) plus the project's image budget (the default budget of a new project), times runs and repeats.
-// In render mode the number of renders is fixed, so the maximum equals the estimate.
+// In render mode a render whose camera moved is made once more by itself (issue #22), so the most a run can cost is
+// twice its estimate.
 // Nothing runs: every question is answered no. The owner's folder is a temporary stand-in for evals/local.
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -37,7 +38,6 @@ async function question(argv: string[]) {
 }
 
 const dollars = (amount: number) => new RegExp(`\\$${amount.toFixed(2).replace(".", "\\.")}(?!\\d)|\\$${Math.round(amount)}(?![.\\d])`);
-const amountsIn = (text: string) => [...text.matchAll(/\$(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]));
 
 test("cost question: an agent run shows its maximum, the per-turn cap plus the project's image budget", async () => {
   assert.equal(PER_AGENT_RUN, 28, "TURN_CAP_USD $3 plus the default budget $25");
@@ -56,10 +56,9 @@ test("cost question: the agent maximum is multiplied by the agent runs, one per 
   assert.match(text, dollars(2 * PER_AGENT_RUN), `"${text}" does not show the maximum of two agent runs`);
 });
 
-test("regression guard: in render mode the cost question shows no maximum above the estimate", async () => {
+test("cost question: render mode shows its maximum next to the estimate, every render made twice because the camera moved", async () => {
   const text = await question(["--views", "sample-street-side,sample-from-above"]);
-  const estimate = Number((2 * ESTIMATED_PRICE_USD[WORKING_SIZE]).toFixed(2));
-  const amounts = amountsIn(text);
-  assert.ok(amounts.includes(estimate), `"${text}" does not show the estimate of $${estimate}`);
-  assert.ok(amounts.every((amount) => amount <= estimate), `"${text}" shows an amount above the estimate of two renders`);
+  const price = ESTIMATED_PRICE_USD[WORKING_SIZE];
+  assert.match(text, dollars(2 * price), `"${text}" does not show the estimate of two renders`);
+  assert.match(text, dollars(4 * price), `"${text}" does not show the maximum, two renders made twice`);
 });

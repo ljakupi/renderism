@@ -2,7 +2,9 @@
 //
 //   render_view's text says "the camera moved twice" when the automatic retry moved too, with the
 //   size of the change in percent, so the assistant can change its request and tell the user. It
-//   says nothing of the kind when the retry came out right, or when there was none.
+//   says nothing of the kind when the retry came out right, or when there was none. When the
+//   project's budget has no room for the retry, it says that the camera moved and that no second
+//   attempt was made.
 //   <project_state> never offers a rejected attempt as a view's latest render.
 //
 // The check, the retry and the stored fields are @renderism/render's
@@ -35,6 +37,9 @@ function projectWithView() {
 
 /** What render_view tells the assistant when attempt n shows the building `scales[n]` times as large as its source. */
 async function toldAfter(...scales: number[]): Promise<{ text: string; calls: number }> {
+  return toldWithBudget(core.DEFAULT_BUDGET_USD, ...scales);
+}
+async function toldWithBudget(budgetUsd: number, ...scales: number[]): Promise<{ text: string; calls: number }> {
   let calls = 0;
   registerRenderJobs({
     generate: async (parts) => {
@@ -46,6 +51,7 @@ async function toldAfter(...scales: number[]): Promise<{ text: string; calls: nu
     },
   });
   const { id, source } = projectWithView();
+  core.updateProject(id, { budgetUsd });
   const result = await projectTools(id, new AbortController().signal).render_view.handler({
     source, view_notes: "", style_references: [], samples: [], fix: undefined, label: "Street side",
   }, undefined);
@@ -74,6 +80,20 @@ test("regression guard: a render that passes is made once, and the tool result d
   assert.equal(calls, 1);
   assert.match(text, /attempt 1 of this view/);
   assert.doesNotMatch(text, /camera moved/i);
+});
+
+test("when the budget prevents the retry, the tool result says that the camera moved and that no second attempt was made", async () => {
+  const { text, calls } = await toldWithBudget(0.06, 1.17, 1); // one render fits, a second does not
+  assert.equal(calls, 1);
+  assert.match(text, /camera moved/i);
+  assert.doesNotMatch(text, /moved twice/i);
+  const about = text.split("\n").filter((line) => /camera moved/i.test(line)).join("\n");
+  // One clause that denies a second attempt, whatever its words; advice about the next call is not that.
+  const clauses = about.split(/[,.;:]\s/);
+  assert.ok(
+    clauses.some((clause) => /second|another|again|once more|retr(y|ied)/i.test(clause) && /\b(no|not|never|without)\b|n't\b/i.test(clause)),
+    `no second attempt was made: ${about}`,
+  );
 });
 
 test("the project state names the newest render that was not rejected as a view's latest, and no rejected one", async () => {

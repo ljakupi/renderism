@@ -56,3 +56,17 @@ export const recoloured = (image: Buffer): Promise<Buffer> =>
 export async function renderOf(source: Buffer, frame: (image: Buffer) => Promise<Buffer> = async (image) => image): Promise<Buffer> {
   return sharp(await recoloured(await frame(source))).png({ compressionLevel: 1 }).toBuffer();
 }
+
+/** An interior as it is often exported: a nearly white room, every surface and line of it a light grey. */
+export const whiteRoom = (): Promise<Buffer> =>
+  sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="740"><g stroke="#dadada" stroke-width="3">
+    <rect width="1480" height="740" fill="#f6f6f6"/>
+    <polygon points="0,0 1480,0 1060,170 430,170" fill="#fdfdfd"/>
+    <polygon points="0,740 1480,740 1060,520 430,520" fill="#ebebea"/>
+    <rect x="430" y="170" width="630" height="350" fill="#f9f9f9"/>
+    <rect x="500" y="230" width="190" height="200" fill="#ffffff"/><line x1="595" y1="230" x2="595" y2="430"/>
+    <rect x="860" y="270" width="120" height="250" fill="#f0f0f0"/>
+    <polygon points="90,190 290,240 290,560 90,650" fill="#efefef"/>
+    <rect x="560" y="470" width="260" height="110" fill="#f2f2f1"/><rect x="560" y="530" width="260" height="70" fill="#e8e8e7"/>
+    <polygon points="1180,300 1370,250 1370,420 1180,430" fill="#ffffff"/>
+  </g></svg>`)).jpeg({ quality: 95 }).toBuffer();

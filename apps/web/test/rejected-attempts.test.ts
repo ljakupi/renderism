@@ -14,13 +14,26 @@
 //   cameraNote(render): string | null
 //     The sentence for the user on a render whose stored check (meta.camera) says the camera moved,
 //     with the size of the change in whole percent; null for any other render.
+//
+// Deliver offers the groups of groupRenders(artifacts, inputs) in apps/web/components/renders.tsx: a
+// view with only rejected attempts has none, and `chosen` is never a rejected one.
+import "./support/route-loader.ts";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import type { Artifact, Job } from "@renderism/core";
 
 // Loaded per test, so that while an export is missing each test fails on its own.
 const states = import("../lib/render-states.ts");
 states.catch(() => {});
+
+// Node does not load a .tsx file by itself. renders.tsx holds types but no JSX, so it runs as TypeScript.
+registerHooks({
+  load: (url, context, nextLoad) =>
+    url.endsWith("/components/renders.tsx") ? { format: "module-typescript", source: readFileSync(fileURLToPath(url), "utf8"), shortCircuit: true } : nextLoad(url, context),
+});
 
 const VIEW = { relPath: "inputs/street-side.jpg" };
 
@@ -109,4 +122,12 @@ test("a render whose camera moved gets a note with the size of the change; any o
   assert.match(noteOf({ moved: true, scale: 1, shiftX: -0.1, shiftY: 0 }) ?? "", /\b10\s?%/);
   assert.equal(noteOf({ moved: false, scale: 1.02, shiftX: 0.03, shiftY: 0 }), null);
   assert.equal(noteOf(), null, "a render made before the check existed");
+});
+
+test("Deliver does not offer a view that has only rejected attempts, and offers the others by a render that was not rejected", async () => {
+  const { groupRenders } = await import("../components/renders.tsx");
+  const other = { source: "inputs/from-above.jpg" };
+  const [good, newerRejected, onlyRejected] = [render(), rejected(), render({ ...other, rejected: true })];
+  const groups = groupRenders([onlyRejected, newerRejected, good], []);
+  assert.deepEqual(groups.map((group) => [group.source, group.chosen.id]), [[VIEW.relPath, good.id]]);
 });
