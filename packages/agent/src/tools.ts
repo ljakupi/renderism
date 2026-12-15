@@ -26,9 +26,10 @@ const seen = async (path: string, part?: Box) => {
 
 /**
  * The project's tools, bound to one project and one run, by name. Every tool goes through the
- * app's job queue or database, so the UI sees the same thing the agent does.
+ * app's job queue or database, so the UI sees the same thing the agent does. With `turnId` (the
+ * user's message that started the turn), what the tools spend is charged to that request.
  */
-export function projectTools(projectId: string, signal: AbortSignal) {
+export function projectTools(projectId: string, signal: AbortSignal, turnId?: string) {
   const sceneInfoTool = tool(
     "scene_info",
     "List what is in the project's 3D scene: objects with type, location and dimensions (metres), overall bounds, cameras, lights, materials and collections. Read-only. Use it before changing a scene you have not looked at this turn.",
@@ -193,7 +194,7 @@ export function projectTools(projectId: string, signal: AbortSignal) {
       try {
         const result = await renderView(projectId, {
           source: args.source, viewNotes: args.view_notes, styleReferences: args.style_references,
-          samples: args.samples, fix: args.fix, label: args.label,
+          samples: args.samples, fix: args.fix, label: args.label, turnId,
         });
         const flagged = result.structure.regions.length
           ? `\nParts of the frame to check first:\n${result.structure.regions.map((r) => `- ${r.where}: ${r.note}`).join("\n")}`
@@ -267,11 +268,11 @@ export function projectTools(projectId: string, signal: AbortSignal) {
 }
 
 /** The project's tools as the in-process server the agent connects to. */
-export function createProjectTools(projectId: string, signal: AbortSignal) {
+export function createProjectTools(projectId: string, signal: AbortSignal, turnId?: string) {
   return createSdkMcpServer({
     name: SERVER_NAME,
     version: "0.1.0",
     alwaysLoad: true, // ten tools: keep them in the prompt instead of behind tool search
-    tools: Object.values(projectTools(projectId, signal)),
+    tools: Object.values(projectTools(projectId, signal, turnId)),
   });
 }

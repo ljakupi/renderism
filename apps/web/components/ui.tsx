@@ -101,6 +101,16 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
   );
 }
 
+/** How much of the budget is spent, as a thin bar: `warn` when it gets close, `bad` when little is left. The figures beside it say the same in words. */
+export function BudgetBar({ spentUsd, budgetUsd, className }: { spentUsd: number; budgetUsd: number; className?: string }) {
+  const share = budgetUsd > 0 ? Math.min(1, spentUsd / budgetUsd) : 1;
+  return (
+    <span aria-hidden className={cx("block h-1 w-full overflow-hidden rounded-full bg-sunken ring-1 ring-inset ring-line", className)}>
+      <span className={cx("block h-full rounded-full", share > 0.9 ? "bg-bad" : share > 0.7 ? "bg-warn" : "bg-accent")} style={{ width: `${share * 100}%` }} />
+    </span>
+  );
+}
+
 export function ErrorNote({ children }: { children: ReactNode }) {
   if (!children) return null;
   return <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad">{children}</p>;

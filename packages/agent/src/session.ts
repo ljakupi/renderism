@@ -2,8 +2,8 @@ import { query, type Options, type SDKMessage } from "@anthropic-ai/claude-agent
 import { registerBlenderJobs } from "@renderism/blender";
 import { registerRenderJobs } from "@renderism/render";
 import {
-  addCost, addMessage, clearAgentSession, costSummary, emitEvent, ensureProjectDirs, getAgentSessionId,
-  lastSdkRunningTotal, listViews, newId, requireProject, setAgentSessionId, stubSwitchedOn, touchProject, updateMessage,
+  addMessage, clearAgentSession, closeTurn, costSummary, emitEvent, ensureProjectDirs, getAgentSessionId, lastSdkRunningTotal,
+  listViews, newId, recordTurnCost, requireProject, setAgentSessionId, stubSwitchedOn, touchProject, turnSpending, updateMessage,
 } from "@renderism/core";
 import { logCostGap, sdkTurnCost } from "./cost-check.ts";
 import { projectHooks, type OnlyView } from "./hooks.ts";
@@ -83,15 +83,26 @@ export function startAgentTurn(projectId: string, userText: string, context = ""
 
   registerBlenderJobs();
   registerRenderJobs();
-  addMessage({ projectId, role: "user", kind: "text", data: { text } });
+  const { id: turnId } = addMessage({ projectId, role: "user", kind: "text", data: { text } });
   touchProject(projectId);
 
   const abort = new AbortController();
-  const done = (scripted ? runScriptedTurn(projectId, abort.signal, onlyView?.source) : runTurn(projectId, context.trim() ? `${context.trim()}\n\n${text}` : text, abort, onlyView))
+  // The cap is enforced here, from token usage, for the same reason the cost is: the SDK's own
+  // budget option would be measured against the conversation's running total.
+  const capUsd = Math.min(TURN_CAP_USD, costSummary(projectId).remainingUsd);
+  const prompt = context.trim() ? `${context.trim()}\n\n${text}` : text;
+  const turn: Turn = { projectId, turnId, text: prompt, abort, onlyView, usage: new Map(), capUsd };
+  const done = (scripted ? runScriptedTurn(projectId, turnId, abort.signal, onlyView?.source) : runTurn(turn))
     .catch((error) => {
       if (!abort.signal.aborted) {
         addMessage({ projectId, role: "system", kind: "error", data: { text: error instanceof Error ? error.message : String(error) } });
+        if (turnSpending(projectId, turnId).totalUsd > 0) turn.closing ??= {};
       }
+    })
+    .then(() => {
+      // Here and nowhere earlier, so that the turn has one line: the SDK can report an error result
+      // and then throw, and a turn can be started again after its result.
+      if (turn.closing) closeTurn(projectId, turnId, turn.closing);
     })
     .finally(() => {
       running.delete(projectId);
@@ -102,31 +113,45 @@ export function startAgentTurn(projectId: string, userText: string, context = ""
   return { done };
 }
 
-async function runTurn(projectId: string, text: string, abort: AbortController, onlyView: OnlyView | undefined) {
+type Turn = {
+  projectId: string; turnId: string; text: string; abort: AbortController; onlyView: OnlyView | undefined;
+  /** The turn's usage so far by API message id, kept when the turn is started again, so that nothing counted is lost. */
+  usage: Map<string, any>;
+  /** The most the whole turn may spend on the model, also when it is started again. */
+  capUsd: number;
+  /** What the message that closes the turn says beside its cost; absent while there is nothing to close. */
+  closing?: Record<string, unknown>;
+};
+
+async function runTurn(turn: Turn) {
+  const { projectId, abort } = turn;
   const resume = getAgentSessionId(projectId);
   try {
-    await consume(projectId, text, abort, resume, onlyView);
+    await consume(turn, resume);
   } catch (error) {
     // A session file can be missing (deleted, or made on another machine): start fresh once.
     if (resume && !abort.signal.aborted && /no conversation found|session.*not found|ENOENT/i.test(String(error))) {
       clearAgentSession(projectId);
-      await consume(projectId, text, abort, undefined, onlyView);
+      turn.closing = undefined; // the lost attempt's, whose end is not the turn's
+      await consume(turn, undefined);
     } else {
       throw error;
     }
   }
 }
 
-async function consume(projectId: string, text: string, abort: AbortController, resume: string | undefined, onlyView: OnlyView | undefined) {
-  // The cap is enforced here, from token usage, for the same reason the cost is: the SDK's own
-  // budget option would be measured against the conversation's running total.
-  const cap = Math.min(TURN_CAP_USD, costSummary(projectId).remainingUsd);
+async function consume(turn: Turn, resume: string | undefined) {
+  const { projectId, turnId, text, abort, onlyView, usage: usageByMessage, capUsd } = turn;
+  /** What the turn had cost when its conversation was lost and it was started again; the SDK's figures leave it out. */
+  const usdBefore = usageCost(usageByMessage.values());
   let overCap = false;
+  // Read before this turn has a row of its own, which would be the last one of the conversation.
+  const sdkTotalBefore = resume ? lastSdkRunningTotal(projectId, resume) : 0;
   const options: Options = {
     model: MODEL,
     effort: "high", // mapping views and comparing renders is careful visual work
     systemPrompt: SYSTEM_PROMPT,
-    mcpServers: { [SERVER_NAME]: createProjectTools(projectId, abort.signal) },
+    mcpServers: { [SERVER_NAME]: createProjectTools(projectId, abort.signal, turnId) },
     tools: [], // no built-in tools: everything the agent does goes through the project's own tools
     allowedTools: TOOL_NAMES.map(qualified),
     settingSources: [],
@@ -141,9 +166,9 @@ async function consume(projectId: string, text: string, abort: AbortController, 
   const toolMessages = new Map<string, string>(); // tool_use id -> transcript message id
   const toolNames = new Map<string, string>(); // tool_use id -> tool name
   const streaming: string[] = []; // transcript ids of text blocks being streamed, oldest first
-  const usageByMessage = new Map<string, any>(); // API message id -> its usage so far
   let streamingReply: string | undefined; // API message id of the reply being streamed
   let conversationId: string | undefined; // stored with the turn's cost, so the next turn finds the SDK's total before it
+  let recordedUsd: number | undefined; // what the turn's ledger row holds; undefined while it has none
   let gotResult = false;
 
   try {
@@ -154,20 +179,32 @@ async function consume(projectId: string, text: string, abort: AbortController, 
     for (const messageId of toolMessages.values()) updateMessage(messageId, { status: "stopped" });
     if (!gotResult) {
       // Stopped, over its cap, or crashed before the final result message.
-      const usd = usageCost(usageByMessage.values());
-      // Recorded at zero as well: the SDK may count the request that was cut off, so the total
-      // before this turn is no longer the one to measure the next turn from.
-      if (usd > 0 || conversationId) addCost(projectId, { provider: "anthropic", kind: "agent_turn", amountUsd: usd, meta: { stopped: true, overCap, conversationId } });
-      if (overCap) addMessage({ projectId, role: "system", kind: "result", data: { costUsd: usd, note: RESULT_NOTES.error_max_budget_usd } });
-      else if (abort.signal.aborted) addMessage({ projectId, role: "system", kind: "result", data: { note: "Stopped." } });
+      if (recordedUsd !== undefined) {
+        recordTurnCost(projectId, turnId, { amountUsd: usageCost(usageByMessage.values()), running: false, meta: { stopped: true, overCap, conversationId } });
+      }
+      if (overCap) turn.closing = { note: RESULT_NOTES.error_max_budget_usd };
+      else if (abort.signal.aborted) turn.closing = { note: "Stopped." };
     }
   }
 
   function recordUsage(messageId: string, usage: any) {
-    if (usage) usageByMessage.set(messageId, mergeUsage(usageByMessage.get(messageId), usage));
+    if (!usage) return;
+    usageByMessage.set(messageId, mergeUsage(usageByMessage.get(messageId), usage));
+    recordCostSoFar();
+  }
+  /**
+   * The turn's cost is in the ledger as it grows, so it is there also when the app is closed. The
+   * row is made at zero when the conversation is known: the SDK may count a request that was cut
+   * off, so the total before this turn is then no longer the one to measure the next turn from.
+   */
+  function recordCostSoFar() {
+    const usd = usageCost(usageByMessage.values());
+    if (usd === recordedUsd) return;
+    recordTurnCost(projectId, turnId, { amountUsd: usd, running: true, meta: { conversationId } });
+    recordedUsd = usd;
   }
   function checkCap() {
-    if (!overCap && usageCost(usageByMessage.values()) >= cap) {
+    if (!overCap && usageCost(usageByMessage.values()) >= capUsd) {
       overCap = true;
       abort.abort();
     }
@@ -178,6 +215,7 @@ async function consume(projectId: string, text: string, abort: AbortController, 
     if (message.type === "system" && message.subtype === "init") {
       setAgentSessionId(projectId, message.session_id);
       conversationId = message.session_id;
+      recordCostSoFar();
       return false;
     }
     if ("parent_tool_use_id" in message && message.parent_tool_use_id) return false; // subagent chatter
@@ -258,20 +296,18 @@ async function consume(projectId: string, text: string, abort: AbortController, 
     }
 
     if (message.type === "result") {
-      // On a new conversation the SDK's total is this turn alone and exact, so it is a floor for
-      // our own count; on a resumed one it is the running total, and its increase is only compared.
+      // On a new conversation the SDK's total is this turn alone (since it was last started) and
+      // exact, so it is a floor for our own count; on a resumed one it is the running total, and its increase is only compared.
       const counted = usageCost(usageByMessage.values());
-      const costUsd = resume ? counted : Math.max(counted, message.total_cost_usd ?? 0);
-      const sdkTurnUsd = sdkTurnCost(message.total_cost_usd, resume ? lastSdkRunningTotal(projectId, resume) : 0);
-      if (costUsd > 0 || sdkTurnUsd) {
-        addCost(projectId, {
-          provider: "anthropic", kind: "agent_turn", amountUsd: costUsd,
-          meta: { turns: message.num_turns, subtype: message.subtype, sdkRunningTotalUsd: message.total_cost_usd, sdkTurnUsd, conversationId },
-        });
-      }
-      if (sdkTurnUsd !== undefined) logCostGap(projectId, costUsd, sdkTurnUsd);
-      const note = RESULT_NOTES[message.subtype] ?? (message.subtype === "success" ? undefined : `The run ended early (${message.subtype}).`);
-      addMessage({ projectId, role: "system", kind: "result", data: { costUsd, turns: message.num_turns, durationMs: message.duration_ms, note } });
+      const costUsd = resume ? counted : Math.max(counted, usdBefore + (message.total_cost_usd ?? 0));
+      const sdkTurnUsd = sdkTurnCost(message.total_cost_usd, sdkTotalBefore);
+      recordTurnCost(projectId, turnId, {
+        amountUsd: costUsd, running: false,
+        // A request that failed at the API has the subtype "success" too; only is_error tells it apart.
+        meta: { turns: message.num_turns, subtype: message.subtype, ...(message.is_error ? { failed: true } : {}), sdkRunningTotalUsd: message.total_cost_usd, sdkTurnUsd, conversationId },
+      });
+      if (sdkTurnUsd !== undefined) logCostGap(projectId, costUsd - usdBefore, sdkTurnUsd);
+      turn.closing = { turns: message.num_turns, durationMs: message.duration_ms, note: resultNote(message.subtype, message.is_error) };
       return true;
     }
     return false;
@@ -282,6 +318,12 @@ const RESULT_NOTES: Record<string, string> = {
   error_max_turns: `Paused after ${MAX_TURNS} steps. Say "continue" to carry on.`,
   error_max_budget_usd: `Paused: this turn reached its spending cap. Say "continue" to carry on, or raise the project budget.`,
 };
+
+/** Why a turn ended early, for its closing line; undefined for one that ran to its end. */
+function resultNote(subtype: string, isError: boolean): string | undefined {
+  if (subtype === "success") return isError ? "The run ended early." : undefined;
+  return RESULT_NOTES[subtype] ?? `The run ended early (${subtype}).`;
+}
 
 /** A view's name in the shot list, from the file a tool was given; undefined for a file that is not a view. */
 type ViewNamer = (file: unknown) => string | undefined;

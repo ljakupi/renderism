@@ -1,21 +1,14 @@
 // Issue #96 (follow-ups of W17, W18, W22 · prices). The price of one render at working size is
 // defined once, as PRICE_RENDER_USD in @renderism/core/estimates (packages/core/test/price-render.test.ts),
-// and every place that states or charges it reads that definition:
+// and the server reads that definition: ESTIMATED_PRICE_USD[WORKING_SIZE] in @renderism/render is it,
+// and a render job records it in the ledger (kind "render") for a render without references whose
+// token counts are missing (with them, the ledger holds the real cost: issue #46,
+// packages/render/test/image-charges.test.ts). The page does not state the price of a render alone:
+// what it says before a run is the estimate of the whole request, the assistant's work included
+// (issue #113, packages/core/test/spending.test.ts).
 //
-//   - the server: ESTIMATED_PRICE_USD[WORKING_SIZE] in @renderism/render, which a render job
-//     records in the ledger (kind "render");
-//   - the page: the price it states for a render (the "needs changes" note that starts one) comes from
-//
-//       renderPrice(count: number): string                             (lib/deliver.ts, beside fourKPrice)
-//
-//     the price of `count` renders as the page writes it, in dollars with two decimals,
-//     computed from PRICE_RENDER_USD.
-//
-// So what the page states before a render is started is what the ledger records for a render without
-// references whose token counts are missing (with them, the ledger holds the real cost: issue #46,
-// packages/render/test/image-charges.test.ts). The image
-// model is stubbed: the render job's client is replaced. No browser spec keeps its own copy of the
-// 4K price either: they read PRICE_4K_USD from @renderism/core/estimates.
+// The image model is stubbed: the render job's client is replaced. No browser spec keeps its own copy
+// of the 4K price either: they read PRICE_4K_USD from @renderism/core/estimates.
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -32,8 +25,6 @@ const render = await import("@renderism/render");
 // Loaded per test, so that while a part is missing each test fails on its own.
 const estimates = import("@renderism/core/estimates");
 estimates.catch(() => {});
-const deliver = import("../lib/deliver.ts");
-deliver.catch(() => {});
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });
@@ -50,15 +41,6 @@ async function priceRenderUsd(): Promise<number> {
   assert.equal(typeof PRICE_RENDER_USD, "number", "@renderism/core/estimates exports PRICE_RENDER_USD");
   return PRICE_RENDER_USD as number;
 }
-
-/** The page's statement of the price of `count` renders. */
-async function pagePrice(count: number): Promise<string> {
-  const { renderPrice } = (await deliver) as { renderPrice?: (count: number) => string };
-  assert.equal(typeof renderPrice, "function", "lib/deliver.ts exports renderPrice");
-  return renderPrice!(count);
-}
-
-const dollars = (amount: number) => `$${amount.toFixed(2)}`;
 
 let calls = 0;
 /** A project whose one view is rendered `count` times at working size, with the image model stubbed. */
@@ -86,30 +68,8 @@ test("the working-size price is defined once: the price the server charges for a
   assert.equal(render.ESTIMATED_PRICE_USD[render.WORKING_SIZE], defined);
 });
 
-test("the working-size price is defined once: the price the page states for one render is the defined price", async () => {
-  const defined = await priceRenderUsd();
-  assert.equal(await pagePrice(1), dollars(defined));
-});
-
-test("the working-size price is defined once: the page's price for several renders is that many times the defined price", async () => {
-  const defined = await priceRenderUsd();
-  assert.equal(await pagePrice(3), dollars(3 * defined));
-});
-
-test("the price the page states for one render equals what one render charges in the ledger (image model stubbed)", async () => {
-  const stated = await pagePrice(1);
-  const id = await renderedProject(1);
-  const charges = renderCharges(id);
-  assert.equal(charges.length, 1, "one render, one charge");
-  assert.equal(dollars(charges[0]!), stated, "the ledger records the price the page stated");
-  assert.equal(charges[0], await priceRenderUsd(), "the charge is exactly the defined price");
-});
-
-test("the price the page states for two renders equals what two renders charge in the ledger (image model stubbed)", async () => {
-  const id = await renderedProject(2);
-  const charges = renderCharges(id);
-  assert.equal(charges.length, 2);
-  assert.equal(await pagePrice(charges.length), dollars(charges.reduce((sum, amount) => sum + amount, 0)));
+test("one render charges the defined price in the ledger when the token counts are missing (image model stubbed)", async () => {
+  assert.deepEqual(renderCharges(await renderedProject(1)), [await priceRenderUsd()]);
 });
 
 test("regression guard: no browser spec contains its own copy of the 4K price", async () => {

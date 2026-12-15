@@ -3,13 +3,15 @@
 import { CircleAlert } from "lucide-react";
 import { memo, useMemo, useRef, useState } from "react";
 import type { InputFile, Project, View, ViewGroup } from "@renderism/core";
+import { estimateFrom } from "@renderism/core/estimates";
 import { followInPlace, type Destination } from "@/lib/address";
-import { api, count, fileUrl, money, thumbUrl, webOf } from "@/lib/client";
+import { api, count, fileUrl, thumbUrl, webOf } from "@/lib/client";
 import { useItemImageWidth } from "@/lib/image-width";
 import { useLive } from "@/lib/live";
-import { FIRST_RENDERS_USD_PER_VIEW, lookSummary, rendersToJudge, type RenderedView } from "@/lib/look";
+import { lookSummary, rendersToJudge, type RenderedView } from "@/lib/look";
 import { renderCoverage, withoutRenderFilter, type RenderCoverage, type RenderStateKey, type WithoutRender } from "@/lib/render-states";
 import { groupLabel, groupRun, hasBothGroups, viewName } from "@/lib/shot-list";
+import { estimateBasis, estimateRange } from "@/lib/spending";
 import type { Uploads } from "@/lib/uploads";
 import { BriefDialog } from "./brief-dialog";
 import { GroupChoices } from "./group-choice";
@@ -185,6 +187,7 @@ type StartProps = { projectId: string; views: number; group: ViewGroup | null; r
 /** The action that starts the first renders: the page's one primary button, with what it costs. */
 function StartRenders({ projectId, views, group, references, agentRunning }: StartProps) {
   const noun = group ? `${groupLabel(group).toLowerCase()} view` : "view";
+  const estimate = estimateFrom(useLive((state) => state.requestHistory), views);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
 
@@ -214,11 +217,16 @@ function StartRenders({ projectId, views, group, references, agentRunning }: Sta
         ) : agentRunning ? (
           <p className="mt-3 text-[13px] text-ink">The assistant is working. Once it has finished, the first renders can be started here.</p>
         ) : (
-          <Button variant="primary" className="mt-3" busy={starting} onClick={start}>
-            <span>
-              Create renders · about <span className="figures">{money(views * FIRST_RENDERS_USD_PER_VIEW)}</span>
-            </span>
-          </Button>
+          <>
+            <Button variant="primary" className="mt-3" busy={starting} onClick={start}>
+              <span>
+                Create renders · <span className="figures">{estimateRange(estimate)}</span>
+              </span>
+            </Button>
+            <p className="mt-2 text-xs text-ink-soft">
+              The price is an estimate of the assistant&apos;s work and the images together, {estimateBasis(estimate, views)}.
+            </p>
+          </>
         )}
       </div>
       <ErrorNote>{error}</ErrorNote>

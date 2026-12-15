@@ -1,6 +1,5 @@
 // The decisions of the Look phase, kept pure so they are tested without a browser: the look in one
-// line, the renders the look is judged on, and what starting the first renders is said to cost.
-import { AGENT_USD_PER_VIEW } from "@renderism/core/estimates";
+// line, and the renders the look is judged on.
 
 /** The longest summary, in characters. */
 const SUMMARY_LIMIT = 200;
@@ -34,9 +33,6 @@ function cutBetweenWords(text: string, limit: number): string {
   }
   return text.slice(0, limit);
 }
-
-/** What the first renders are said to cost per view: the assistant's turn and the image together. */
-export const FIRST_RENDERS_USD_PER_VIEW = AGENT_USD_PER_VIEW;
 
 type Group = { source: string; versions: readonly { id: string }[]; chosen: { id: string } };
 
