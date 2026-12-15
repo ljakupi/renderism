@@ -5,7 +5,7 @@ import {
 } from "@renderism/core";
 import { z } from "zod";
 import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
-import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE, generateImage, upscaleImage, type Part } from "./nano-banana.ts";
+import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE, generateImage, upscaleImage, type Generated, type ImageSize, type Part } from "./nano-banana.ts";
 import { buildRenderText, recordRequest } from "./prompt.ts";
 import { checkRenderSource } from "./render-source.ts";
 
@@ -78,6 +78,12 @@ export const webCopyPath = (relPath: string) => relPath.replace(/\.png$/, ".web.
 /** The text of the request a render was made from, written next to it. */
 export const requestFilePath = (relPath: string) => relPath.replace(/\.png$/, ".request.txt");
 
+/** Record the estimated price of an image the model made. What its stand-in made was not paid for. */
+function chargeImage(projectId: string, kind: "render" | "upscale", size: ImageSize, generated: Generated): void {
+  if (generated.standIn) return;
+  addCost(projectId, { provider: "gemini", kind, amountUsd: ESTIMATED_PRICE_USD[size], meta: { estimated: true, model: IMAGE_MODEL, size, usage: generated.usage } });
+}
+
 /** The image model call a render job makes: `generateImage`, or a stand-in where no paid call may be made. */
 export type GenerateImage = typeof generateImage;
 
@@ -127,7 +133,7 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     ctx.progress(0.15, "Rendering (about 20 seconds)");
     const generated = await generate(parts, { size: WORKING_SIZE, signal: ctx.signal });
     // The call is billed once it returns, whatever happens to the file afterwards.
-    addCost(projectId, { provider: "gemini", kind: "render", amountUsd: ESTIMATED_PRICE_USD[WORKING_SIZE], meta: { estimated: true, model: IMAGE_MODEL, size: WORKING_SIZE, usage: generated.usage } });
+    chargeImage(projectId, "render", WORKING_SIZE, generated);
 
     ctx.progress(0.85, "Checking the result against the source");
     const relPath = `renders/${newId().slice(0, 8)}.png`;
@@ -170,7 +176,7 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
 
     ctx.progress(0.1, `Making the ${DELIVERY_SIZE} version (about half a minute)`);
     const generated = await upscaleImage({ data: readFileSync(full).toString("base64"), mimeType: "image/png", ...(await readable(imageSize(full))) }, { size: DELIVERY_SIZE, signal: ctx.signal });
-    addCost(projectId, { provider: "gemini", kind: "upscale", amountUsd: ESTIMATED_PRICE_USD[DELIVERY_SIZE], meta: { estimated: true, model: IMAGE_MODEL, size: DELIVERY_SIZE, usage: generated.usage } });
+    chargeImage(projectId, "upscale", DELIVERY_SIZE, generated);
 
     const relPath = payload.render.replace(/\.png$/, `.${DELIVERY_SIZE.toLowerCase()}.png`);
     const out = resolveInProject(projectId, relPath);

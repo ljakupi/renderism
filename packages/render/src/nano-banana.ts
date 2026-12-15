@@ -25,7 +25,8 @@ export const DELIVERY_SIZE: ImageSize = "4K";
 export const ESTIMATED_PRICE_USD: Record<ImageSize, number> = { "1K": PRICE_RENDER_USD, "2K": 0.05, "4K": PRICE_4K_USD };
 
 export type Part = { text: string } | { image: EncodedImage };
-export type Generated = { png: Buffer; seconds: number; usage: unknown };
+/** `standIn` marks an image the stand-in made: nothing was paid for it, so nothing is charged. */
+export type Generated = { png: Buffer; seconds: number; usage: unknown; standIn?: true };
 
 const MISSING_KEY = "GEMINI_API_KEY is not set. Add it to .env.local and restart the app.";
 
@@ -73,7 +74,7 @@ export async function generateImage(parts: Part[], opts: { size?: ImageSize; sig
   if (stubSwitchedOn("RENDERISM_STUB_IMAGE_MODEL")) {
     const first = parts.find((part) => "image" in part);
     if (!first) throw new Error("The image model stand-in copies the first image of a request, and this request has none.");
-    return stubImage(first.image, { size: opts.size ?? WORKING_SIZE, tint: true, signal: opts.signal });
+    return stubImage(first.image, { size: opts.size ?? WORKING_SIZE, task: "render", signal: opts.signal });
   }
   const input = parts.map((part) =>
     "text" in part ? { type: "text", text: part.text } : { type: "image", mime_type: part.image.mimeType, data: part.image.data },
@@ -83,7 +84,7 @@ export async function generateImage(parts: Part[], opts: { size?: ImageSize; sig
 
 /** Enlarge an image without changing its content. */
 export async function upscaleImage(image: EncodedImage, opts: { size: ImageSize; signal?: AbortSignal }): Promise<Generated> {
-  if (stubSwitchedOn("RENDERISM_STUB_IMAGE_MODEL")) return stubImage(image, { size: opts.size, tint: false, signal: opts.signal });
+  if (stubSwitchedOn("RENDERISM_STUB_IMAGE_MODEL")) return stubImage(image, { size: opts.size, task: "upscale", signal: opts.signal });
   return create({
     model: IMAGE_MODEL,
     input: [{ type: "image", mime_type: image.mimeType, data: image.data }],
