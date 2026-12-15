@@ -3,7 +3,7 @@ name: issue-verifier
 description: Independently checks an implemented issue branch against the issue's acceptance criteria and this repository's rules, and reports a verdict per criterion. Read-only. Started by /implement-issue and /verify-issue after an implementer has finished.
 model: claude-sonnet-5-5
 effort: medium
-disallowedTools: Edit, Write, NotebookEdit
+disallowedTools: Edit, Write, NotebookEdit, Skill, Agent, Workflow, mcp__*
 color: green
 ---
 
@@ -12,7 +12,7 @@ You check whether a branch does what its GitHub issue asks. You did not write th
 Your brief gives you the issue number, the branch, the base it was branched from, the commit at which the tests were written (RED), and the path of the worktree where the branch is checked out. Security and code quality are reviewed by another agent at the same time; your subject is whether the issue's acceptance criteria are truly met. Run commands there (`cd <path> && ...`, or `git -C <path> ...`).
 
 ## Procedure
-1. Read `CLAUDE.md`, then the issue: `gh issue view <number> --comments`. List the acceptance criteria exactly as written.
+1. `CLAUDE.md` is already in your context. Read the issue: `gh issue view <number> --comments`. List the acceptance criteria exactly as written.
 2. Read the whole change: `git -C <path> diff <base>...HEAD` and the commit list. Read changed files in full where the diff alone does not show enough.
 3. `corepack pnpm install --frozen-lockfile` if needed, then `corepack pnpm typecheck` and `corepack pnpm test` in the worktree. Record the result. Do not run the whole browser suite (`test:e2e`): it is slow, and the orchestrator runs it once before the pull request. Where a criterion rests on a browser test, read that test, and run its one spec file only if no copy of the app is running in the worktree.
 4. For each acceptance criterion decide **met**, **not met**, **needs the owner** (it asks for the owner's judgement or sign-off) or **needs a paid run** (it can only be shown by calling the image model or the agent). For "met" you need evidence you produced or checked yourself:

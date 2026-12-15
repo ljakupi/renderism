@@ -41,7 +41,9 @@ Each agent's model and effort are set in its own file under `.claude/agents/`, a
 
 - **Do not pass a model or an effort of your own when you start one of these agents.** A value passed with the call overrides the agent's file.
 - One exception, for effort only: an implementer that has failed `tdd-gate green` **twice in a row** is not continued a third time. Start a new `issue-implementer` for the issue with effort `high` passed in the call, with the same brief as in step 5 and the gate's last output, verbatim (facts, not the earlier implementer's explanation). It picks the branch up as it stands. Say in the pull request that this happened. If your call has no effort setting, continue the same implementer instead and say so.
-- An agent started for an issue without code (see "Issues without code") has no file of its own and runs as your session does.
+- An agent started for an issue without code (see "Issues without code") has no file of its own and would run as your session does. Start it with model `opus` and effort `medium` passed in the call.
+- The project's `.claude/settings.json` sets the same default, Opus 5.5 at medium, for the session itself. `/model` and `/effort` still change it for one session.
+- `disallowedTools` in each agent's file also leaves out tools the role does not use (skills, agents of its own, connectors). Their descriptions were about half of what an agent started with, and that is read again on every reply. An agent that needs a design skill reads its file by path.
 - If a reviewer on Sonnet passes something that the owner or another reviewer then catches, say so in the report: that is the evidence for moving that agent back to Opus.
 - The same for effort: if the test writer leaves out a case, or the code reviewer passes a fault, that someone else then catches, say so in the report. That is the evidence for raising that agent back to high.
 
