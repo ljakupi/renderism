@@ -29,3 +29,16 @@ export function imageUsageCost(model: string, usage: unknown): number | null {
   if (text > output) return null;
   return tokensUsd(model, { input, outputText: thinking + text, outputImage: output - text });
 }
+
+const counted = z.number().positive();
+const countedByModality = z.array(z.unknown()).refine((list) => list.some((entry) => z.object({ tokens: counted }).safeParse(entry).success));
+
+/**
+ * Whether any token count of an image call is above zero, also when the usage as a whole cannot be
+ * read: the call was billed, even if its cost cannot be worked out.
+ */
+export function showsBilledTokens(usage: unknown): boolean {
+  if (typeof usage !== "object" || usage === null) return false;
+  return Object.entries(usage).some(([name, value]) =>
+    (name.endsWith("_tokens") && counted.safeParse(value).success) || (name.endsWith("_tokens_by_modality") && countedByModality.safeParse(value).success));
+}

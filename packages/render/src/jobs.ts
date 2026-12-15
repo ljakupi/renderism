@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
   addArtifact, addCost, checkBudget, clearViewReview, ensureProjectDirs, FailureWithReason, getArtifactByPath, imageUsageCost, listArtifacts, listArtifactsOfKind, newId, reasonOf,
-  registerJobHandler, requireProject, resolveInProject, runJob, updateArtifactMeta, type Artifact, type Job,
+  registerJobHandler, requireProject, resolveInProject, runJob, showsBilledTokens, updateArtifactMeta, type Artifact, type Job,
 } from "@renderism/core";
 import { renderEstimateUsd } from "@renderism/core/estimates";
 import { z } from "zod";
@@ -82,33 +82,28 @@ export const requestFilePath = (relPath: string) => relPath.replace(/\.png$/, ".
 type ImageCall = { kind: "render" | "upscale"; size: ImageSize; estimateUsd: number };
 
 /**
- * Record what a call to the image model cost, from its token counts; without readable ones, the
- * estimate, marked as such. What the model's stand-in made was not paid for.
+ * Record what a billed call to the image model cost, from its token counts; when they give no cost,
+ * the estimate, marked as such. A billed call is never free: a cost of zero is no cost.
  */
-function chargeImage(projectId: string, { kind, size, estimateUsd }: ImageCall, generated: Generated): void {
-  if (generated.standIn) return;
-  const { usage } = generated;
-  // A picture is never free: counts of zero are no counts.
+function chargeImage(projectId: string, { kind, size, estimateUsd }: ImageCall, usage: unknown): void {
   const usd = imageUsageCost(IMAGE_MODEL, usage) || null;
   addCost(projectId, {
     provider: "gemini", kind, amountUsd: usd ?? estimateUsd, meta: { ...(usd === null ? { estimated: true } : {}), model: IMAGE_MODEL, size, usage },
   });
 }
 
-/** Record an answer without a picture, when its token counts show that it was billed. */
-function chargeNoImage(projectId: string, { kind, size }: ImageCall, { usage }: NoImageReturned): void {
-  const usd = imageUsageCost(IMAGE_MODEL, usage);
-  if (usd) addCost(projectId, { provider: "gemini", kind, amountUsd: usd, meta: { model: IMAGE_MODEL, size, usage } });
-}
-
-/** Wait for an image and charge it as soon as the call returns: it is billed whatever happens to the file afterwards. */
+/**
+ * Wait for an image and charge it as soon as the call returns: it is billed whatever happens to the
+ * file afterwards. What the model's stand-in made was not paid for; an answer without a picture is
+ * charged when its token counts show that it was billed.
+ */
 async function charged(projectId: string, call: ImageCall, answer: Promise<Generated>): Promise<Generated> {
   try {
     const generated = await answer;
-    chargeImage(projectId, call, generated);
+    if (!generated.standIn) chargeImage(projectId, call, generated.usage);
     return generated;
   } catch (error) {
-    if (error instanceof NoImageReturned) chargeNoImage(projectId, call, error);
+    if (error instanceof NoImageReturned && showsBilledTokens(error.usage)) chargeImage(projectId, call, error.usage);
     throw error;
   }
 }

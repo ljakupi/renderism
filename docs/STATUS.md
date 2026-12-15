@@ -504,7 +504,7 @@ Known limits:
 
 What exists:
 - **The cost of an image call comes from its token counts** (`imageUsageCost` in `packages/core/src/image-cost.ts`): input, thinking and text, and the output image, each at its list price. The prices are in one table, `IMAGE_PRICES` in `packages/core/src/image-prices.ts`, with the address and the date they were read ($1.50, $7.50 and $30.00 per million tokens). A model without a price is refused.
-- **The ledger** holds that cost with the counts, for renders and 4K versions. Without readable counts it holds the estimate, marked `estimated`. An answer without a picture is recorded too when its counts show billed tokens; the job still fails with its message.
+- **The ledger** holds that cost with the counts, for renders and 4K versions. Without readable counts it holds the estimate, marked `estimated`. An answer without a picture is recorded too when any of its counts shows billed tokens, at the estimate when the counts cannot be priced; the job still fails with its message.
 - **Earlier rows** with stored counts are corrected once, by a migration, when the app first opens the database; the figure they held stays in the row as `earlierUsd`. Restart a running app to apply it. Projects show a higher spend afterwards, and one near its budget can turn out to be over it.
 - **The estimate before a render** (`renderEstimateUsd` in `packages/core/src/estimates.ts`) covers the source view, the text, the thinking and the picture ($0.050), and $0.0017 more for each reference image. The budget check uses it with the images of that render. The page and the assistant's instructions say "about $0.05".
 
