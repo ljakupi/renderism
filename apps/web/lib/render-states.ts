@@ -51,6 +51,12 @@ export function viewRenders(view: ViewImage, artifacts: readonly Artifact[]): Vi
   return { renders, chosen, version: chosen ? renders.indexOf(chosen) + 1 : 0 };
 }
 
+/** How many attempts a view has when every one of them was rejected; 0 when it has a render to use, or no attempt at all. */
+export const rejectedOnlyCount = ({ renders, chosen }: ViewRenders): number => (chosen ? 0 : renders.length);
+
+/** "1 rejected attempt", for the line of state of such a view. */
+export const rejectedAttempts = (count: number): string => `${count} rejected ${count === 1 ? "attempt" : "attempts"}`;
+
 export type Version = { render: Artifact; /** Its place among all of the view's renders, from 1. */ version: number };
 
 /** The versions the gallery lists, oldest first: without the rejected attempts, unless the user asked to see them. */

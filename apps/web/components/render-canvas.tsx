@@ -50,7 +50,8 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, liste
       }),
     [views, listed, artifacts, jobs, states],
   );
-  const nothingYet = entries.every(({ state }) => state.key === "not-rendered" || state.key === "failed");
+  // A view with nothing but rejected attempts was rendered, so the line that says nothing was is not for it.
+  const nothingYet = entries.every(({ state, chosen, versions }) => (state.key === "not-rendered" || state.key === "failed") && (chosen !== null || versions === 0));
   const coverage = useMemo(() => renderCoverage(views, artifacts), [views, artifacts]);
   const without = withoutRenderFilter(states);
 

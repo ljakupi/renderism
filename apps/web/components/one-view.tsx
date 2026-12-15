@@ -7,12 +7,13 @@ import { isRejected } from "@renderism/core/chosen-render";
 import { navigate } from "@/lib/address";
 import { api, downloadUrl, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
 import { fourKOf, type FourK } from "@/lib/deliver";
-import { cameraNote, galleryVersions, shownRender, type ReviewState, type ViewRenders } from "@/lib/render-states";
+import { galleryVersions, rejectedOnlyCount, shownRender, type ReviewState, type ViewRenders } from "@/lib/render-states";
 import { viewerFiles } from "@/lib/viewer-files";
 import { ViewSwitch } from "./render-canvas";
-import { DOUBTFUL, PRICE_4K, structureOf } from "./renders";
+import { PRICE_4K } from "./renders";
 import { FourKQuestion, ReviewActions, useApproval } from "./review-actions";
 import { Button, cx, ErrorNote, Spinner } from "./ui";
+import { RejectedNote, VersionNotes } from "./version-notes";
 import { VersionsStrip } from "./versions-strip";
 import { ViewFrame, type Picture, type ZoomControls } from "./view-frame";
 
@@ -65,9 +66,10 @@ function useDecoded(next: Shown, first: string): Shown {
   return ready ? next : shown;
 }
 
-/** What the heading says under the view's name, for a view without a render. */
-function notRenderedLine(state: ReviewState): string {
+/** What the heading says under the view's name while its original is shown; `rejectedOnly` as `rejectedOnlyCount` gives it. */
+function notRenderedLine(state: ReviewState, rejectedOnly: number): string {
   if (state.key === "rendering") return "Being rendered now. Until then, this is your original.";
+  if (rejectedOnly > 0) return `No render to use yet${state.key === "failed" ? `: the last try failed. ${state.reason}` : ". This is your original."}`;
   if (state.key === "failed") return `Not rendered yet: the last try failed. ${state.reason}`;
   return "Not rendered yet. This is your original; its renders start in Look.";
 }
@@ -85,6 +87,9 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
   // A rejected attempt opened from its address or the assistant's column was asked for as well.
   const showRejected = askedForRejected || (render !== null && isRejected(render));
   const listed = useMemo(() => galleryVersions(renders, showRejected), [renders, showRejected]);
+  const rejectedOnly = rejectedOnlyCount(entry);
+  // With the original on screen and nothing but rejected attempts, a note leads to them in place of the small switch.
+  const pointsToRejected = render === null && rejectedOnly > 0 && !askedForRejected && state.key !== "rendering";
   const hires = render ? fourKOf(render) : null;
   const files = render ? viewerFiles(projectId, render) : null;
   /** The render whose 4K file is shown, once zoomed past what its working-size file can show. */
@@ -132,7 +137,6 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
     if (showRejected && render && isRejected(render)) navigate({ phase: "render", one: true, version: null }, { replace: true });
   }
 
-  const notes = render ? notesOf(render) : [];
   // The picture and its version changed by themselves: said quietly, beside the version it names.
   const newVersion = followed !== null && followed === number ? `New version ${followed} is ready` : "";
 
@@ -142,7 +146,7 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
         <div className="min-w-0 flex-1 basis-56">
           <h2 className="display truncate text-[30px]" title={entry.name}>{entry.name}</h2>
           <p className="figures mt-1 truncate text-[13px] text-ink-soft">
-            {render ? `Version ${number} of ${renders.length} · ${file.width} × ${file.height} px` : notRenderedLine(state)}
+            {render ? `Version ${number} of ${renders.length} · ${file.width} × ${file.height} px` : notRenderedLine(state, rejectedOnly)}
             {newVersion && <span className="text-ink"> · {newVersion}</span>}
           </p>
           <p aria-live="polite" className="sr-only">{newVersion}</p>
@@ -180,19 +184,11 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
             onNeedSharper={hires ? needSharper : undefined}
           />
         </div>
-        {notes.length > 0 && (
-          <aside aria-label="Note on this version" className="flex shrink-0 flex-col gap-3 self-start rounded-2xl border border-trace-line bg-trace-soft p-3 shadow-float @4xl:w-60">
-            {notes.map((note) => (
-              <div key={note.title}>
-                <p className="text-[13px] font-semibold">{note.title}</p>
-                <p className="mt-1 text-[13px] leading-snug text-ink-soft">{note.text}</p>
-              </div>
-            ))}
-          </aside>
-        )}
+        {render && <VersionNotes render={render} />}
+        {pointsToRejected && <RejectedNote attempts={rejectedOnly} onShow={() => showVersion(renders.length)} />}
       </div>
 
-      {renders.length > 0 && (
+      {renders.length > 0 && !pointsToRejected && (
         <div className="flex shrink-0 items-center gap-3">
           <VersionsStrip projectId={projectId} versions={listed} shown={render} chosen={chosen} onShow={showVersion} />
           {/* At the foot of the strip, so the switch stays in its place when "Use this version" comes above it. */}
@@ -211,25 +207,6 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
     </div>
   );
 });
-
-type Note = { title: string; text: string };
-
-/** The notes beside a render: a framing that changed, then the agent's notes; without either, a doubtful automatic check. */
-function notesOf(render: Artifact): Note[] {
-  const notes: Note[] = [];
-  const camera = cameraNote(render);
-  if (camera) {
-    notes.push(isRejected(render)
-      ? { title: "Rejected: the framing changed", text: `${camera} This attempt is kept, but it is not used.` }
-      : { title: "The framing changed", text: `${camera} Compare before using this version.` });
-  }
-  if (render.meta.caveats) notes.push({ title: "Note from the assistant", text: String(render.meta.caveats) });
-  const structure = structureOf(render);
-  if (notes.length === 0 && structure !== undefined && structure < DOUBTFUL) {
-    notes.push({ title: "Check the outlines", text: "The automatic check found outlines that differ from your original. Compare before using this version." });
-  }
-  return notes;
-}
 
 /** "Use this version": the version shown becomes the chosen one (it is what Deliver offers). */
 function ChooseVersion({ projectId, render }: { projectId: string; render: Artifact }) {
@@ -294,7 +271,10 @@ type DownloadsProps = {
   ask: string | null;
 };
 
-/** Download the version shown at working size, or in 4K: its price is said before the click. */
+/**
+ * Download the version shown at working size, or in 4K: its price is said before the click. No new 4K
+ * file is offered of a rejected attempt; choosing it ("Use this version") brings the offer back.
+ */
 function Downloads({ projectId, render, hires, making, onMake4k, ask }: DownloadsProps) {
   const [asking, setAsking] = useState(false);
   const download4k = () => (hires ? saveFile(downloadUrl(projectId, render.relPath, "4k")) : onMake4k());
@@ -318,7 +298,7 @@ function Downloads({ projectId, render, hires, making, onMake4k, ask }: Download
           <Download className="size-4" aria-hidden />
           Download 4K
         </a>
-      ) : (
+      ) : isRejected(render) ? null : (
         <button
           type="button"
           onClick={ask === null ? onMake4k : () => setAsking(true)}

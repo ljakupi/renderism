@@ -9,7 +9,7 @@ import { useFollowNewRender } from "@/lib/follow-new-render";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
 import { useLive, useLiveProject } from "@/lib/live";
 import { phaseTools, toolForKey, type PhaseKey, type Tool } from "@/lib/phases";
-import { approvalCount, shownRender, viewRenders, viewReviewState, type ReviewState } from "@/lib/render-states";
+import { approvalCount, rejectedOnlyCount, shownRender, viewRenders, viewReviewState, type ReviewState } from "@/lib/render-states";
 import type { ProjectState } from "@/lib/state";
 import { sameButProgress } from "@/lib/store";
 import { movedOrder, orderedUploads } from "@/lib/shot-list";
@@ -37,6 +37,7 @@ import { stateLine, viewRows, ViewsPanel, type ShotListActions } from "./views-p
 const NO_RENDER_YET = "Available once a view has a render.";
 const NO_SELECTED_RENDER = "Select a view that has a render first.";
 const NO_RENDER_HERE = "This view has no render yet.";
+const REJECTED_ONLY = "Show a rejected attempt of this view first.";
 const ONE_VIEW_ONLY = "Open a view on its own to zoom.";
 const ZOOM_TOOLS = ["zoom-in", "zoom-out", "fit"] as const;
 
@@ -146,7 +147,9 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
     [views, listed, artifacts, jobs],
   );
   const approval = useMemo(() => approvalCount(shotList), [shotList]);
-  const linesKey = useMemo(() => states.map(stateLine).join("\n"), [states]);
+  const rejectedOnly = useMemo(() => views.map((view) => rejectedOnlyCount(viewRenders(view, artifacts))), [views, artifacts]);
+  const rejectedKept = rejectedOnly.some((count) => count > 0);
+  const linesKey = useMemo(() => states.map((state, index) => stateLine(state, rejectedOnly[index] ?? 0)).join("\n"), [states, rejectedOnly]);
   // Look needs only where each view stands, not its progress.
   const keysKey = states.map((state) => state.key).join("\n");
   const stateKeys = useMemo(() => states.map(({ key }) => ({ key })), [keysKey]);
@@ -270,7 +273,10 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
     [oneViewEntry, shown, compareGroup, selectedGroup, views, openView, projectId, phase, delivery],
   );
   const unavailable = useMemo((): Partial<Record<string, string>> => {
-    if (oneViewEntry) return shown ? {} : { compare: NO_RENDER_HERE, download: NO_RENDER_HERE };
+    if (oneViewEntry) {
+      const why = rejectedOnlyCount(oneViewEntry) > 0 ? REJECTED_ONLY : NO_RENDER_HERE;
+      return shown ? {} : { compare: why, download: why };
+    }
     return {
       ...(compareGroup ? {} : { compare: NO_RENDER_YET }),
       ...(selectedGroup ? {} : { download: NO_SELECTED_RENDER }),
@@ -417,7 +423,7 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
                 hrefFor={hrefFor}
               />
             )}
-            {phase === "deliver" && <DeliverCanvas projectId={projectId} rows={delivery} notRendered={notRendered} selected={selected} inProgress={fourKMaking} hrefFor={hrefFor} />}
+            {phase === "deliver" && <DeliverCanvas projectId={projectId} rows={delivery} notRendered={notRendered} rejectedKept={rejectedKept} selected={selected} inProgress={fourKMaking} hrefFor={hrefFor} />}
           </main>
           {phase === "model" && <DropTarget onFiles={uploads.add} label="Drop to add to your design" />}
           {phase === "look" && <DropTarget onFiles={addReferences} label="Drop to add as reference photos" />}

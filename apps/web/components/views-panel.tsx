@@ -14,8 +14,13 @@ import { ViewRowItem, type ShotListActions, type ViewRow } from "./view-row";
 
 export type { ViewRow, ShotListActions };
 
-/** A view's one line of state in the panel: the same state as its tile in Render; a view to review shows its chosen version. */
-export function stateLine(state: ReviewState): string {
+/**
+ * A view's one line of state in the panel: the same state as its tile in Render; a view to review shows its chosen version,
+ * and one with nothing but rejected attempts (`rejectedOnly` of them) says so.
+ */
+export function stateLine(state: ReviewState, rejectedOnly: number): string {
+  // Short, so that it fits in the panel; the tile and One view say the rest, a failure with its reason too.
+  if (rejectedOnly > 0 && state.key !== "rendering") return `${rejectedOnly} rejected`;
   return state.key === "to-review" ? `Version ${state.version} of ${state.versions}` : state.label;
 }
 

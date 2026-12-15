@@ -5,7 +5,7 @@ import { memo, useEffect, useId, useState } from "react";
 import type { Artifact, InputFile, Job } from "@renderism/core";
 import { isImageName, thumbUrl, webOf } from "@/lib/client";
 import { useLive } from "@/lib/live";
-import { cameraNote, secondsLeft, statedSeconds, timeLeft, type ReviewState } from "@/lib/render-states";
+import { cameraNote, rejectedAttempts, secondsLeft, statedSeconds, timeLeft, type ReviewState } from "@/lib/render-states";
 import { TILE } from "./pending-tiles";
 import { DOUBTFUL, structureOf } from "./renders";
 import { tileBox, tileSources } from "./tile-images";
@@ -123,10 +123,11 @@ export const RenderTile = memo(
     const picture = pictureOf(entry);
     const note = !rendering && chosen ? noteOf(chosen) : null;
     const failed = state.key === "failed" ? state.reason : null;
+    const onlyRejected = !rendering && !failed && chosen === null && versions > 0;
     const reasonId = useId();
     const detail = rendering
       ? `Version ${versions + 1}`
-      : version > 0 ? `Version ${version} of ${versions}` : "No version yet";
+      : version > 0 ? `Version ${version} of ${versions}` : versions > 0 ? rejectedAttempts(versions) : "No version yet";
 
     return (
       <li className={`${TILE} border-line`}>
@@ -135,7 +136,7 @@ export const RenderTile = memo(
             type="button"
             onClick={() => onOpen(view, chosen)}
             aria-label={`Open ${entry.name}`}
-            aria-describedby={failed ? reasonId : undefined}
+            aria-describedby={failed || onlyRejected ? reasonId : undefined}
             className="block w-full rounded-md"
           >
             {picture ? (
@@ -145,6 +146,11 @@ export const RenderTile = memo(
             )}
           </button>
           {failed && <Reason id={reasonId} reason={failed} overRender={picture !== null} />}
+          {onlyRejected && (
+            <p id={reasonId} className="pointer-events-none absolute inset-0 flex items-center justify-center px-2.5 text-center text-xs leading-snug text-ink">
+              {versions === 1 ? "The only attempt was rejected because its framing changed." : "Every attempt was rejected because its framing changed."}
+            </p>
+          )}
           {note && (
             <span className="pointer-events-none absolute left-2 top-2 rounded-full border border-trace-line bg-trace-soft px-2 py-px text-xs text-ink">{note}</span>
           )}
