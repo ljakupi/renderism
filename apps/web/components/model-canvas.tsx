@@ -11,7 +11,7 @@ import { PhaseHeader } from "./canvas";
 import { ContactSheet, type SheetActions } from "./contact-sheet";
 import { PendingTiles } from "./pending-tiles";
 import { Previews } from "./previews";
-import { Button, ErrorNote, IconButton } from "./ui";
+import { Badge, Button, ErrorNote, IconButton } from "./ui";
 
 export type ModelActions = SheetActions & { chooseModelFile: () => void };
 
@@ -51,20 +51,27 @@ export const ModelCanvas = memo(function ModelCanvas({ project, inputs, views, l
       <PhaseHeader title="Model" lead="What you bring. Every render keeps the exact camera and shape of its view." aside={summary} />
       {error && <div className="mb-4"><ErrorNote>{error}</ErrorNote></div>}
       {empty ? (
-        <StartScreen chooseViews={actions.choose} chooseModelFile={actions.chooseModelFile} />
+        <StartScreen scratchComesLater={project.startMode !== "scratch"} chooseViews={actions.choose} chooseModelFile={actions.chooseModelFile} />
       ) : (
         <div className="space-y-8">
           <ContactSheet projectId={project.id} views={views} listed={listed} uploads={uploads} actions={actions} />
           {(modelFiles.length > 0 || addingModelFiles) && <ModelFiles files={modelFiles} uploads={uploads} onRemove={actions.remove} />}
         </div>
       )}
-      {(previews.length > 0 || project.startMode === "scratch") && <div className="mt-8"><Previews projectId={project.id} artifacts={previews} onOpen={actions.open} /></div>}
+      <Previews projectId={project.id} artifacts={previews} onOpen={actions.open} />
     </>
   );
 });
 
-/** A new project: what to bring, and the two ways in. */
-function StartScreen({ chooseViews, chooseModelFile }: { chooseViews: () => void; chooseModelFile: () => void }) {
+type StartScreenProps = {
+  /** Whether to say that starting from scratch comes later: not to a project that started so before it was put off. */
+  scratchComesLater: boolean;
+  chooseViews: () => void;
+  chooseModelFile: () => void;
+};
+
+/** A new project: what to bring, the two ways in, and the one that comes later. */
+function StartScreen({ scratchComesLater, chooseViews, chooseModelFile }: StartScreenProps) {
   return (
     <div className="@container mx-auto max-w-[640px] pt-6 text-center">
       <h3 className="text-xl font-semibold">Start with your design</h3>
@@ -73,7 +80,7 @@ function StartScreen({ chooseViews, chooseModelFile }: { chooseViews: () => void
         <WayIn
           icon={<Images className="size-5" aria-hidden />}
           title="Images of your design"
-          text="Screenshots or exports from SketchUp, Revit, ArchiCAD or any modelling program. One image per view you want rendered."
+          text="Screenshots or exports from SketchUp, Revit, ArchiCAD or any modelling program. One JPEG, PNG or WebP image per view; each gets its own render from the same camera."
           action={<Button variant="primary" onClick={chooseViews}>Add views</Button>}
         />
         <WayIn
@@ -83,6 +90,15 @@ function StartScreen({ chooseViews, chooseModelFile }: { chooseViews: () => void
           action={<Button onClick={chooseModelFile}>Add a model file</Button>}
         />
       </div>
+      {scratchComesLater && (
+        <div className="mt-3.5 flex items-start justify-between gap-4 rounded-2xl border border-line bg-paper p-[18px] text-left">
+          <div>
+            <h4 className="text-[15px] font-semibold text-ink-soft">Start from scratch</h4>
+            <p className="mt-1 text-[13px] text-ink-soft">For a building that is not designed yet. For now, a project starts from a design you already have.</p>
+          </div>
+          <Badge>Coming later</Badge>
+        </div>
+      )}
     </div>
   );
 }

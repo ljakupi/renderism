@@ -22,11 +22,11 @@ export function ProjectFields({ values, onChange, withBudget }: { values: Values
       <Field label="Description">
         <Textarea rows={3} maxLength={2000} value={values.description} onChange={(e) => set({ description: e.target.value })} placeholder="Site, levels, rooms, anything the agent should know." />
       </Field>
-      <Field label="Style notes" hint="Mood, materials, references. The agent uses these when it stages and renders.">
+      <Field label="Style notes" hint="Mood, materials, references. The agent uses these when it renders.">
         <Textarea rows={2} maxLength={2000} value={values.styleNotes} onChange={(e) => set({ styleNotes: e.target.value })} />
       </Field>
       {withBudget && (
-        <Field label="Budget (USD)" hint="The agent stops before spending past this on models, renders and video.">
+        <Field label="Budget (USD)" hint="The assistant stops before spending past this on renders and its own work.">
           <Input type="number" min={0} max={10000} step="1" value={values.budgetUsd ?? 0} onChange={(e) => set({ budgetUsd: Number(e.target.value) })} className="max-w-32" />
         </Field>
       )}

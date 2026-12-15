@@ -18,7 +18,7 @@ What exists:
 
 Known limits:
 - The scene-script guard (blocked imports, writes confined to the project folder) is a guardrail against mistakes, not a security boundary: code running inside Blender can reach the machine through `bpy`.
-- The stage shown in the header is fixed at "Upload": stage gates arrive with the stages themselves.
+- The stored stage of a project is always "upload" and is shown nowhere since #47.
 - UI components are hand-written in the shadcn style (Tailwind tokens, no component library installed yet).
 - Agent cost is computed from token counts at list prices, not read from a bill.
 - Not built yet: opening model files, floor-plan reading, materials and furniture libraries, video, tour. All but SketchUp files are parked (see the last section).
@@ -27,7 +27,7 @@ Known limits:
 Added because the Phase 1 agent could not handle a finished design supplied as images: it had no way to look at uploaded images and no render tool.
 
 What exists:
-- **Start choice in the upload step:** "I already have a design" or "Start from scratch", changeable later. Separate drop zones for views of the design and for style references, with thumbnails.
+- **Start choice in the upload step:** "I already have a design" or "Start from scratch", changeable later (no longer asked since #57; starting from scratch is put off since #47). Separate drop zones for views of the design and for style references, with thumbnails.
 - **Decision on 3D:** an existing design is rendered straight from its uploaded views; no 3D model is built. A scene is only needed for new camera angles, real camera motion, the walkable tour or a design that does not exist yet.
 - **Agent tools:** `look_at` (see uploads, renders, previews, or an enlarged part), `set_brief`, `render_view` (Nano Banana 3, with style references, material samples and a correction mode), `render_upscale` (4K; removed later the same day, see the next section), `set_final_render` (with caveats).
 - **Render brief:** per project, a scene part (materials per element) and a look part (from the style references). Shown in the app and editable there; every render prompt includes it.
@@ -137,7 +137,7 @@ What exists:
 - **Contact sheet** (`apps/web/components/model-canvas.tsx`, `contact-sheet.tsx`): one tile per view, three across at 1440 px (columns of at least 220 px, so one or two on narrower canvases), each with its image at its own proportions (kept between 1:2 and 4:1; a view without a stored size gets a 3:2 box), its file name (shortened, full name in the tooltip) and its size in pixels. A tile opens the image large, in a dialog titled with the view's name whose box is reserved from the stored size; its quiet controls remove the view (no question asked, as before; the focus then moves to the next tile or the drop tile, or to "Add views" when the last view went) or turn it into a reference photo. The last tile, "Drop images here, or choose files", opens the file chooser.
 - **Adding files**: dropping files anywhere on the page in Model adds them, and while files are dragged over the page the whole canvas is outlined with "Drop to add to your design" (`drop-target.tsx`). What each file becomes is decided before anything is sent (`planFiles` in `lib/model-files.ts`): JPEG, PNG and WebP images are views, SketchUp and other model or CAD files are model files, anything else (HEIC, text, ...) and files over 500 MB are refused with one sentence on what to do. Every file gets a tile at once; files are sent one after another with a progress bar each (`lib/uploads.ts`, an XMLHttpRequest per file, kept outside React state; only the tiles of files on their way follow it, `components/pending-tiles.tsx`); a refused or failed file keeps its tile, among the views or with the model file as its type says, in `bad` with its reason and a dismiss button. The rail has Select (V), Add views (U) and Add a model file (M).
 - **Model file card**: name, type ("SketchUp file") and size, and a remove button. No materials, scenes or scene button until #30, #31 and #33. Blender scene previews still show below it when a project has them.
-- **New project**: the drafting grid, "Start with your design", and two ways in, "Images of your design" (the one primary button, Add views) and "A SketchUp file" (Add a model file), each saying what it gives. The start choice ("I already have a design" or "Start from scratch") is no longer asked; adding files sets the project to an existing design as before. The heading's summary gives the number of views and model files in `figures`.
+- **New project**: the drafting grid, "Start with your design", and two ways in, "Images of your design" (the one primary button, Add views) and "A SketchUp file" (Add a model file), each saying what it gives. The start choice ("I already have a design" or "Start from scratch") is no longer asked; a new project starts from an existing design (#47, below), and adding files to an older one that never said how it starts sets it to that. The heading's summary gives the number of views and model files in `figures`.
 - **Reference photos** moved out of Model, to the Look canvas (#58, below). The assistant's opening text no longer mentions them.
 - **A view's size is stored** (migration 4: nullable `width` and `height` on `inputs`). The upload route measures each file from its header (`measureImage` in `packages/render/src/images.ts`, following `imageSize`'s rule for rotated photos) before `saveInput`, so the `input.created` event already carries the size; `node evals/seed.ts` does the same. Views saved earlier are measured by `measureViewSizes` (`packages/render/src/view-sizes.ts`) when the project page or its state route is read; an unreadable file is remembered for the life of the server process and not tried again. Model files and unreadable images have no size.
 - **Tile thumbnails**: two sizes in `THUMBNAIL_SIZES` at the image's own proportions, `tile` (400 px wide) and `tile-large` (600 px). A tile offers the browser only the ones no wider than twice its image (measured from the sheet), so a sharp screen gets `tile-large` for tiles 300 px wide and more and never more than twice the tile. A tile asks for its file only once the sheet is measured in the browser (before the first paint), so each view fetches one file. The first six tiles load eagerly.
@@ -151,6 +151,20 @@ Known limits:
 - Files are sent one at a time; ten large files wait for each other. Each upload is held in memory by the server while it is saved, as before.
 - Refused tiles sit after the views; a view that finishes uploading after a refused file appears before it.
 - A floor plan or other non-image file of an older "start from scratch" project shows as a model file card.
+
+## The start screen says what works (#47, 2026-12-15)
+
+What exists:
+- **A new project starts from an existing design.** `createProject` stores the start mode "existing", so the assistant is told so from the first message, also before anything is added. `updateProject` refuses to change a project to "scratch" (`StartRefused`, in `packages/core/src/projects.ts`), with a sentence, and changes nothing of that request; the app's API answers 409 with it. `node evals/seed.ts` takes only fixtures that start from an existing design.
+- **Older projects in "scratch" mode** keep it, open, and can be changed, filled with views and rendered as before; the assistant still builds their 3D scene.
+- **The start screen** names the image types that can be added (JPEG, PNG, WebP) and what each input gives today: a render of each image from its own camera; a SketchUp file is only kept with the project until #30 and #31. Under the two ways in, "Start from scratch" is shown as "Coming later". It is text, not a control, and is not shown in a project that did start from scratch.
+- **Gone from the screens:** the stage badge on the project list (it said "Upload" for every project), the empty "Scene previews" panel of scratch projects (the panel shows once there is a preview), and mentions of 3D scenes, video and tours in the project list and the project form.
+
+Checked in the running app: the project list, the project form and settings, the four phases empty and with views and renders, One view, and old scratch projects with and without a scene preview. The controls on each screen were listed and looked at, not each one pressed: none belongs to a parked feature, and the tools that cannot work at the moment say why in their tooltip.
+
+Known limits:
+- Select (V) is the only mode in the tool rail, so pressing it changes nothing until marking a region (#42) adds a second one.
+- The assistant's opening text and suggestions are unchanged (#71).
 
 ## Look phase: references, the look in a line, renders to judge it on (#58, 2026-12-13)
 
@@ -422,6 +436,18 @@ Measured: 15 unit tests (`apps/web/test/single-download.test.ts`) and the browse
 
 Known limits:
 - Deliver's rows are unchanged: they still save the working-size JPEG under the names of `downloadNames` (with a number for a name two rows share), not through this route.
+
+## Tool rail from the keyboard (#72, 2026-12-15)
+
+What exists:
+- **Tooltip** (`Tooltip` in `apps/web/components/ui.tsx`): a tool's name and key, and for a tool that cannot work yet the reason, to the right of the tool. It shows at once on keyboard focus and after 300 ms under the pointer (at once when going from one tool to the next); it goes when either moves away, when the tool is pressed, or on Escape. One shows at a time. It replaces the `title` of the rail's buttons; a screen reader gets the name, key and reason from the button itself.
+- **Toolbar keys** (`toolbarMove` in `apps/web/lib/toolbar.ts`): the rail keeps its toolbar role and is one tab stop, at the tool that last had the focus (the first tool when the phase does not have that one). Up and Down move between the tools and go round at the ends, Home and End go to the ends. While the focus is in the rail, Up and Down do not change the view in One view; Left and Right still step through the versions.
+
+Measured in the running app at 1024 x 700, in all four phases, with keyboard and pointer: the widest tooltip ends at 277 px, layout shift 0, no box of the page moved.
+
+Known limits:
+- The rail is 12 px from the views panel, so a tooltip lies over part of the panel (or of the canvas, when the panel is closed) while it shows. Clicks go through it.
+- The other icon buttons of the app still use the browser's `title`.
 
 ## Next
 Groundwork that is still open (the reference photographs, the live cost check; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
