@@ -112,3 +112,35 @@ test("failed tool call: a step refused because the budget is used up during the 
   assert.doesNotMatch(shown, FOR_THE_ASSISTANT);
   assert.match(shown, /budget/i);
 });
+
+// =============================================================================================
+// An error that reads like a sentence, but is written for the assistant (set_shot_list in
+// packages/agent/src/tools.ts).
+// =============================================================================================
+
+/** The sentences shown for a failed row as the turn stored it, and for the same row without a stored sentence, as an older one. */
+const shownFor = (data: Record<string, unknown>) => [toolFailureReason(data), toolFailureReason({ ...data, reason: undefined })];
+
+function projectWithView() {
+  const projectId = core.createProject({ title: "Names and order" }).id;
+  core.saveInput(projectId, { filename: "street-side.jpg", mime: "image/jpeg", bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), kind: "snapshot", size: { width: 1480, height: 740 } });
+  return projectId;
+}
+
+test("failed tool call: naming a view by its name instead of its file shows a plain sentence, not the error written for the assistant", async () => {
+  const data = await failedCall(projectWithView(), "set_shot_list", { views: [{ view: "Street side", name: "A" }] });
+  assert.match(String(data.output), /Street side is not a view of the design/, "the technical text stays stored");
+  for (const shown of shownFor(data)) {
+    assert.ok(shown.trim(), "a sentence is shown");
+    assert.doesNotMatch(shown, /Street side is not a view of the design|project_state|files listed under/);
+  }
+});
+
+test("failed tool call: an order that leaves out views shows a plain sentence, not the error written for the assistant", async () => {
+  const data = await failedCall(projectWithView(), "set_shot_list", { views: [], order: [] });
+  assert.match(String(data.output), /The order must list all 1 views/, "the technical text stays stored");
+  for (const shown of shownFor(data)) {
+    assert.ok(shown.trim(), "a sentence is shown");
+    assert.doesNotMatch(shown, /order must list|it lists 0|project_state/);
+  }
+});
