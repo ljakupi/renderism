@@ -94,12 +94,15 @@ async function recordToolCall(projectId: string, name: string, summary: string, 
     result = { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : String(error)}` }], isError: true };
   }
   const { output, reason } = splitToolOutput(result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n"));
-  const status: ToolStatus = signal.aborted ? "stopped" : result.isError ? "error" : "done";
+  const images = [...new Set(output.match(/\brenders\/[\w.\-]+\.(?:png|jpg)\b/g) ?? [])];
+  // Stop does not undo a render that was saved meanwhile: it is in the gallery, so its row says done.
+  const renderSaved = !result.isError && images.length > 0;
+  const status: ToolStatus = signal.aborted && !renderSaved ? "stopped" : result.isError ? "error" : "done";
   updateMessage(row.id, {
     status,
     output: status === "stopped" ? "" : output.slice(0, 4000),
     ...(status === "error" && reason ? { reason } : {}),
-    images: [...new Set(output.match(/\brenders\/[\w.\-]+\.(?:png|jpg)\b/g) ?? [])],
+    images,
   });
   return status;
 }
