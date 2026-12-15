@@ -144,3 +144,33 @@ test("failed tool call: an order that leaves out views shows a plain sentence, n
     assert.doesNotMatch(shown, /order must list|it lists 0|project_state/);
   }
 });
+
+test("failed tool call: an order that names one view twice shows a plain sentence, not the error written for the assistant", async () => {
+  const projectId = projectWithView();
+  core.saveInput(projectId, { filename: "garden.jpg", mime: "image/jpeg", bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), kind: "snapshot", size: { width: 1480, height: 740 } });
+  const [first] = core.listViews(projectId);
+  const data = await failedCall(projectId, "set_shot_list", { views: [], order: [first!.relPath, first!.relPath] });
+  assert.match(String(data.output), /The new order must name every view/, "the technical text stays stored");
+  for (const shown of shownFor(data)) {
+    assert.ok(shown.trim(), "a sentence is shown");
+    assert.doesNotMatch(shown, /new order must name|exactly once/);
+  }
+});
+
+// Since issue #74 a sentence is stored with the next two; rows from before it have none.
+test("failed tool call: a render asked for by a view's name instead of its file shows a plain sentence, also in an older row without one stored", async () => {
+  const data = await failedCall(projectWithView(), "render_view", { source: "Street side", view_notes: "" });
+  assert.match(String(data.output), /Street side is not a file of this project as it is listed/, "the technical text stays stored");
+  for (const shown of shownFor(data)) {
+    assert.ok(shown.trim(), "a sentence is shown");
+    assert.doesNotMatch(shown, /as it is listed|project_state|as a tool returned it/);
+  }
+});
+
+test("failed tool call: an older row of a render whose reference crop was too small shows a plain sentence, not the error written for the assistant", () => {
+  // As packages/render/src/jobs.ts words it.
+  const error = 'The reference crop "facade render" is only 30x15 px, too small to carry a material or an object. Choose a larger box (at least 100 px on each side; the render is 1424 px wide).';
+  const shown = toolFailureReason({ name: "render_view", status: "error", summary: "Rendering: Street side", images: [], output: `Error: ${error}` });
+  assert.ok(shown.trim(), "a sentence is shown");
+  assert.doesNotMatch(shown, /reference crop|larger box|\bpx\b/);
+});
