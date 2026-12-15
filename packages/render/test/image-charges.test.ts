@@ -170,3 +170,64 @@ test("regression guard: an answer without an image whose usage is missing or sho
     assert.deepEqual(charges(id, "render"), []);
   }
 });
+
+// The issue has two rules for an answer without a picture. Whether it gets a row: "when its usage
+// shows billed tokens". What the row holds: the cost, or the estimate "when usage is missing or cannot
+// be read". So counts that show billed tokens but cannot be priced give an estimated row, and usage
+// that shows no billed tokens at all gives none.
+test("an answer without an image whose usage shows billed tokens but cannot be read gives an estimated row, never nothing, and the render still fails with its message", async () => {
+  const usage = { ...REFUSAL_USAGE, total_thought_tokens: "many" };
+  answerWithUsage(usage, "I cannot draw this.");
+  const { id, source } = await projectWithView();
+
+  await assert.rejects(renderView(id, { source }), /returned no image/);
+
+  const rows = charges(id, "render");
+  assert.equal(rows.length, 1, "the billed call is in the ledger");
+  near(rows[0]!.usd, estimates.renderEstimateUsd(0), "the charge");
+  assert.equal(rows[0]!.meta.estimated, true);
+});
+
+test("a 4K call answered without an image whose usage shows billed tokens but cannot be read gives a row with the 4K estimate", async () => {
+  answerWithUsage(RENDER_USAGE);
+  const { id, source } = await projectWithView();
+  const { relPath } = await renderView(id, { source });
+
+  answerWithUsage({ ...REFUSAL_USAGE, total_thought_tokens: "many" }, "I cannot enlarge this.");
+  await assert.rejects(deliveryVersion(id, relPath), /returned no image/);
+
+  const rows = charges(id, "upscale");
+  assert.equal(rows.length, 1, "the billed call is in the ledger");
+  near(rows[0]!.usd, ESTIMATED_PRICE_USD["4K"], "the charge");
+  assert.equal(rows[0]!.meta.estimated, true);
+});
+
+test("regression guard: an answer without an image whose unreadable usage shows no billed tokens writes no row", async () => {
+  for (const usage of [{ stub: true }, { total_input_tokens: "many" }]) {
+    answerWithUsage(usage, "Nothing was made.");
+    const { id, source } = await projectWithView();
+
+    await assert.rejects(renderView(id, { source }), /returned no image/);
+
+    assert.deepEqual(charges(id, "render"), [], JSON.stringify(usage));
+  }
+});
+
+// 1,120 and 3,780 output tokens are exactly one picture at 1K and 4K, so without the list by modality
+// the answer still says what it cost: all of its output is the picture.
+test("output tokens without a list by modality, in an answer with a picture, are charged as the picture: a render and a 4K version cost the same as with the list", async () => {
+  const { output_tokens_by_modality: _render, ...renderUsage } = RENDER_USAGE;
+  const { output_tokens_by_modality: _upscale, ...upscaleUsage } = UPSCALE_USAGE;
+  answerWithUsage(renderUsage);
+  const { id, source } = await projectWithView();
+  const { relPath } = await renderView(id, { source });
+  answerWithUsage(upscaleUsage);
+  await deliveryVersion(id, relPath);
+
+  for (const [kind, usd] of [["render", 0.052119], ["upscale", 0.11508]] as const) {
+    const rows = charges(id, kind);
+    assert.equal(rows.length, 1, kind);
+    near(rows[0]!.usd, usd, kind);
+    assert.notEqual(rows[0]!.meta.estimated, true, `${kind}: worked out from usage, not an estimate`);
+  }
+});
