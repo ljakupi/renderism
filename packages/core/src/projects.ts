@@ -19,7 +19,7 @@ export const projectInput = z.object({
 export const projectPatch = projectInput.partial().extend({
   stage: z.enum(STAGES).optional(),
   budgetUsd: z.number().min(0).max(10000).optional(),
-  startMode: z.enum(START_MODES).nullable().optional(),
+  startMode: z.enum(START_MODES).optional(),
   briefScene: z.string().trim().max(8000).optional(),
   briefLook: z.string().trim().max(8000).optional(),
   briefViews: z.string().trim().max(8000).optional(),
@@ -28,10 +28,13 @@ export const projectPatch = projectInput.partial().extend({
 /** The budget a new project starts with, in USD: what its renders and agent turns may spend before the user raises it. */
 export const DEFAULT_BUDGET_USD = 25;
 
+/** A project was asked to start in a way that is not offered, with the reason in a sentence. */
+export class StartRefused extends Error {}
+
 export function createProject(input: z.input<typeof projectInput>): Project {
   const values = projectInput.parse(input);
   const t = now();
-  const project = { id: newId(), ...values, stage: "upload", budgetUsd: DEFAULT_BUDGET_USD, startMode: null, briefScene: "", briefLook: "", briefViews: "", createdAt: t, updatedAt: t };
+  const project = { id: newId(), ...values, stage: "upload", budgetUsd: DEFAULT_BUDGET_USD, startMode: "existing", briefScene: "", briefLook: "", briefViews: "", createdAt: t, updatedAt: t };
   db().insert(schema.projects).values(project).run();
   ensureProjectDirs(project.id);
   return project;
@@ -51,6 +54,9 @@ export function requireProject(id: string): Project {
 
 export function updateProject(id: string, patch: z.input<typeof projectPatch>): Project {
   const values = projectPatch.parse(patch);
+  if (values.startMode === "scratch" && requireProject(id).startMode !== "scratch") {
+    throw new StartRefused("Starting from scratch is coming later. Start from a design you already have: add images of its views.");
+  }
   db().update(schema.projects).set({ ...values, updatedAt: now() }).where(eq(schema.projects.id, id)).run();
   const project = requireProject(id);
   emitEvent(id, { type: "project.updated", project });
