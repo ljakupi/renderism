@@ -303,7 +303,7 @@ What exists:
 - `GET /api/projects/[id]/download?...&check` runs every check of the same download (the files are on the disk, the 4K versions are made, the views are the project's) and answers 204, or the refusal: a 409 with its sentence. It reads and zips nothing: the zip stream starts only when it is read.
 - Deliver's footer (`apps/web/components/download-all.tsx`) checks before the browser saves either zip: "Download working size" is still a link to the GET (right-click and save works as before), but a click asks the check first; the 4K one checks after the plan or after the 4K versions are made. A refused zip is said above the footer as "The zip was not downloaded." followed by the server's sentence (what is missing and what to do); nothing is saved. A zip that passes is saved straight from the GET as before.
 
-Measured: `e2e/download-all.spec.ts` (3) passes; in `e2e/refused-download.spec.ts` (2) every step of both tests passes, but the harness then fails them: the spec gives `allowedConsoleErrors` as a two-element array, which Playwright reads as `[value, options]` (sent back to the test writer). Free, image model stubbed.
+Measured: free, image model and agent stubbed. Unit tests: 4 route tests of `?check` in `apps/web/test/download-all.test.ts` (apps/web 229 passed, 0 failed); type check and every unit test pass. Browser tests `e2e/refused-download.spec.ts` (2) and `e2e/download-all.spec.ts` (3): 5 passed. The successful zips are still saved straight from the GET route. The whole browser suite was not run for this change.
 
 Known limits:
 - A file removed in the moment between the check and the download is still saved as the error text; the window is one request long.
