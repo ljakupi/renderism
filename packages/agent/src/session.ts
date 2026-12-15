@@ -3,8 +3,9 @@ import { registerBlenderJobs } from "@renderism/blender";
 import { registerRenderJobs } from "@renderism/render";
 import {
   addCost, addMessage, clearAgentSession, costSummary, emitEvent, ensureProjectDirs, getAgentSessionId,
-  listViews, newId, requireProject, setAgentSessionId, stubSwitchedOn, touchProject, updateMessage,
+  lastSdkRunningTotal, listViews, newId, requireProject, setAgentSessionId, stubSwitchedOn, touchProject, updateMessage,
 } from "@renderism/core";
+import { logCostGap, sdkTurnCost } from "./cost-check.ts";
 import { projectHooks, type OnlyView } from "./hooks.ts";
 import { MODEL, SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
 import { runScriptedTurn } from "./scripted-agent.ts";
@@ -142,6 +143,7 @@ async function consume(projectId: string, text: string, abort: AbortController, 
   const streaming: string[] = []; // transcript ids of text blocks being streamed, oldest first
   const usageByMessage = new Map<string, any>(); // API message id -> its usage so far
   let streamingReply: string | undefined; // API message id of the reply being streamed
+  let conversationId: string | undefined; // stored with the turn's cost, so the next turn finds the SDK's total before it
   let gotResult = false;
 
   try {
@@ -153,7 +155,9 @@ async function consume(projectId: string, text: string, abort: AbortController, 
     if (!gotResult) {
       // Stopped, over its cap, or crashed before the final result message.
       const usd = usageCost(usageByMessage.values());
-      if (usd > 0) addCost(projectId, { provider: "anthropic", kind: "agent_turn", amountUsd: usd, meta: { stopped: true, overCap } });
+      // Recorded at zero as well: the SDK may count the request that was cut off, so the total
+      // before this turn is no longer the one to measure the next turn from.
+      if (usd > 0 || conversationId) addCost(projectId, { provider: "anthropic", kind: "agent_turn", amountUsd: usd, meta: { stopped: true, overCap, conversationId } });
       if (overCap) addMessage({ projectId, role: "system", kind: "result", data: { costUsd: usd, note: RESULT_NOTES.error_max_budget_usd } });
       else if (abort.signal.aborted) addMessage({ projectId, role: "system", kind: "result", data: { note: "Stopped." } });
     }
@@ -173,6 +177,7 @@ async function consume(projectId: string, text: string, abort: AbortController, 
   function handle(message: SDKMessage): boolean {
     if (message.type === "system" && message.subtype === "init") {
       setAgentSessionId(projectId, message.session_id);
+      conversationId = message.session_id;
       return false;
     }
     if ("parent_tool_use_id" in message && message.parent_tool_use_id) return false; // subagent chatter
@@ -254,15 +259,17 @@ async function consume(projectId: string, text: string, abort: AbortController, 
 
     if (message.type === "result") {
       // On a new conversation the SDK's total is this turn alone and exact, so it is a floor for
-      // our own count; on a resumed one it is the running total and can only be recorded.
+      // our own count; on a resumed one it is the running total, and its increase is only compared.
       const counted = usageCost(usageByMessage.values());
       const costUsd = resume ? counted : Math.max(counted, message.total_cost_usd ?? 0);
-      if (costUsd > 0) {
+      const sdkTurnUsd = sdkTurnCost(message.total_cost_usd, resume ? lastSdkRunningTotal(projectId, resume) : 0);
+      if (costUsd > 0 || sdkTurnUsd) {
         addCost(projectId, {
           provider: "anthropic", kind: "agent_turn", amountUsd: costUsd,
-          meta: { turns: message.num_turns, subtype: message.subtype, sdkRunningTotalUsd: message.total_cost_usd },
+          meta: { turns: message.num_turns, subtype: message.subtype, sdkRunningTotalUsd: message.total_cost_usd, sdkTurnUsd, conversationId },
         });
       }
+      if (sdkTurnUsd !== undefined) logCostGap(projectId, costUsd, sdkTurnUsd);
       const note = RESULT_NOTES[message.subtype] ?? (message.subtype === "success" ? undefined : `The run ended early (${message.subtype}).`);
       addMessage({ projectId, role: "system", kind: "result", data: { costUsd, turns: message.num_turns, durationMs: message.duration_ms, note } });
       return true;

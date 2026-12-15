@@ -61,7 +61,7 @@ What changed:
 
 Not verified: the rule that the same surface keeps its hue in shade, and the order of priorities when versions trade faults, are in the agent's instructions and have not been checked by a run from scratch (#21). The automatic download after "Download 4K" could not be observed in the test browser. Type checks clean, 22 tests pass. The results of the trial runs were removed on 2026-12-13.
 
-Fixed along the way (my earlier fix was incomplete): the agent's cost per turn left out output tokens. The assistant messages the SDK yields while streaming carry only the usage from the start of a reply; the output count arrives in the stream's closing event. The earlier check used two replies of three and four output tokens, so it did not show. Turn cost now merges both reports per reply, and on a new conversation the SDK's own total is used as a floor. The new accounting is covered by a unit test; it has not yet priced a live turn.
+Fixed along the way (my earlier fix was incomplete): the agent's cost per turn left out output tokens. The assistant messages the SDK yields while streaming carry only the usage from the start of a reply; the output count arrives in the stream's closing event. The earlier check used two replies of three and four output tokens, so it did not show. Turn cost now merges both reports per reply, and on a new conversation the SDK's own total is used as a floor. The new accounting is covered by a unit test, and it matched the SDK's figures on live turns (#7, below).
 
 Known limits (in addition to those above):
 - At high effort the agent costs more than the images. Both are to be measured again (#27). Medium effort would roughly halve the thinking, untested with the new flow.
@@ -515,5 +515,25 @@ Known limits:
 - The price stated and checked for a 4K version is still $0.11; from the list prices a call costs about $0.115, which is what the ledger records.
 - The benchmark's cost question, and the cost per render in its results, use the estimate without reference images; the image cost of an agent run comes from the ledger.
 
+## The assistant's cost is checked after every turn (#7, 2026-12-15)
+
+What exists:
+- **The comparison** (`packages/agent/src/cost-check.ts`): when a turn ends, the cost recorded from its tokens is compared with the increase of the SDK's running total since the previous turn of the same conversation. A gap above both 2 % and $0.01 appends a line with a warning and both figures to the project's `logs/agent-tools.jsonl`. The recorded cost is never changed by it.
+- **The ledger row of a turn** now also holds the SDK's increase (`sdkTurnUsd`, when it is known) and the conversation it belongs to (`conversationId`). A turn that was stopped before it cost anything leaves a row of $0, so that the turn after it is not measured from an older total.
+- **A live check**: `packages/agent/scripts/check-cost.ts` runs three short real turns in a throwaway data folder and prints both figures for each. It stops a turn at $0.28 spent in all and limits the length of a reply, to stay under $0.50.
+
+Measured: 20 unit tests (`packages/agent/test/cost-check.test.ts`), free. From the ledger of real use, at no cost: in one resumed conversation the SDK's total rose by $1.0511, $0.8124 and $0.6064 over three turns, and the recorded costs are the same to the hundredth of a cent. The three real turns of `check-cost.ts` (2026-12-15, $0.0932 in all) agree as well:
+
+| Turn | Recorded | SDK's increase | Gap | Recorded / SDK | Words in the reply |
+|---|---|---|---|---|---|
+| 1, first turn | $0.0510 | $0.0510 | 0.00 % | 1.0000 | 1 |
+| 2, resumed | $0.0065 | $0.0065 | 0.00 % | 1.0000 | 63 |
+| 3, resumed, tool and long reply | $0.0357 | $0.0357 | 0.00 % | 1.0000 | 778 |
+
+Known limits:
+- The increase is not known, and nothing is compared, for a turn that was stopped, reached its cap or failed without a total, for the turn after it, and for the first turn after this change in a conversation that is older than it.
+- One exception: a failed turn for which nothing was counted and the SDK reports a total of 0 leaves no ledger row. The turn after it is then measured from the total before the failed turn, so if the SDK's next total holds a cost for the failed turn, that cost shows as a gap on the turn after it.
+- On the first turn of a conversation the recorded cost is the larger of our count and the SDK's total, so an undercount on that turn is corrected and gives no warning.
+
 ## Next
-Groundwork that is still open (the reference photographs, the live cost check; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
+Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
