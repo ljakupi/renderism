@@ -56,7 +56,7 @@ test("project state block lists the facts the agent needs", () => {
   core.saveInput(p.id, { filename: "front view.jpg", mime: "image/jpeg", bytes: new Uint8Array(900) });
   core.saveInput(p.id, { filename: "mood.jpg", mime: "image/jpeg", bytes: new Uint8Array(900), kind: "reference" });
   let block = projectStateBlock(p.id);
-  assert.match(block, /^<project_state>\ntitle: Casa Uno\nstart: not chosen\n/);
+  assert.match(block, /^<project_state>\ntitle: Casa Uno\nstart: existing\n/);
   assert.match(block, /building type: house/);
   assert.match(block, /scene file: none/);
   // Issue #39: the views are listed as the shot list, each by its name with its file (packages/agent/test/shot-list.test.ts).
