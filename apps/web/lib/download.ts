@@ -21,14 +21,15 @@ export function zipResponse(zip: AsyncIterable<Uint8Array>, name: string): Respo
       await chunks.return?.();
     },
   });
-  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
   return new Response(body, {
-    headers: {
-      "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
-      "Cache-Control": "no-store",
-    },
+    headers: { "Content-Type": "application/zip", "Content-Disposition": attachment(name), "Cache-Control": "no-store" },
   });
+}
+
+/** A Content-Disposition that saves the file as `name`: its ASCII form in `filename`, the full one in `filename*`. */
+export function attachment(name: string): string {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 /** The most views one download may name by id; a shot list is far shorter. */

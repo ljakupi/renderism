@@ -44,3 +44,13 @@ export function fileWords(title: string): string {
   }
   return name || cut(words[0] ?? "", MAX_NAME_BYTES) || FALLBACK_FILE_WORDS;
 }
+
+/**
+ * The name one render is downloaded under: "Street side", version 2, gives "street-side-v2.png",
+ * and "street-side-v2-4k.png" for its 4K file. `extension` is the served file's, with its dot.
+ */
+export const downloadName = (viewName: string, version: number, fourK: boolean, extension: string): string =>
+  `${fileWords(viewName)}-v${version}${fourK ? "-4k" : ""}${extension}`;
+
+/** A file's extension in lower case, with its dot: ".png" for "renders/abc.PNG". */
+export const extensionOf = (relPath: string): string => /\.[a-z0-9]+$/i.exec(relPath)?.[0].toLowerCase() ?? ".png";

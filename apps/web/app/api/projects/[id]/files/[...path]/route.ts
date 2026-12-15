@@ -1,13 +1,8 @@
 import { createReadStream, statSync } from "node:fs";
-import { extname } from "node:path";
 import { Readable } from "node:stream";
 import { resolveInProject } from "@renderism/core";
+import { contentTypeOf } from "@/lib/content-types";
 import { HttpError, projectOr404, route } from "@/lib/server";
-
-const TYPES: Record<string, string> = {
-  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",
-  ".mp4": "video/mp4", ".pdf": "application/pdf", ".glb": "model/gltf-binary", ".json": "application/json",
-};
 
 /** Serve a file from the project's folder. Paths that leave the folder are refused. */
 export const GET = route<{ params: Promise<{ id: string; path: string[] }> }>(async (_request, { params }) => {
@@ -23,7 +18,7 @@ export const GET = route<{ params: Promise<{ id: string; path: string[] }> }>(as
   } catch {
     throw new HttpError(404, "File not found");
   }
-  const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
+  const type = contentTypeOf(file);
   return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, {
     headers: {
       "Content-Type": type,
