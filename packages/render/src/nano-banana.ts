@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { FailureWithReason, stubSwitchedOn } from "@renderism/core";
-import { PRICE_4K_USD } from "@renderism/core/estimates";
+import { PRICE_4K_USD, PRICE_RENDER_USD } from "@renderism/core/estimates";
 import { stubImage } from "./image-model-stub.ts";
 import type { EncodedImage } from "./images.ts";
 
@@ -22,7 +22,7 @@ export const DELIVERY_SIZE: ImageSize = "4K";
  * the billed amounts from the Google billing page; ledger rows made from them are marked
  * `estimated`.
  */
-export const ESTIMATED_PRICE_USD: Record<ImageSize, number> = { "1K": 0.03, "2K": 0.05, "4K": PRICE_4K_USD };
+export const ESTIMATED_PRICE_USD: Record<ImageSize, number> = { "1K": PRICE_RENDER_USD, "2K": 0.05, "4K": PRICE_4K_USD };
 
 export type Part = { text: string } | { image: EncodedImage };
 export type Generated = { png: Buffer; seconds: number; usage: unknown };

@@ -20,10 +20,11 @@
 // - The count and the price the question states come from the server
 //   (GET /api/projects/<id>/download/plan), so they are what the server will make and charge.
 // The image model is the stand-in: a 4K file is free and immediate here, and the project is still
-// charged the estimate for each ($0.11), which is what the charges are read from.
+// charged the estimate for each (PRICE_4K_USD), which is what the charges are read from.
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import { PRICE_4K_USD } from "@renderism/core/estimates";
 import { expect, pngSize, sampleViewPath, seedProject, test, waitForRenders } from "./support/harness.ts";
 import { readZip, type ZipEntry } from "../../../packages/render/test/support/read-zip.ts";
 
@@ -37,7 +38,6 @@ const ABOVE = /from.above/i;
 const GARDEN = /garden.side/i;
 const DOWNLOAD = /download(?!.*4k)/i;
 const DOWNLOAD_4K = /download.*4k/i;
-const PRICE_4K_USD = 0.11;
 
 const canvas = (page: Page) => page.getByRole("main");
 const control = (scope: Locator | Page, name: RegExp) => scope.getByRole("link", { name }).or(scope.getByRole("button", { name }));

@@ -12,3 +12,9 @@ export const AGENT_USD_PER_VIEW = 0.6;
  * in packages/render), the 4K question of "Download all" totals it, and the page states it.
  */
 export const PRICE_4K_USD = 0.11;
+
+/**
+ * What one render at working size costs. The only copy: the server charges it (ESTIMATED_PRICE_USD
+ * in packages/render) and the page states it before a render is started.
+ */
+export const PRICE_RENDER_USD = 0.03;

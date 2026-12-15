@@ -14,6 +14,10 @@ const encodePath = (relPath: string) => relPath.split("/").map(encodeURIComponen
 
 export const fileUrl = (projectId: string, relPath: string) => `/api/projects/${projectId}/files/${encodePath(relPath)}`;
 
+/** One render as a download, saved under its view's name and version; in 4K once its 4K file is made. */
+export const downloadUrl = (projectId: string, relPath: string, size: "working" | "4k" = "working") =>
+  `/api/projects/${projectId}/renders?render=${encodeURIComponent(relPath)}${size === "4k" ? "&size=4k" : ""}`;
+
 /** A small JPEG of a view or a render, in one of the sizes of THUMBNAIL_SIZES (packages/render). */
 export type ThumbnailSize = "panel" | "tile" | "tile-large" | "reference" | "reference-large";
 export const thumbUrl = (projectId: string, size: ThumbnailSize, relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;

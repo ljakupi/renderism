@@ -126,9 +126,12 @@ type TableProps = {
 function DeliveryTable({ projectId, rows, offset, selected, hrefFor, fourK, onAsk, unticked, onTick }: TableProps) {
   return (
     <div className="@container overflow-hidden rounded-2xl border border-line bg-surface">
-      {/* Fixed layout: the name column takes what the others leave, and long names are cut there, never the downloads. */}
-      <table className="w-full table-fixed text-left text-[13px]">
-        <thead className="text-xs text-ink-faint">
+      {/*
+        Fixed layout: the name column takes what the others leave, and long names are cut there, never the downloads.
+        On a narrow canvas there is no room for columns: each row becomes two lines, the name above its downloads.
+      */}
+      <table className="block w-full table-fixed text-left text-[13px] @md:table">
+        <thead className="hidden text-xs text-ink-faint @md:table-header-group">
           <tr>
             <th scope="col" className="w-8 py-2 pl-3 font-normal @md:w-11 @md:pl-4"><span className="sr-only">In the zip</span></th>
             <th scope="col" className="py-2 pr-3 pl-3 font-normal">Render</th>
@@ -138,7 +141,7 @@ function DeliveryTable({ projectId, rows, offset, selected, hrefFor, fourK, onAs
             <th scope="col" className="w-32 py-2 pr-4 pl-3 font-normal @md:w-48 @3xl:w-72"><span className="sr-only">Downloads</span></th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="block @md:table-row-group">
           {rows.map((row, index) => (
             <DeliveryRowView
               key={row.group.source}
@@ -207,8 +210,8 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK, onAsk
   const link = "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg border bg-surface px-2.5 font-medium whitespace-nowrap";
 
   return (
-    <tr className="border-t border-line align-middle">
-      <td className={cx("border-l-2 py-2.5 pl-2 @md:pl-3.5", current ? "border-accent" : "border-transparent")}>
+    <tr className="grid grid-cols-[2rem_minmax(0,1fr)] border-t border-line align-middle first:border-t-0 @md:table-row @md:first:border-t">
+      <td className={cx("row-span-2 block border-l-2 py-2.5 pl-2 @md:table-cell @md:pl-3.5", current ? "border-accent" : "border-transparent")}>
         {ticked !== null && view && (
           <input
             type="checkbox"
@@ -220,7 +223,7 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK, onAsk
           />
         )}
       </td>
-      <th scope="row" className="py-2.5 pr-3 pl-3 text-left font-normal">
+      <th scope="row" className="block pt-2.5 pr-3 pb-1.5 pl-3 text-left font-normal @md:table-cell @md:pb-2.5">
         <span className="flex items-center gap-3">
           {/* On a very narrow canvas the name and the downloads need the room more than the picture does. */}
           <span className="hidden shrink-0 @xs:block">
@@ -265,9 +268,12 @@ function DeliveryRowView({ projectId, row, current, eager, hrefFor, fourK, onAsk
           <span className="whitespace-nowrap text-ink-soft">Not made yet · about <span className="figures">{PRICE_4K}</span></span>
         )}
       </td>
-      <td className="py-2.5 pr-4 pl-3">
-        {/* The two downloads sit side by side where there is room, one above the other where there is not. */}
-        <span className="flex flex-col items-stretch justify-end gap-1.5 @3xl:flex-row @3xl:items-center">
+      <td className="block pr-4 pb-2.5 pl-3 @md:table-cell @md:pt-2.5">
+        {/*
+          The two downloads sit side by side under the name on a narrow canvas, one above the other in a
+          narrow column, and side by side again where the table has room.
+        */}
+        <span className="flex flex-wrap items-center gap-1.5 @md:flex-col @md:flex-nowrap @md:items-stretch @md:justify-end @3xl:flex-row @3xl:items-center">
           <a
             href={fileUrl(projectId, webOf(chosen))}
             download={name}
