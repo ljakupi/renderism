@@ -128,7 +128,7 @@ Measured: the panel thumbnail of the sample building's street-side view is 104 Ã
 
 Known limits:
 - When only failures are left, the indicator stays as "1 render failed" (or "n renders failed") until it is cleared from its list, so a failure is not lost when nothing else runs.
-- A new failure in the render code that does not throw a `FailureWithReason` gets the queue's general sentence; `packages/render/test/failure-reasons.test.ts` lists the failure paths and a new one belongs there. Blender jobs give no sentences of their own yet and get the general one. Chat rows recorded before #74 still show the technical output.
+- A new failure in the render code that does not throw a `FailureWithReason` gets the queue's general sentence; `packages/render/test/failure-reasons.test.ts` lists the failure paths and a new one belongs there. Blender jobs give no sentences of their own yet and get the general one.
 - The views panel shows file names; naming, grouping and leaving out views are #39.
 
 ## Model phase: contact sheet and model file card (#57, 2026-12-13)
@@ -448,6 +448,19 @@ Measured in the running app at 1024 x 700, in all four phases, with keyboard and
 Known limits:
 - The rail is 12 px from the views panel, so a tooltip lies over part of the panel (or of the canvas, when the panel is closed) while it shows. Clicks go through it.
 - The other icon buttons of the app still use the browser's `title`.
+
+## Plain words in the chat (#71, 2026-12-15)
+
+What exists:
+- **The assistant's name**: every text and accessible name of the chat says "the assistant", also in what the app writes into the transcript (a tool call's line, the line of a new conversation) and in the refusals while it is working. No text says "render brief"; the line for saving it is "Describing the building and the look".
+- **A failed tool call says why in a plain sentence** (`toolFailureReason` in `apps/web/lib/phases.ts`): the one stored with the failure since #74, or for a row without one what `failureReason` gives for its error. The technical error is never shown, also not when the row is opened; it stays stored in the row's `output`. The script of a scene step can still be opened. `failureReason` now also knows a failed scene script, a Blender that stopped and a step refused for the budget.
+
+Measured: 10 unit tests (`plain-chat.test.ts` in `apps/web` and `packages/agent`) and one browser test (`e2e/plain-chat.spec.ts`), free.
+
+Known limits:
+- Lines stored in existing projects before this change keep their old words.
+- A step refused because the turn is about one view only has no sentence of its own: its row says that it stopped without giving a reason.
+- The project form (description and style notes) still says "the agent".
 
 ## Next
 Groundwork that is still open (the reference photographs, the live cost check; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
