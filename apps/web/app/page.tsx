@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { isRejected, listArtifacts, listProjects } from "@renderism/core";
+import { isRejected, listArtifacts, listProjects, totalSpentUsd } from "@renderism/core";
 import { NewProjectButton } from "@/components/project-form";
 import { Logo } from "@/components/logo";
-import { displayPath, fileUrl, timeAgo } from "@/lib/client";
+import { displayPath, fileUrl, money, timeAgo } from "@/lib/client";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +14,11 @@ export default function ProjectsPage() {
         <div>
           <Logo />
           <h1 className="display mt-6 text-3xl">Projects</h1>
+          {projects.length > 0 && (
+            <p className="mt-2 text-[13px] text-ink-soft">
+              <span className="figures">{money(totalSpentUsd())}</span> spent so far, all projects together
+            </p>
+          )}
         </div>
         <NewProjectButton />
       </header>

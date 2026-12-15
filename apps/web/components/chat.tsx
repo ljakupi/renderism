@@ -4,9 +4,10 @@ import { ArrowUp, Check, ChevronRight, Images, Square, X } from "lucide-react";
 import { memo, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Markdown from "react-markdown";
 import type { Approval, ChatMessage } from "@renderism/core";
-import { api, displayPath, fileUrl, money, thumbUrl } from "@/lib/client";
+import { api, displayPath, fileUrl, thumbUrl } from "@/lib/client";
 import { useLive } from "@/lib/live";
 import { toolFailureReason } from "@/lib/phases";
+import { replyCostLine } from "@/lib/spending";
 import { Button, cx, ErrorNote, Spinner, Textarea } from "./ui";
 
 type Intro = { text: string; starters: string[] };
@@ -256,10 +257,11 @@ const Row = memo(function Row({ message, approval, projectId, onOpenImage, onErr
     return <p className="rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad">{data.text}</p>;
   }
   // kind "result": the quiet line that closes a turn
+  const cost = replyCostLine(data);
   return (
     <p className="border-b border-line pb-3 text-xs text-ink-faint">
       {data.note ? `${data.note} ` : ""}
-      {typeof data.costUsd === "number" && data.costUsd > 0 && <span className="figures">This turn cost {money(data.costUsd)}</span>}
+      {cost && <span className="figures" title="Worked out from what was used, at list prices. Not an invoice.">{cost}</span>}
     </p>
   );
 });
