@@ -23,13 +23,13 @@ const text = (value: string) => ({ type: "text" as const, text: value });
  * What render_view says about the camera: nothing while it stayed where it is in the source; else what
  * happened and, when the render it returns is off as well, how to ask differently.
  */
-function cameraLines({ camera, rejectedAttempt }: RenderResult): string {
+function cameraLines({ camera, rejectedAttempt, retryNotMade }: RenderResult): string {
   const inTheSource = (report: RenderResult["camera"]) => `compared with the source, ${framingChange(report)}`;
   const first = rejectedAttempt ? `In the first attempt the camera moved (${inTheSource(rejectedAttempt.camera)}), so it was rejected and the same request was made once more with a line naming the fault` : "";
   if (!camera.moved) return first ? `\n${first}. This is that second attempt; its camera is right. Both were charged.` : "";
   const fault = rejectedAttempt
     ? `The camera moved twice. ${first}; in this second attempt the camera moved again (${inTheSource(camera)}). Both were charged.`
-    : `The camera moved: ${inTheSource(camera)}. The automatic second attempt was not made, because it does not fit the project's budget.`;
+    : `The camera moved: ${inTheSource(camera)}. The automatic second attempt was not made, because ${retryNotMade === "stopped" ? "the user stopped the turn" : "it does not fit the project's budget"}.`;
   return `\n${fault} The same request is likely to fail again, so change it before you render this view once more: say in view_notes what touches or is cut by each edge of the frame in the source, and do not pass this render in \`fix\`, because the image model would copy its framing. If you keep this render, tell the user how its framing differs.`;
 }
 
@@ -210,7 +210,7 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
         const result = await renderView(projectId, {
           source: args.source, viewNotes: args.view_notes, styleReferences: args.style_references,
           samples: args.samples, fix: args.fix, label: args.label, turnId,
-        });
+        }, signal);
         const flagged = result.structure.regions.length
           ? `\nParts of the frame to check first:\n${result.structure.regions.map((r) => `- ${r.where}: ${r.note}`).join("\n")}`
           : "";

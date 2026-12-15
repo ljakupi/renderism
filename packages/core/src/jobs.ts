@@ -9,6 +9,11 @@ export type JobContext = {
   /** Report progress from 0 to 1, with an optional short status line. */
   progress(value: number, message?: string): void;
   signal: AbortSignal;
+  /**
+   * Aborted when whoever asked for the job stopped (the user's Stop on the assistant's turn). Unlike
+   * `signal` it does not break off what runs, which may be billed already: nothing new is started.
+   */
+  stop?: AbortSignal;
 };
 export type JobHandler = (job: Job, ctx: JobContext) => Promise<unknown>;
 
@@ -64,9 +69,10 @@ export function registerJobHandler(type: string, handler: JobHandler) {
 
 /**
  * Queue a job. Jobs in the same lane run one at a time, in order; the default lane is the
- * part of the type before the first dot ("blender.preview" → "blender").
+ * part of the type before the first dot ("blender.preview" → "blender"). A job still waiting when
+ * `stop` is aborted is canceled instead of started.
  */
-export function enqueueJob(input: { projectId: string; type: string; payload?: unknown; lane?: string }): Job {
+export function enqueueJob(input: { projectId: string; type: string; payload?: unknown; lane?: string; stop?: AbortSignal }): Job {
   if (!state.handlers.has(input.type)) throw new Error(`no handler registered for job type "${input.type}"`);
   const id = newId();
   db().insert(schema.jobs).values({
@@ -79,20 +85,25 @@ export function enqueueJob(input: { projectId: string; type: string; payload?: u
   state.controllers.set(id, controller);
   const lane = input.lane ?? input.type.split(".")[0]!;
   const previous = state.lanes.get(lane) ?? Promise.resolve();
-  const run = previous.then(() => execute(id, controller));
+  const run = previous.then(() => execute(id, controller, input.stop));
   state.lanes.set(lane, run);
   return job;
 }
 
-async function execute(id: string, controller: AbortController) {
+async function execute(id: string, controller: AbortController, stop?: AbortSignal) {
   const queued = getJob(id);
   if (!queued || queued.status !== "queued") return; // canceled while waiting
+  if (stop?.aborted) {
+    patch(id, { status: "canceled", finishedAt: now() });
+    return;
+  }
   const handler = state.handlers.get(queued.type)!;
   const job = patch(id, { status: "running", startedAt: now() });
   let lastEmit = 0;
   try {
     const result = await handler(job, {
       signal: controller.signal,
+      stop,
       progress(value, message) {
         const t = now();
         if (t - lastEmit < 150 && value < 1) return; // do not flood the database or the UI
