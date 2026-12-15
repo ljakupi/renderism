@@ -13,7 +13,7 @@
 // turn that gives no warning ends with a turn that is 10 % off, so it also shows the comparison ran.
 import { resumed, scriptTurn, type ScriptedTurn } from "./support/priced-sdk.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -194,3 +194,54 @@ test("the warning is appended: the tool calls already in the log stay", async ()
   assert.equal(lines[0]?.tool, "mcp__renderism__look_at");
   assert.ok(lines[1]?.warning);
 });
+
+test("a turn stopped before it cost anything leaves a $0 ledger row, and the turn after it gives no false warning", async () => {
+  const id = newProject();
+  await runTurn(id, { usd: 0.5, sdkTotalUsd: 0.5 });
+  await runTurn(id, { usd: 0, stop: () => stopAgentTurn(id) });
+  assert.deepEqual(ledger(id).map((row) => cents(row.amountUsd)), ["0.5000", "0.0000"]);
+  // The SDK may count the request that was cut off, here $0.30, though no usage of it reached us.
+  await runTurn(id, { usd: 1, sdkTotalUsd: 1.8 });
+  await runTurn(id, { usd: 1, sdkTotalUsd: 2.9 }); // 10 % off
+  assert.deepEqual(warnings(id), [{ recorded: "1.0000", sdk: "1.1000" }]);
+});
+
+test("a resumed turn we counted as zero while the SDK's total rose gets a ledger row with the SDK's figure, and one warning", async () => {
+  const id = newProject();
+  await runTurn(id, { usd: 0.5, sdkTotalUsd: 0.5 });
+  await runTurn(id, { usd: 0, sdkTotalUsd: 0.8 });
+  const rows = ledger(id);
+  assert.equal(rows.length, 2, "one row per turn");
+  assert.equal(cents(rows[1]?.amountUsd), "0.0000", "the comparison does not change the recorded cost");
+  assert.equal(cents(rows[1]?.meta.sdkTurnUsd), "0.3000");
+  assert.deepEqual(warnings(id), [{ recorded: "0.0000", sdk: "0.3000" }]);
+});
+
+test("a resumed turn we counted as zero gets its ledger row but no warning when the SDK's total rose by less than $0.01", async () => {
+  const id = newProject();
+  await runTurn(id, { usd: 0.5, sdkTotalUsd: 0.5 });
+  await runTurn(id, { usd: 0, sdkTotalUsd: 0.509 });
+  assert.deepEqual(ledger(id).map((row) => cents(row.meta.sdkTurnUsd)).at(-1), "0.0090");
+  assert.equal(ledger(id).length, 2, "one row per turn");
+  assert.deepEqual(warnings(id), []);
+});
+
+// Two ways a log cannot be written. The second fails with ENOENT, which on a resumed turn is also
+// how a missing conversation shows, and that one is started again: the turn must not be run twice.
+for (const [how, block] of [
+  ["a folder is in its place", (log: string) => void mkdirSync(log)],
+  ["it points to a place that is gone", (log: string) => symlinkSync(join(dir, "gone", "log.jsonl"), log)],
+] as const) {
+  test(`a log that cannot be written (${how}) does not fail the turn or record its cost twice`, async (t) => {
+    t.mock.method(console, "error", () => {}); // the app may report it there
+    const id = newProject();
+    await runTurn(id, { usd: 0.5, sdkTotalUsd: 0.5 });
+    block(core.resolveInProject(id, "logs/agent-tools.jsonl"));
+    const callsBefore = resumed.length;
+    await runTurn(id, { usd: 1, sdkTotalUsd: 1.6 }); // 10 % off: there is a warning to write
+    assert.equal(resumed.length, callsBefore + 1, "the turn ran once");
+    assert.deepEqual(ledger(id).map((row) => cents(row.amountUsd)), ["0.5000", "1.0000"]);
+    assert.equal(cents(ledger(id)[1]?.meta.sdkTurnUsd), "1.1000");
+    assert.equal(core.listMessages(id).filter((message) => message.kind === "result").length, 2, "both turns ended with their result");
+  });
+}
