@@ -168,6 +168,8 @@ export function Tooltip({ label, shortcut, note, children }: { label: string; sh
         if (!event.currentTarget.querySelector(":focus-visible")) hide();
       }}
       onPointerDown={hide}
+      // Enter and Space press the control without a pointer.
+      onClick={hide}
       onFocus={(event) => event.target.matches(":focus-visible") && setShown(true)}
       onBlur={hide}
     >
