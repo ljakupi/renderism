@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import type { Artifact, InputFile, View, ViewGroup } from "@renderism/core";
 import { navigate, useAddress, type Destination } from "@/lib/address";
-import { api, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
+import { api, downloadUrl, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
 import { deliveryRows, fourKInProgress } from "@/lib/deliver";
 import { useFollowNewRender } from "@/lib/follow-new-render";
 import { rememberLayout, type ShellLayout } from "@/lib/layout-prefs";
@@ -294,7 +294,7 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
         if (row) saveFile(fileUrl(projectId, webOf(row.group.chosen)), row.name);
       } else if (tool.id === "download") {
         const render = oneViewEntry ? shown : selectedGroup?.chosen;
-        if (render) saveFile(fileUrl(projectId, render.relPath));
+        if (render) saveFile(downloadUrl(projectId, render.relPath));
       }
     },
     [oneViewEntry, shown, compareGroup, selectedGroup, views, openView, projectId, phase, delivery],
