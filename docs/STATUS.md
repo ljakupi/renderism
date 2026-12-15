@@ -295,7 +295,18 @@ Known limits:
 - The footer's count and price are the page's estimate (from the 4K files it shows); the question states the server's plan, and that is what is confirmed and charged. They differ only when a 4K file has gone from the disk.
 - A row of a view left out of the shot list, and a render whose view is gone, have no checkbox and are not in the zip; they can still be downloaded one at a time.
 - Closing the page while 4K versions are being made does not stop them; those made are kept and charged once, and the zip is then not saved.
-- If the working-size or 4K link ever meets a refusal (a race with another tab), the browser saves the error text as a file instead of showing it.
+- If the working-size or 4K link ever meets a refusal (a race with another tab), the browser saves the error text as a file instead of showing it. Since #88 only in the moment between the page's check and the download (see below).
+
+## A refused zip says why (#88, 2026-12-15)
+
+What exists:
+- `GET /api/projects/[id]/download?...&check` runs every check of the same download (the files are on the disk, the 4K versions are made, the views are the project's) and answers 204, or the refusal: a 409 with its sentence. It reads and zips nothing: the zip stream starts only when it is read.
+- Deliver's footer (`apps/web/components/download-all.tsx`) checks before the browser saves either zip: "Download working size" is still a link to the GET (right-click and save works as before), but a click asks the check first; the 4K one checks after the plan or after the 4K versions are made. A refused zip is said above the footer as "The zip was not downloaded." followed by the server's sentence (what is missing and what to do); nothing is saved. A zip that passes is saved straight from the GET as before.
+
+Measured: `e2e/download-all.spec.ts` (3) passes; in `e2e/refused-download.spec.ts` (2) every step of both tests passes, but the harness then fails them: the spec gives `allowedConsoleErrors` as a two-element array, which Playwright reads as `[value, options]` (sent back to the test writer). Free, image model stubbed.
+
+Known limits:
+- A file removed in the moment between the check and the download is still saved as the error text; the window is one request long.
 
 ## The 4K price in one place (#85, 2026-12-14)
 

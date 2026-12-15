@@ -24,7 +24,8 @@ const n = (value: number) => <span className="figures">{value}</span>;
 
 /**
  * Deliver's footer: one zip of the ticked views, at working size or in 4K. Both zips are saved by
- * the browser straight from the server, as a link is. The 4K one first asks the server what it
+ * the browser straight from the server, as a link is, after the server has said it will give them:
+ * a refused zip is said here, never saved as a file. The 4K one first asks the server what it
  * would make and charge, states that, and makes the missing 4K versions only after a yes.
  */
 export function DownloadAllBar({ projectId, views, all, new4k }: Props) {
@@ -34,8 +35,20 @@ export function DownloadAllBar({ projectId, views, all, new4k }: Props) {
   const [failure, setFailure] = useState("");
   const none = views.length === 0;
   const ticked = all ? "" : `views=${views.map(encodeURIComponent).join(",")}`;
-  const download = (query: string) => `/api/projects/${projectId}/download${query ? `?${query}` : ""}`;
-  const save4k = () => saveFile(download(["size=4k", ticked].filter(Boolean).join("&")));
+  const download = (...query: string[]) => {
+    const search = query.filter(Boolean).join("&");
+    return `/api/projects/${projectId}/download${search ? `?${search}` : ""}`;
+  };
+
+  /** Save the zip of `size` once the server says it will give it; otherwise say why on the page. */
+  async function saveZip(size: "" | "size=4k") {
+    try {
+      await api<unknown>(download(size, ticked, "check"));
+      saveFile(download(size, ticked));
+    } catch (error) {
+      setFailure(`The zip was not downloaded. ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 
   async function ask() {
     setBusy("asking");
@@ -43,7 +56,7 @@ export function DownloadAllBar({ projectId, views, all, new4k }: Props) {
     try {
       const planned = await api<Plan>(`/api/projects/${projectId}/download/plan${ticked ? `?${ticked}` : ""}`);
       // Nothing to make, nothing to pay: no question.
-      if (planned.new4k === 0) save4k();
+      if (planned.new4k === 0) await saveZip("size=4k");
       else setPlan(planned);
     } catch (error) {
       setFailure(`The 4K download could not be prepared. ${error instanceof Error ? error.message : String(error)}`);
@@ -58,7 +71,7 @@ export function DownloadAllBar({ projectId, views, all, new4k }: Props) {
     setFailure("");
     try {
       await api(`/api/projects/${projectId}/download`, { method: "POST", json: { size: "4k", confirmedNew4k: confirmed.new4k, ...(all ? {} : { views }) } });
-      save4k();
+      await saveZip("size=4k");
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error));
     } finally {
@@ -90,6 +103,11 @@ export function DownloadAllBar({ projectId, views, all, new4k }: Props) {
           <a
             href={download(ticked)}
             download
+            onClick={(event) => {
+              event.preventDefault();
+              setFailure("");
+              void saveZip("");
+            }}
             title="One zip of the chosen renders at working size, with a text file of the notes on each"
             className={cx(control, "border border-line-strong bg-surface text-ink hover:bg-sunken")}
           >
