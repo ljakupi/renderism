@@ -223,7 +223,7 @@ Measured (browser tests, `e2e/deliver.spec.ts`, image model stubbed, `next dev`)
 Known limits:
 - The page keeps the 30 newest jobs (`keepJobs`): a 4K file still being made after 30 newer jobs started (a large batch of renders) no longer shows as being made after a reload or on coming back to Deliver. Pressing again joins the same request on the server, so it is charged once.
 - The working-size download is the browser copy (JPEG, quality 88), which is the working size because it is capped at 2048 px and working size is about 1400 px; the PNG the model returned is not offered.
-- One view's downloads still save under the stored file names, not the readable ones.
+- One view's downloads saved under the stored file names until #87 (below).
 
 ## Shot list (#39, 2026-12-13)
 
@@ -388,6 +388,17 @@ Not done here: no paid run. By the owner's decision the stubbed tests stand for 
 Known limits:
 - The agent-mode estimate is a round figure ($1.20 per two views), not a measurement.
 - Renders made before this change have no stored request; for those, agent mode records none.
+
+## Readable names on a single download (#87, 2026-12-15)
+
+What exists:
+- **Route**: `GET /api/projects/[id]/renders?render=<relPath>[&size=working|4k]` serves one render as a download (`Content-Disposition: attachment`, the ASCII name in `filename`, the full one in `filename*`, no caching since the name follows the view's). The name is the zip's without its place in the list: `<view name as file words>-v<version>.png`, `...-v<version>-4k<4K file's extension>` (`downloadName` in `packages/render/src/file-names.ts`, now also used by the zip; `singleDownload` in `packages/render/src/single-download.ts` finds the file, the view's current name and the render's place among its view's versions). A render whose view is gone is named after its original's file. A GET makes and charges nothing: in 4K before the 4K version is made it is a 409 with a sentence. A render that is not one of the project's (unknown path, another project's, an input) is a 404; a missing `render` or another `size` a 400.
+- **One view**: "Download", "Download 4K" (once made, and right after it is made) and the rail's Download link to that route, so the browser saves `street-side-v2.png` and `street-side-v2-4k.png`. A renamed view downloads under its new name.
+
+Measured: 12 unit tests (`apps/web/test/single-download.test.ts`) and the browser test `e2e/single-download.spec.ts` (1), free, image model stubbed.
+
+Known limits:
+- Deliver's rows are unchanged: they still save the working-size JPEG under the names of `downloadNames` (with a number for a name two rows share), not through this route.
 
 ## Next
 Groundwork that is still open (the reference photographs, the live cost check; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
