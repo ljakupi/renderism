@@ -70,7 +70,7 @@ const notAControl = (name: RegExp) => new RegExp(`^(?!.*\\b(?:rename|move|leave|
 const viewItem = (page: Page, name: RegExp) => viewsPanel(page).getByRole("link", { name: notAControl(name) }).or(viewsPanel(page).getByRole("button", { name: notAControl(name) }));
 const railTool = (page: Page, name: RegExp) => page.getByRole("toolbar").getByRole("button", { name });
 const assistant = (page: Page) => page.getByRole("complementary", { name: "Assistant" });
-const messageBox = (page: Page) => page.getByRole("textbox", { name: "Message to the agent" });
+const messageBox = (page: Page) => page.getByRole("textbox", { name: "Message to the assistant" });
 const removeChip = (page: Page) => assistant(page).getByRole("button", { name: /^remove\b/i });
 const renderImage = (page: Page) => canvas(page).getByRole("img", { name: /^Render\b/ }).filter({ visible: true }).first();
 const originalImage = (page: Page) => canvas(page).getByRole("img", { name: /^Original\b/ }).filter({ visible: true }).first();
