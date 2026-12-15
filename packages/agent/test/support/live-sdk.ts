@@ -24,8 +24,15 @@ export const replyStarts = (id: string, inputUsd: number) =>
   ({ ...base, type: "stream_event", event: { type: "message_start", message: { id, usage: { input_tokens: inputTokens(inputUsd), output_tokens: 0 } } } });
 /** The reply ends: its output is counted. */
 export const replyEnds = (outputUsd: number) => ({ ...base, type: "stream_event", event: { type: "message_delta", usage: { output_tokens: outputTokens(outputUsd) } } });
-export const turnEnds = (sdkTotalUsd: number, subtype = "success") =>
-  ({ ...base, type: "result", subtype, total_cost_usd: sdkTotalUsd, num_turns: 1, duration_ms: 5, is_error: subtype !== "success", result: "" });
+/**
+ * The turn's result. After one that is an error the SDK also throws, when its process exits (the script
+ * does that itself: errorResult). A request that failed at the API ends with subtype "success" and is_error true.
+ */
+export const turnEnds = (sdkTotalUsd: number, subtype = "success", isError = subtype !== "success") =>
+  ({ ...base, type: "result", subtype, total_cost_usd: sdkTotalUsd, num_turns: 1, duration_ms: 5, is_error: isError, result: "" });
+
+/** What the SDK (0.3.341) throws after an error result. */
+export const errorResult = (text: string) => new Error(`Claude Code returned an error result: ${text}`);
 
 export type Turn = { callTool: (name: string, input: unknown) => Promise<{ isError?: boolean }> };
 export type Script = (turn: Turn) => AsyncGenerator<unknown>;

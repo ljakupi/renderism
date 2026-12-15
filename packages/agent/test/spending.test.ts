@@ -16,7 +16,7 @@
 //     ends of the range in dollars with two decimals.
 //
 // Whole turns run with the SDK replaced (./support/live-sdk.ts) and the image model's service stubbed.
-import { replyEnds, replyStarts, scriptTurn, turnEnds, type Script } from "./support/live-sdk.ts";
+import { errorResult, replyEnds, replyStarts, scriptTurn, turnEnds, type Script } from "./support/live-sdk.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -310,6 +310,92 @@ test("a turn started again in a project with little budget left may spend all th
   near(closing(id)?.data.cost?.totalUsd, 1, "the turn");
 });
 
+/** A turn that costs $0.30 and is stopped while the image model is making its image, which arrives afterwards. */
+async function stopDuringRender(id: string, source: string) {
+  const answer = globalThis.fetch;
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => (arrive = resolve));
+  let asked = () => {};
+  const requested = new Promise<void>((resolve) => (asked = resolve));
+  globalThis.fetch = async (...args) => {
+    asked();
+    await arrived;
+    return answer(...args);
+  };
+  try {
+    await runTurn(id, async function* ({ callTool }) {
+      yield replyStarts("reply-1", 0.1);
+      yield replyEnds(0.2);
+      void callTool("render_view", render(source));
+      await requested;
+      stopAgentTurn(id);
+      yield replyStarts("reply-2", 0);
+    });
+    arrive();
+    await Promise.all(core.listJobs(id).map((job) => core.waitForJob(job.id)));
+  } finally {
+    globalThis.fetch = answer;
+  }
+}
+
+/** The closing messages of the project's turns, oldest first, each with the total it states. */
+const closingTotals = (projectId: string) =>
+  core.listMessages(projectId).filter((message) => message.kind === "result").map((message) => message.data.cost?.totalUsd.toFixed(4));
+
+for (const [how, subtype, text] of [
+  ["fails while it runs", "error_during_execution", "API Error 500"],
+  ["reaches its last step", "error_max_turns", "Reached maximum number of turns (60)"],
+  ["fails at the API", "success", "API Error: 529 overloaded"],
+] as const) {
+  test(`a turn that ${how}, which the SDK reports as an error result and then throws, has exactly one closing line`, async () => {
+    const id = newProject();
+    await runTurn(id, async function* () {
+      yield replyStarts("reply-1", 0.1);
+      yield replyEnds(0.2);
+      yield turnEnds(0.3, subtype, true);
+      throw errorResult(text);
+    });
+    assertChargedOnce(id, 0.3);
+    assert.deepEqual(closingTotals(id), ["0.3000"]);
+  });
+}
+
+/** The next turn's first attempt: its conversation is lost, reported as the SDK does, before it cost anything. */
+const scriptLostConversation = () =>
+  scriptTurn(async function* () {
+    yield turnEnds(0, "error_during_execution");
+    throw errorResult(CONVERSATION_LOST);
+  });
+
+test("a turn started again after the SDK reported the lost conversation as an error result has one closing line, after its reply, with the ledger's total", async () => {
+  const id = newProject();
+  core.setAgentSessionId(id, "gone");
+  scriptLostConversation();
+  await runTurn(id, async function* () {
+    yield replyStarts("reply-again", 0.1);
+    yield { type: "assistant", parent_tool_use_id: null, message: { id: "reply-again", content: [{ type: "text", text: "Done." }] } };
+    yield replyEnds(0.2);
+    yield turnEnds(0.3);
+  });
+  assert.deepEqual(errors(id), []);
+  assertChargedOnce(id, 0.3);
+  assert.deepEqual(closingTotals(id), ["0.3000"]);
+  assert.deepEqual(core.listMessages(id).map((message) => message.kind).slice(-2), ["text", "result"]);
+});
+
+test("a turn started again, then stopped while an image is made: its one closing line holds the ledger's total once the image arrives", async () => {
+  const id = newProject();
+  const source = addView(id);
+  core.setAgentSessionId(id, "gone");
+  scriptLostConversation();
+  await stopDuringRender(id, source);
+  const charged = core.costSummary(id).spentUsd;
+  near(charged, 0.3 + IMAGE_USD, "the ledger");
+  near(closing(id)?.data.cost?.totalUsd, charged, "the line of the stopped turn");
+  assert.equal(closing(id)?.data.cost?.images, 1);
+  assert.equal(closingTotals(id).length, 1, "closing lines of the one turn");
+});
+
 test("an image the assistant renders belongs to its request and its view, and the line under the reply gives assistant, images and total from the ledger", async () => {
   const id = newProject();
   const source = addView(id);
@@ -358,31 +444,7 @@ test("the line under a reply with no new images still gives the assistant's cost
 
 test("an image still being made when the user stops is charged to its request once it arrives, in the overview and in the line", async () => {
   const id = newProject();
-  const source = addView(id);
-  const answer = globalThis.fetch;
-  let arrive = () => {};
-  const arrived = new Promise<void>((resolve) => (arrive = resolve));
-  let asked = () => {};
-  const requested = new Promise<void>((resolve) => (asked = resolve));
-  globalThis.fetch = async (...args) => {
-    asked();
-    await arrived;
-    return answer(...args);
-  };
-  try {
-    await runTurn(id, async function* ({ callTool }) {
-      yield replyStarts("reply-1", 0.1);
-      yield replyEnds(0.2);
-      void callTool("render_view", render(source));
-      await requested;
-      stopAgentTurn(id);
-      yield replyStarts("reply-2", 0);
-    });
-    arrive();
-    await Promise.all(core.listJobs(id).map((job) => core.waitForJob(job.id)));
-  } finally {
-    globalThis.fetch = answer;
-  }
+  await stopDuringRender(id, addView(id));
   const charged = core.costSummary(id).spentUsd;
   const request = core.spendingOverview(id).requests[0];
   near(request?.totalUsd, charged, "the request holds all that was charged");
@@ -431,6 +493,24 @@ test("a running request is no history for the estimate until it has ended", asyn
   assert.deepEqual(errors(id), []);
   assert.equal(whileRunning, "fixed");
   assert.equal(core.estimateRequest(7).basis, "history");
+});
+
+test("requests that failed at the API are no history for the estimate, though the SDK calls their result a success", async () => {
+  for (let request = 0; request < 5; request++) {
+    const id = newProject();
+    await runTurn(id, async function* () {
+      const turnId = core.listMessages(id).find((message) => message.role === "user")!.id;
+      for (let i = 0; i < 6; i++) core.addCost(id, { provider: "gemini", kind: "render", amountUsd: 0.05, turnId, view: `inputs/view-${i}.png` });
+      yield replyStarts("reply-1", 0.05);
+      yield replyEnds(0.05);
+      yield turnEnds(0.1, "success", true);
+      throw errorResult("API Error: 529 overloaded");
+    });
+  }
+  const { basis, usd } = core.estimateRequest(6);
+  assert.deepEqual([basis, usd.toFixed(4)], ["fixed", (6 * core.AGENT_USD_PER_VIEW).toFixed(4)], "five failed requests");
+  for (const total of [4, 5, 6, 7, 8]) pastRequest(6, total);
+  near(core.estimateRequest(6).usd, 6, "the median of the five that were finished");
 });
 
 test("the assistant is given the app's estimate for rendering the included views, its own work counted", () => {
