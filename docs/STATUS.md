@@ -33,7 +33,7 @@ What exists:
 - **Render brief:** per project, a scene part (materials per element) and a look part (from the style references). Shown in the app and editable there; every render prompt includes it.
 - **Correctness:** the agent compares each render with its source and corrects it up to twice; a structure check (edge similarity plus a colour-region test) points it at suspect parts of the frame.
 - **Renders gallery:** one card per view, versions kept, original/render compare slider, download, caveats written by the agent, "Create renders" button that starts the whole run.
-- **Costs:** each render and upscale is written to the ledger and counted against the budget, at estimated prices ($0.05 per 2K image, $0.11 per 4K) until real billed figures replace them.
+- **Costs:** each render and upscale is written to the ledger and counted against the budget, at the cost worked out from the token counts of each call (#46, see "Real image prices").
 
 Checked in the app at the time: gallery, compare slider, version strip, notes, 4K download link, brief editing, switching start mode; production build passes. The results of the trial runs were removed on 2026-12-13 (see "Testing starts again from nothing" below).
 
@@ -51,7 +51,7 @@ Known limits:
 Asked for by the owner after the first renders: something that two views share could look different in each, the modelling program's stand-in trees survived into a render, and renders should be made small while iterating, with 4K only on request. None of this was in the plan; it is described in section 2 of the plan (and in sections 4.8 and 4.9 of the first plan, `archive/PLAN-v1.md`).
 
 What changed:
-- **Working size.** Every render is 1K (about 1400 px wide), about 16 s and an estimated $0.03. The agent has no upscale tool any more.
+- **Working size.** Every render is 1K (about 1400 px wide), about 16 s and an estimated $0.05 (more with reference images, see "Real image prices"). The agent has no upscale tool any more.
 - **4K on request.** A "Download 4K" button on each render makes the 4K version (about half a minute, estimated $0.11), stores it and downloads it; later downloads use the stored file. Two clicks share one job; the budget is checked first.
 - **View map.** Before anything is rendered the agent works out where each camera stands and lists every element that more than one view shows, with its place in each frame. Saved with the brief (`brief_views`, migration 3) and shown in the app under "Views and shared elements".
 - **Scene brief covers the site.** Neighbours (material, and joints or none), trees (species, size, crown), vehicles and furniture each get one definite appearance. The fixed render rules now forbid invented joints, panels and openings on plain surfaces, and say that trees, cars and furniture in a model view are stand-ins to be replaced by the real thing in the same place.
@@ -265,7 +265,7 @@ What exists:
 Measured: unit tests (core 45, render 45, agent 34, web 190, evals 58, blender 5, all passing) and the full browser test (160 passed in 6.7 min), all free (image model and agent stubbed). Looked at in the running app at 1440 px on the sample building with the stand-in agent: Render with an approved and a to-review view, One view with the note open, the 4K question, Deliver in two parts, and a "needs changes" round trip back to "to review".
 
 Known limits:
-- A real "needs changes" round trip with the real agent and image model (about $0.03) has not been run.
+- A real "needs changes" round trip with the real agent and image model (about $0.05) has not been run.
 - Approve shows as done from the click until the page's state says so; if the event stream is down at that moment the button stays busy until it reconnects.
 - From "Approved" the only way back is "Needs changes" (or a new render, or another version); there is no plain "undo approval".
 - The chat transcript now orders messages written in the same millisecond by the order they were written (rowid), not by their random id.
@@ -273,7 +273,7 @@ Known limits:
 ## Prices in one place, One view's follow said and without a flash (#96, 2026-12-14)
 
 What exists:
-- **The working-size price is defined once**: `PRICE_RENDER_USD` ($0.03) in `packages/core/src/estimates.ts`, next to `PRICE_4K_USD`. The image model's price table (`ESTIMATED_PRICE_USD["1K"]`) reads it, so the ledger row of a render uses it; the page states it through `renderPrice(count)` in `apps/web/lib/deliver.ts` (the note of "Needs changes"). The copy in `review-actions.tsx` is gone. The prices themselves are unchanged.
+- **The working-size price is defined once**: `PRICE_RENDER_USD` (about $0.05 since #46) in `packages/core/src/estimates.ts`, next to `PRICE_4K_USD`. The image model's price table (`ESTIMATED_PRICE_USD["1K"]`) reads it; the page states it through `renderPrice(count)` in `apps/web/lib/deliver.ts` (the note of "Needs changes"). The copy in `review-actions.tsx` is gone. The prices themselves are unchanged.
 - **The browser specs read the 4K price** from `@renderism/core/estimates` (`deliver.spec.ts`, `download-all.spec.ts`); a unit test guards that no spec writes `0.11`.
 - **One view moves in the same render that brings the new render** (`useFollowNewRender` in `apps/web/lib/follow-new-render.ts`, React's pattern for information from previous renders, around `followNewRender`): the version to show is decided while rendering, and the address is replaced afterwards. Before, with the version named in the address, "Version 2 of 3" (the old version, the new count) was painted for a frame before "Version 3 of 3".
 - **A quiet note** after the version line, "· New version n is ready" in `ink`, no motion, also announced politely to screen readers. It stays while that version is shown and goes when the user shows another version or view.
@@ -335,7 +335,7 @@ Known limits: on a touch screen the row controls always show, over the end of th
 
 ## The 4K price in one place (#85, 2026-12-14)
 
-What exists: the price of one 4K version is defined once, `PRICE_4K_USD` in `packages/core/src/estimates.ts` (browser-safe, also exported from `@renderism/core`). The image model's price table (`ESTIMATED_PRICE_USD` in `packages/render/src/nano-banana.ts`) reads it, so the ledger row of a 4K version, its budget check and the plan of "Download all in 4K" all use it; the page states it through `fourKPrice(count)` in `apps/web/lib/deliver.ts` ("Download 4K", the 4K note of Review, Deliver's rows and the footer of Download all). The copies in `apps/web/components/renders.tsx` are gone; `PRICE_4K` there is now `fourKPrice(1)`. The price itself is unchanged.
+What exists: the price of one 4K version is defined once, `PRICE_4K_USD` in `packages/core/src/estimates.ts` (browser-safe, also exported from `@renderism/core`). The image model's price table (`ESTIMATED_PRICE_USD` in `packages/render/src/nano-banana.ts`) reads it, so the budget check of a 4K version and the plan of "Download all in 4K" all use it; the page states it through `fourKPrice(count)` in `apps/web/lib/deliver.ts` ("Download 4K", the 4K note of Review, Deliver's rows and the footer of Download all). The copies in `apps/web/components/renders.tsx` are gone; `PRICE_4K` there is now `fourKPrice(1)`. The price itself is unchanged.
 
 Measured: unit tests, free, image model stubbed (core 2, web 4): the plan route's price equals the one 4K charge the ledger records, and the page's price for one and for three new 4K versions equals the definition and the plan.
 
@@ -499,6 +499,21 @@ Measured: every item is within the budget. The first image in the viewer went fr
 Known limits:
 - On a Mac very busy with other work (load average above 100) most openings of the gallery took more than its budget of 2 seconds.
 - The check covers Render with the assistant open. Model, Look and Deliver are not measured.
+
+## Real image prices (#46, 2026-12-15)
+
+What exists:
+- **The cost of an image call comes from its token counts** (`imageUsageCost` in `packages/core/src/image-cost.ts`): input, thinking and text, and the output image, each at its list price. The prices are in one table, `IMAGE_PRICES` in `packages/core/src/image-prices.ts`, with the address and the date they were read ($1.50, $7.50 and $30.00 per million tokens). A model without a price is refused.
+- **The ledger** holds that cost with the counts, for renders and 4K versions. Without readable counts it holds the estimate, marked `estimated`. An answer without a picture is recorded too when its counts show billed tokens; the job still fails with its message.
+- **Earlier rows** with stored counts are corrected once, by a migration, when the app first opens the database; the figure they held stays in the row as `earlierUsd`. Restart a running app to apply it. Projects show a higher spend afterwards, and one near its budget can turn out to be over it.
+- **The estimate before a render** (`renderEstimateUsd` in `packages/core/src/estimates.ts`) covers the source view, the text, the thinking and the picture ($0.050), and $0.0017 more for each reference image. The budget check uses it with the images of that render. The page and the assistant's instructions say "about $0.05".
+
+Measured: unit tests, free, image model stubbed. A stored render of 2026-12-13 (6,256 input, 1,218 thinking, 1,120 output image tokens) costs $0.0521 instead of the $0.03 recorded.
+
+Known limits:
+- Not yet compared with a Google bill: the owner does that for one day with at least 20 images. The figures are list prices, without tax or credits.
+- The price stated and checked for a 4K version is still $0.11; from the list prices a call costs about $0.115, which is what the ledger records.
+- The benchmark's cost question, and the cost per render in its results, use the estimate without reference images; the image cost of an agent run comes from the ledger.
 
 ## Next
 Groundwork that is still open (the reference photographs, the live cost check; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
