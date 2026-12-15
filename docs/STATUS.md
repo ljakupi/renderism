@@ -462,5 +462,20 @@ Known limits:
 - A step refused because the turn is about one view only has no sentence of its own: its row says that it stopped without giving a reason.
 - The project form (description and style notes) still says "the agent".
 
+## The app stays fast with many renders (#55, 2026-12-15)
+
+What exists:
+- **A budget and its check**: `corepack pnpm --filter @renderism/web test:perf` (`apps/web/perf`) measures nine items on the production build and fails when one is over. Free, run by hand. The figures, how each is measured and what each change moved are in `docs/ui-performance.md`.
+- **A heavy project**: `RENDERISM_DATA_DIR=<a folder> node evals/seed-heavy.ts` makes 20 views with 6 versions each, ten 4K files, 300 messages and 200 tool events, without calling anything.
+- **Live state by piece** (`useLive` in `apps/web/lib/live.ts`): a part of the screen names the piece of the project's state it shows and is drawn again only when that piece changes. The reducer keeps every list and record whose content did not change.
+- **One view opens at once**: with the tile's small file, then the browser copy, and the 4K file only when zoomed in (`viewerFiles`). Its code is fetched while the page rests in Render.
+- **Chat**: pictures load as thumbnails when scrolled to; messages out of sight are not laid out.
+
+Measured: every item is within the budget. The first image in the viewer went from 399 to 66 ms; a turn's chat events and a render's progress draw nothing again outside their own part (875 and 616 components before); the page loads 0.37 MB of images on opening instead of 32.5.
+
+Known limits:
+- On a Mac busy with other work (load average above 100) the gallery takes 2 seconds and more, which is over its budget.
+- The check covers Render with the assistant open. Model, Look and Deliver are not measured.
+
 ## Next
 Groundwork that is still open (the reference photographs, the live cost check; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
