@@ -256,10 +256,23 @@ Known limits:
 - From "Approved" the only way back is "Needs changes" (or a new render, or another version); there is no plain "undo approval".
 - The chat transcript now orders messages written in the same millisecond by the order they were written (rowid), not by their random id.
 
+## Prices in one place, One view's follow said and without a flash (#96, 2026-12-14)
+
+What exists:
+- **The working-size price is defined once**: `PRICE_RENDER_USD` ($0.03) in `packages/core/src/estimates.ts`, next to `PRICE_4K_USD`. The image model's price table (`ESTIMATED_PRICE_USD["1K"]`) reads it, so the ledger row of a render uses it; the page states it through `renderPrice(count)` in `apps/web/lib/deliver.ts` (the note of "Needs changes"). The copy in `review-actions.tsx` is gone. The prices themselves are unchanged.
+- **The browser specs read the 4K price** from `@renderism/core/estimates` (`deliver.spec.ts`, `download-all.spec.ts`); a unit test guards that no spec writes `0.11`.
+- **One view moves in the same render that brings the new render** (`useFollowNewRender` in `apps/web/lib/follow-new-render.ts`, React's pattern for information from previous renders, around `followNewRender`): the version to show is decided while rendering, and the address is replaced afterwards. Before, with the version named in the address, "Version 2 of 3" (the old version, the new count) was painted for a frame before "Version 3 of 3".
+- **A quiet note** after the version line, "· New version n is ready" in `ink`, no motion, also announced politely to screen readers. It stays while that version is shown and goes when the user shows another version or view.
+
+Measured: unit tests, free, image model stubbed (core 3, web 6): the page's price for one and two renders equals the ledger's charges. In the running app (stand-in agent and image model, sample building), the version line and the picture's file were recorded every animation frame while a new render arrived in One view at `version=<n>`: before the change the frames went "Version 2 of 2", "Version 2 of 3", "Version 3 of 3"; after it, "Version 3 of 3", "Version 4 of 4 · New version 4 is ready", with no frame of the old version under the new count.
+
+Known limits:
+- As for any change of version, the old picture stays on screen while the new file is decoded (a few frames), under the new version's line; it is not shown again once the new one has been painted.
+
 ## One view follows a new render (#86, 2026-12-14)
 
 What exists:
-- When One view shows the chosen version of a view (the address names it, or no version) and a new render of that view arrives and becomes the chosen one (the newest, or the one the assistant marks final), the screen and the address move to it; the address is replaced, not a new step in the history. A user looking at any other version stays on it, and so does everyone when the new render does not become the chosen one, when another existing version becomes the chosen one, or when a render's record only changes (a 4K file made). The decision is `followNewRender` in `apps/web/lib/render-states.ts`; `components/workspace.tsx` compares the view's renders with those it last saw and calls it.
+- When One view shows the chosen version of a view (the address names it, or no version) and a new render of that view arrives and becomes the chosen one (the newest, or the one the assistant marks final), the screen and the address move to it; the address is replaced, not a new step in the history. A user looking at any other version stays on it, and so does everyone when the new render does not become the chosen one, when another existing version becomes the chosen one, or when a render's record only changes (a 4K file made). The decision is `followNewRender` in `apps/web/lib/render-states.ts`; `components/workspace.tsx` compares the view's renders with those it last saw and calls it (since #96 through `useFollowNewRender`, during render).
 
 Measured: unit tests `apps/web/test/follow-new-render.test.ts` (9) and the browser test `e2e/follow-new-render.spec.ts` (2), free (image model and agent stubbed).
 
@@ -290,7 +303,7 @@ What exists: the price of one 4K version is defined once, `PRICE_4K_USD` in `pac
 
 Measured: unit tests, free, image model stubbed (core 2, web 4): the plan route's price equals the one 4K charge the ledger records, and the page's price for one and for three new 4K versions equals the definition and the plan.
 
-Known limits: the price of a working-size render the page states before a note asks for a new one (`PRICE_RENDER` in `review-actions.tsx`, $0.03) is still a copy of `ESTIMATED_PRICE_USD["1K"]`.
+Known limits: none left for the prices; the working-size price was given one definition by #96.
 
 ## Browser tests pruned to flows (#82, 2026-12-14)
 
