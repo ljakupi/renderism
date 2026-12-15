@@ -2,7 +2,14 @@
 //
 // The app under test runs with the image model and the agent stubbed (see playwright.config.ts):
 // a render is a tinted copy of its view, and "Create renders" runs a fixed sequence of tool calls
-// (write the brief, render each view). Nothing costs money and nothing leaves this machine.
+// (write the brief, render each view). Nothing costs money.
+//
+// What the network guard covers (support/offline.mjs, loaded into every Node process of the app):
+// the connections the app's Node code opens. One to another host is refused and logged; Next's dev
+// server tries registry.npmjs.org once per run, and is refused. What it does not cover: connections
+// opened by native code (Turbopack, for example fetching web fonts), which it neither sees nor
+// refuses; the unit test apps/web/test/no-google-fonts.test.ts covers the one the app is known to
+// make. The browser's own requests to other hosts are refused separately, by the fixture below.
 //
 // Adding a test for a new interface criterion takes a few lines:
 //
@@ -15,9 +22,7 @@
 //   });
 //
 // Every test also fails on an uncaught error or a console error in the page, and checks, when it
-// ends, that the app's Node code made no connection to Anthropic or Google. Connections made by
-// native code (Turbopack, for example fetching web fonts) are not visible to that guard; the
-// unit test apps/web/test/no-google-fonts.test.ts covers the one the app is known to make.
+// ends, that the guard saw no attempt to reach Anthropic or Google.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,7 +45,7 @@ const runDir = () => {
 /** Hosts of the paid services. A connection attempt to any of them fails the test. */
 const PAID_SERVICE = /(^|\.)(anthropic\.com|claude\.ai|claude\.com|googleapis\.com|google\.com)$/i;
 
-/** What the app's processes tried to reach outside this machine (all of it was refused). */
+/** What the app's Node code tried to reach outside this machine (all of it was refused). Native code is not seen. */
 export function outsideConnections(): { guardLoaded: boolean; hosts: string[] } {
   const file = join(runDir(), "network.log");
   const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];

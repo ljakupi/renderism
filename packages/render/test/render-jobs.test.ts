@@ -2,16 +2,21 @@
 // model client to the render job; the app passes none and must keep the real one. No paid call: there is no key,
 // so the real client refuses before any request is made.
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import sharp from "sharp";
 
-process.env.RENDERISM_DATA_DIR = mkdtempSync(join(tmpdir(), "renderism-render-jobs-"));
+const dir = mkdtempSync(join(tmpdir(), "renderism-render-jobs-"));
+process.env.RENDERISM_DATA_DIR = dir;
 delete process.env.GEMINI_API_KEY;
 const core = await import("@renderism/core");
 const { registerRenderJobs, renderView, WORKING_SIZE } = await import("../src/index.ts");
+after(() => {
+  core.closeDb();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 test("regression guard: registerRenderJobs uses the image model client it is given, and the real one when none is given", async () => {
   const project = core.createProject({ title: "Render jobs" });

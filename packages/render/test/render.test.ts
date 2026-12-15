@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import sharp from "sharp";
 
 const dir = mkdtempSync(join(tmpdir(), "rfy-render-"));
 process.env.RENDERISM_DATA_DIR = dir;
 const core = await import("@renderism/core");
 const { buildRenderText, compareStructure, encodeImage, imagePath, imageSize, setFinalRender, webCopyPath } = await import("../src/index.ts");
+after(() => {
+  core.closeDb();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 /** A flat "building": sky, a wall with two windows, and a ground strip in `ground` colour. */
 async function drawing(file: string, opts: { ground: string; windows?: number; shift?: number; noise?: boolean }) {

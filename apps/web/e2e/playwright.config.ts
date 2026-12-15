@@ -1,6 +1,7 @@
 // The browser test of the whole flow (issue #45): `corepack pnpm --filter @renderism/web test:e2e`.
 // It starts the app on its own port, with a temporary data folder, the image model and the agent
-// replaced by stubs, no API keys, and every outside connection refused and logged.
+// replaced by stubs, no API keys, and every outside connection of its Node code refused and logged
+// (support/harness.ts says what that covers).
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -12,12 +13,13 @@ const webDir = resolve(e2eDir, "..");
 
 // Playwright loads this file in its runner and again in each worker; the runner makes the folder
 // and the workers inherit it through the environment.
-if (!process.env.RENDERISM_E2E_DIR) {
-  process.env.RENDERISM_E2E_DIR = mkdtempSync(join(tmpdir(), "renderism-e2e-"));
-  mkdirSync(join(process.env.RENDERISM_E2E_DIR, "data"), { recursive: true });
-  writeFileSync(join(process.env.RENDERISM_E2E_DIR, "network.log"), "");
+const given = process.env.RENDERISM_E2E_DIR;
+const runDir = given || mkdtempSync(join(tmpdir(), "renderism-e2e-"));
+if (!given) {
+  process.env.RENDERISM_E2E_DIR = runDir;
+  mkdirSync(join(runDir, "data"), { recursive: true });
+  writeFileSync(join(runDir, "network.log"), "");
 }
-const runDir = process.env.RENDERISM_E2E_DIR;
 const port = Number(process.env.RENDERISM_E2E_PORT ?? 3245);
 const baseURL = `http://127.0.0.1:${port}`;
 
@@ -31,7 +33,8 @@ export default defineConfig({
   retries: 0,
   timeout: 120_000,
   expect: { timeout: 30_000 },
-  reporter: [["list"]],
+  // A folder made here is removed after a passing run and kept after a failure; one that was given is left alone.
+  reporter: [["list"], ...(given ? [] : [["./support/run-folder.ts", { dir: runDir }] as [string, unknown]])],
   use: {
     baseURL,
     acceptDownloads: true,

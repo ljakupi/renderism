@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-const dir = mkdtempSync(join(tmpdir(), "renderism-blender-"));
+// Short names: the worker's socket is in the temporary folder too, and its path is limited to about 100 characters.
+const dir = mkdtempSync(join(tmpdir(), "rfb-"));
 process.env.RENDERISM_DATA_DIR = dir;
+// A Blender that is stopped leaves its own temporary folder behind: it goes in this one, removed with it.
+process.env.TMPDIR = dir;
 const core = await import("@renderism/core");
 const { blenderWorker, registerBlenderJobs, sceneExec, sceneInfo, scenePreview } = await import("../src/index.ts");
 registerBlenderJobs();
@@ -13,7 +16,7 @@ const project = core.createProject({ title: "Worker test" });
 after(async () => {
   await blenderWorker().stop();
   core.closeDb();
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 const BOX_ROOM = `

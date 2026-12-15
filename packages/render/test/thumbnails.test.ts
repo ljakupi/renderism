@@ -3,10 +3,10 @@
 // remade, and removed with its view. The sizes are one short fixed list; the views panel's is
 // 104 x 72 px (its 52 x 36 px box at twice its size).
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 
@@ -14,6 +14,10 @@ const dir = mkdtempSync(join(tmpdir(), "renderism-thumbs-"));
 process.env.RENDERISM_DATA_DIR = dir;
 const core = await import("@renderism/core");
 const { ensureThumbnail, THUMBNAIL_SIZES } = await import("../src/index.ts");
+after(() => {
+  core.closeDb();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 /** The sample building's street-side view (evals/fixtures/sample-building), 1480 x 740. */
 const STREET_SIDE = fileURLToPath(new URL("../../../evals/fixtures/sample-building/views/street-side.jpg", import.meta.url));

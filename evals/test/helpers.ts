@@ -1,6 +1,6 @@
 // Shared helpers for the benchmark tests. No paid call anywhere: the image model and the agent are stubs.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -15,21 +15,32 @@ export const sharp: any = createRequire(join(repoRoot, "packages/render/package.
 /** A fixed clock for the run folder's date. */
 export const NOW = new Date("2026-12-12T12:00:00Z");
 
+// The temporary folders of this test file: removed when it passed, kept for inspection when it failed.
+const madeFolders: string[] = [];
+process.once("exit", (code) => {
+  if (code === 0) for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+
+/** A fresh temporary folder, removed when the test file has passed. */
+export function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeFolders.push(dir);
+  return dir;
+}
+
 /**
  * Points the data folder at a fresh temporary directory, points the owner's local folder (in place of
  * evals/local) at an empty temporary one, and removes any API key. Call before importing @renderism/core or
  * anything under evals/.
  */
 export function isolate(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = tempDir(prefix);
   process.env.RENDERISM_DATA_DIR = dir;
-  process.env.RENDERISM_EVALS_LOCAL = mkdtempSync(join(tmpdir(), `${prefix}local-`));
+  process.env.RENDERISM_EVALS_LOCAL = tempDir(`${prefix}local-`);
   delete process.env.GEMINI_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;
   return dir;
 }
-
-export const tempDir = (prefix: string) => mkdtempSync(join(tmpdir(), prefix));
 
 export type StubImage = { data: string; mimeType: string; width: number; height: number };
 export type StubCall = { texts: string[]; images: StubImage[]; size: string | undefined };

@@ -13,11 +13,11 @@
 // "A database made before this issue" is built here as it was: the three migrations that existed
 // before this issue, applied with node:sqlite, and user_version 3. Only then is @renderism/core loaded.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 
@@ -93,6 +93,10 @@ const OLD_ROWS = [
 
 const core = await import("@renderism/core");
 const render = await import("../src/index.ts");
+after(() => {
+  core.closeDb();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 /** The sample building's street-side view (evals/fixtures/sample-building), 1480 x 740. */
 const STREET_SIDE = fileURLToPath(new URL("../../../evals/fixtures/sample-building/views/street-side.jpg", import.meta.url));
