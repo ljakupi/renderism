@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { enlarged, sampleView, whiteRoom } from "../../render/test/support/camera-images.ts";
+import { enlarged, sampleView, shifted, whiteRoom } from "../../render/test/support/camera-images.ts";
 import { answerChecks, CHECK_USD, type Reported } from "./support/checker-service.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-check-render-"));
@@ -61,10 +61,10 @@ async function project(view = sampleView("street-side.jpg")) {
   const source = core.saveInput(id, { filename: "view-one.jpg", mime: "image/jpeg", bytes: view, kind: "snapshot", size: { width: 1480, height: 740 } }).relPath;
   core.ensureProjectDirs(id);
   const png = await sharp(view).resize({ width: 1426 }).removeAlpha().linear(0.5, 0).png({ compressionLevel: 1 }).toBuffer();
-  const addRender = (meta: Record<string, unknown> = {}) => {
+  const addRender = (meta: Record<string, unknown> = {}, bytes = png, jobId?: string) => {
     const relPath = `renders/${(files += 1).toString(16).padStart(8, "0")}.png`;
-    writeFileSync(core.resolveInProject(id, relPath), png);
-    core.addArtifact({ projectId: id, kind: "render", relPath, meta: { source, width: 1426, height: 713, camera: { moved: false, scale: 1, shiftX: 0, shiftY: 0 }, viewNotes: "VIEW-NOTES the assistant's own reading", ...meta } });
+    writeFileSync(core.resolveInProject(id, relPath), bytes);
+    core.addArtifact({ projectId: id, kind: "render", relPath, jobId, meta: { source, width: 1426, height: 713, camera: { moved: false, scale: 1, shiftX: 0, shiftY: 0 }, viewNotes: "VIEW-NOTES the assistant's own reading", ...meta } });
     return relPath;
   };
   return { id, source, addRender, render: addRender() };
@@ -129,6 +129,24 @@ test("the request to the checker holds what the user asked for, word for word, a
   const { text } = requests[0]!;
   for (const part of [...asked, "BRIEF-SCENE walls of pale lime plaster", "BRIEF-LOOK low evening sun from the entrance side"]) assert.ok(text.includes(part), `the request holds "${part}"`);
   for (const part of ["ASSISTANT-REPLY", "VIEW-NOTES", "BRIEF-MAP"]) assert.ok(!text.includes(part), `the request does not hold ${part}`);
+});
+
+test("what the user wrote when answering an approval reaches the checker like their messages, but not the assistant's question or the app's own note", async () => {
+  const requests = answerChecks([]);
+  const { id, render } = await project();
+  const ask = (n: number) => core.createApproval({ projectId: id, title: `QUESTION-${n} May I go on?`, detail: `DETAIL-${n} The render is right.` }).id;
+  core.resolveApproval(ask(1), "approved", "NOTE-ONE Yes, but leave the bench out.");
+  core.resolveApproval(ask(2), "rejected", "NOTE-TWO The stairs should be of oak.");
+  const stopped = new AbortController();
+  const waiting = core.waitForApproval(ask(3), stopped.signal);
+  stopped.abort();
+  const { note: ofTheApp } = await waiting;
+  assert.ok(ofTheApp, "the app closes a question left open with a note of its own");
+  await check(id, render);
+
+  const { text } = requests[0]!;
+  for (const part of ["NOTE-ONE Yes, but leave the bench out.", "NOTE-TWO The stairs should be of oak."]) assert.ok(text.includes(part), `the request holds "${part}"`);
+  for (const part of ["QUESTION-", "DETAIL-", ofTheApp]) assert.ok(!text.includes(part), `the request does not hold "${part}"`);
 });
 
 // --- No wording of one project -------------------------------------------------------------------
@@ -205,6 +223,40 @@ test("an answer that cannot be read is charged, and the render stays unchecked",
   }
 });
 
+test("two checks of the same render at the same time make one call and one charge, and both get the same findings", async () => {
+  const requests = answerChecks([important(1, 1), minor]);
+  const { id, render } = await project();
+  const [one, two] = await Promise.all([check(id, render), check(id, render)]);
+  assert.equal(requests.length, 1, "calls to the checker");
+  assert.equal(checkRows(id).length, 1, "charges");
+  const stored = findings(id, render)!;
+  assert.equal(stored.length, 2);
+  for (const told of [one, two]) for (const finding of stored) assert.ok(told!.includes(finding.id) && told!.includes(finding.renderShows), `told of ${finding.id}`);
+});
+
+const ledgerMeta = (projectId: string) => checkRows(projectId).map((row) => ({ usd: Number(row.amountUsd.toFixed(6)), estimated: JSON.parse(row.meta).estimated === true }));
+
+test("an answer cut off at its length limit is charged for what it used, and the render stays unchecked, also when some findings could be read", async () => {
+  answerChecks([important(1, 1), important(2, 2), minor], { cutOff: true });
+  const { id, render } = await project();
+  const result = await call(id, "check_render", { render });
+  assert.equal(result.failed, true);
+  assert.equal(meta(id, render).check, undefined);
+  assert.deepEqual(ledgerMeta(id), [{ usd: CHECK_USD, estimated: false }]);
+  assert.equal((await call(id, "set_final_render", { render })).failed, true, "it cannot be chosen");
+});
+
+test("an answer that does not say what it used is charged at the estimate, marked as one; its findings count when they can be read in full, not when they are cut off", async () => {
+  for (const cutOff of [false, true]) {
+    answerChecks([important(1, 1)], { usage: null, cutOff });
+    const { id, render } = await project();
+    const result = await call(id, "check_render", { render });
+    assert.equal(result.failed, cutOff, result.text);
+    assert.equal(findings(id, render)?.length, cutOff ? undefined : 1);
+    assert.deepEqual(ledgerMeta(id), [{ usd: PAID_TOOLS.check_render!({ render }), estimated: true }]);
+  }
+});
+
 test("a check that the service refuses is an error, costs nothing, and the render stays unchecked", async () => {
   const requests = answerChecks([], { status: 400 });
   const { id, render } = await project();
@@ -228,6 +280,34 @@ test("a file that is not a render of the project is refused without a call", asy
 
 // --- A render whose camera moved -------------------------------------------------------------------
 
+/** A view with magenta marks far from its centre, where a crop that is not lined up shows them elsewhere. */
+function markedView(): Promise<Buffer> {
+  const marks = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="740">${[[220, 130], [1260, 130], [220, 610], [1260, 610]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="13" fill="#ff00ff"/>`).join("")}</svg>`);
+  return sharp(sampleView("street-side.jpg")).composite([{ input: marks }]).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toBuffer();
+}
+/** The middle of the marks in a crop, as fractions of it. */
+const marksIn = async (image: Buffer) => {
+  const { data, info } = await sharp(image).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  let n = 0, x = 0, y = 0;
+  for (let i = 0; i < info.width * info.height; i++) {
+    if (data[i * 3]! > 170 && data[i * 3 + 1]! < 110 && data[i * 3 + 2]! > 170) { n++; x += i % info.width; y += Math.floor(i / info.width); }
+  }
+  return { share: n / (info.width * info.height), x: x / n / info.width, y: y / n / info.height };
+};
+/** The marks of the view are at the same place in both crops of every pair that shows them whole. */
+async function assertLinedUp(images: Buffer[]) {
+  let compared = 0;
+  for (let i = 0; i < images.length; i += 2) {
+    const [inSource, inRender] = [await marksIn(images[i]!), await marksIn(images[i + 1]!)];
+    // A crop whose edge cuts through a mark has no middle to compare; the same marks whole cover about the same share.
+    if (inSource.share < 0.0005 || Math.abs(inRender.share / inSource.share - 1) > 0.15) continue;
+    compared++;
+    near(inRender.x, inSource.x, 0.04, `pair ${i / 2 + 1}, across`);
+    near(inRender.y, inSource.y, 0.04, `pair ${i / 2 + 1}, down`);
+  }
+  assert.ok(compared >= 2, `pairs with a mark to compare: ${compared}`);
+}
+
 const MOVED = { moved: true, scale: 1.17, shiftX: 0, shiftY: 0 };
 
 test("a render whose camera moved is not checked until it has been made again: the assistant is told to render it again, and nothing is paid", async () => {
@@ -246,9 +326,7 @@ test("a render whose camera moved is not checked until it has been made again: t
 
 test("the second attempt of a render whose camera moved twice is checked, with its crops lined up with the source's", async () => {
   const { id } = core.createProject({ title: "Moved twice" });
-  // Magenta marks on the view, far from its centre, where a crop that is not lined up shows them elsewhere.
-  const marks = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="740">${[[220, 130], [1260, 130], [220, 610], [1260, 610]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="13" fill="#ff00ff"/>`).join("")}</svg>`);
-  const view = await sharp(sampleView("street-side.jpg")).composite([{ input: marks }]).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toBuffer();
+  const view = await markedView();
   const source = core.saveInput(id, { filename: "marked.jpg", mime: "image/jpeg", bytes: view, kind: "snapshot", size: { width: 1480, height: 740 } }).relPath;
   registerRenderJobs({ generate: async () => ({ png: await sharp(await enlarged(view, 1.15)).resize({ width: 1426 }).png().toBuffer(), seconds: 1, usage: null }) });
   const made = await renderView(id, { source });
@@ -258,25 +336,41 @@ test("the second attempt of a render whose camera moved twice is checked, with i
   const requests = answerChecks([]);
   await check(id, made.relPath);
   const { images } = requests[0]!;
-  /** The middle of the marks in a crop, as fractions of it. */
-  const marksIn = async (image: Buffer) => {
-    const { data, info } = await sharp(image).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    let n = 0, x = 0, y = 0;
-    for (let i = 0; i < info.width * info.height; i++) {
-      if (data[i * 3]! > 170 && data[i * 3 + 1]! < 110 && data[i * 3 + 2]! > 170) { n++; x += i % info.width; y += Math.floor(i / info.width); }
-    }
-    return { share: n / (info.width * info.height), x: x / n / info.width, y: y / n / info.height };
-  };
-  let compared = 0;
-  for (let i = 0; i < images.length; i += 2) {
-    const [inSource, inRender] = [await marksIn(images[i]!), await marksIn(images[i + 1]!)];
-    // A crop whose edge cuts through a mark has no middle to compare; the same marks whole cover about the same share.
-    if (inSource.share < 0.0005 || Math.abs(inRender.share / inSource.share - 1) > 0.15) continue;
-    compared++;
-    near(inRender.x, inSource.x, 0.04, `pair ${i / 2 + 1}, across`);
-    near(inRender.y, inSource.y, 0.04, `pair ${i / 2 + 1}, down`);
+  await assertLinedUp(images);
+});
+
+test("a render from before its framing was stored is checked, lined up by measuring it", async () => {
+  const view = await markedView();
+  const { id, addRender } = await project(view);
+  // 3 % of the width away: the camera did not move, but crops that are not lined up show it.
+  const render = addRender({ camera: undefined }, await sharp(await shifted(view, 0.03)).resize({ width: 1426 }).png().toBuffer());
+  assert.equal(meta(id, render).camera, undefined);
+  const requests = answerChecks([]);
+  await check(id, render);
+  assert.deepEqual(findings(id, render), []);
+  await assertLinedUp(requests[0]!.images);
+});
+
+test("an area that lies wholly outside the render does not break the check: its crop shows nothing of the render, and the checker is told why", async () => {
+  const { id, addRender } = await project();
+  // Everything sits so far right and down that only the top left of the source is still in the frame.
+  const camera = { moved: true, scale: 1, shiftX: 0.7, shiftY: 0.35 };
+  addRender({ camera, rejected: true }, undefined, "job-1");
+  const render = addRender({ camera }, undefined, "job-1"); // the second attempt, which is checked
+  const areas = checkAreas({ width: 1480, height: 740 });
+  const outside = areas.flatMap(([left, top], i) => (left! >= 0.31 || top! >= 0.31 ? [i] : []));
+  assert.ok(outside.length > 0 && outside.length < areas.length);
+
+  const requests = answerChecks([important(outside[0]! + 1, 1)]);
+  await check(id, render);
+  const { images, text } = requests[0]!;
+  assert.equal(images.length, 2 * areas.length, "every area is still sent");
+  for (const i of outside) {
+    const { channels } = await sharp(images[2 * i + 1]!).stats();
+    assert.ok(channels.every((channel) => channel.stdev < 2), `pair ${i + 1}: the render's crop is one plain colour`);
   }
-  assert.ok(compared >= 2, `pairs with a mark to compare: ${compared}`);
+  assert.match(text, /outside the render|render does not (show|reach)/i);
+  assert.deepEqual(findings(id, render)?.map((finding) => finding.area), [areas[outside[0]!]]);
 });
 
 // --- Budget and ledger -------------------------------------------------------------------------------
@@ -375,6 +469,26 @@ test("a checked render whose important findings are all noted is accepted, and t
   assert.equal(result.failed, false, result.text);
   assert.equal(meta(id, render).final, true);
   for (const part of ["The sky is invented.", "The round window is missing.", "The railing has one bar more."]) assert.ok(String(meta(id, render).caveats).includes(part), part);
+});
+
+test("a note on a finding that the render does not have is refused, with that id and the render's own ones, and nothing is chosen", async () => {
+  answerChecks([important(1, 1)]);
+  const { id, render, addRender } = await project();
+  await check(id, render);
+  const [own] = findings(id, render)! as [Finding];
+  const result = await call(id, "set_final_render", { render, notes: [{ finding: own.id, note: "The round window is missing." }, { finding: "no-such-id", note: "The railing differs." }] });
+  assert.equal(result.failed, true);
+  for (const part of ["no-such-id", own.id]) assert.ok(result.text.includes(part), `names ${part}: ${result.text}`);
+  assert.notEqual(meta(id, render).final, true);
+  assert.equal(meta(id, render).caveats, undefined);
+
+  answerChecks([]);
+  const other = addRender();
+  await check(id, other);
+  const strayed = await call(id, "set_final_render", { render: other, notes: [{ finding: own.id, note: "The round window is missing." }] });
+  assert.equal(strayed.failed, true, "a finding of another render");
+  assert.ok(strayed.text.includes(own.id));
+  assert.notEqual(meta(id, other).final, true);
 });
 
 test("a corrected render needs a check of its own, is then accepted without notes, and leaves the earlier one refused", async () => {

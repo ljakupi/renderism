@@ -22,9 +22,11 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 /**
  * From this call on, every check is answered with these differences; or, given another `answer`, with
- * that in place of { findings }; or refused with the HTTP `status`. Returns the requests, as they come in.
+ * that in place of { findings }; or refused with the HTTP `status`. With `usage: null` the answer does
+ * not say what it used; with `cutOff` it stopped at its length limit, in the middle of the findings.
+ * Returns the requests, as they come in.
  */
-export function answerChecks(findings: Reported[], { answer = { findings }, usage = USAGE, status = 200 }: { answer?: unknown; usage?: typeof USAGE; status?: number } = {}): CheckRequest[] {
+export function answerChecks(findings: Reported[], { answer = { findings }, usage = USAGE, status = 200, cutOff = false }: { answer?: unknown; usage?: typeof USAGE | null; status?: number; cutOff?: boolean } = {}): CheckRequest[] {
   process.env.ANTHROPIC_API_KEY = "fake-key-for-tests-only";
   const requests: CheckRequest[] = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -39,8 +41,11 @@ export function answerChecks(findings: Reported[], { answer = { findings }, usag
     });
     if (status !== 200) return json(status, { type: "error", error: { type: "invalid_request_error", message: "the request was refused" } });
     const tool = body.tools?.[0];
-    const content = tool ? [{ type: "tool_use", id: "toolu_1", name: tool.name, input: answer }] : [{ type: "text", text: JSON.stringify(answer) }];
-    return json(200, { id: "msg_1", type: "message", role: "assistant", model: body.model, content, stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null, usage });
+    const text = JSON.stringify(answer);
+    const content = tool
+      ? [{ type: "tool_use", id: "toolu_1", name: tool.name, input: cutOff ? {} : answer }]
+      : [{ type: "text", text: cutOff ? text.slice(0, Math.floor(text.length * 0.7)) : text }];
+    return json(200, { id: "msg_1", type: "message", role: "assistant", model: body.model, content, stop_reason: cutOff ? "max_tokens" : tool ? "tool_use" : "end_turn", stop_sequence: null, ...(usage ? { usage } : {}) });
   }) as typeof fetch;
   return requests;
 }
