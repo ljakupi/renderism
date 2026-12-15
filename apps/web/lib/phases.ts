@@ -1,6 +1,6 @@
 // The decisions of a project screen's shell, kept pure so they are tested without a browser: the
 // phases, the phase a project opens in, the tools of each phase and the running indicator.
-import type { Artifact, InputFile, Job, Project } from "@renderism/core";
+import type { Artifact, ChatMessage, InputFile, Job, Project } from "@renderism/core";
 
 export const PHASES = [
   { key: "model", label: "Model" },
@@ -80,9 +80,15 @@ export const UNREADABLE_IMAGE = "The image could not be read. Export the view ag
 /**
  * Failures the render and job code stored in its own words before it stored a reason beside them,
  * each with what it means for the user and what to do. The patterns follow the messages in packages/render/src/jobs.ts,
- * packages/core/src/jobs.ts, packages/core/src/db/client.ts and sharp's decoding errors.
+ * packages/core/src/jobs.ts, packages/core/src/db/client.ts, packages/blender/src/worker.ts, blender_exec in
+ * packages/agent/src/tools.ts, budgetGuard in packages/agent/src/hooks.ts and sharp's decoding errors.
  */
 const KNOWN_FAILURES: Array<[RegExp, string]> = [
+  // First: a script's own error is quoted in the text and could match any pattern below.
+  [/^script failed\b/i, "A step in building the 3D scene did not work, so the scene was put back as it was. Ask the assistant to try again."],
+  [/^blender (not found|exited|did not)\b|connection to blender/i,
+    "The program that builds the 3D scene stopped or did not answer. Try again; if it keeps happening, restart the app."],
+  [/Stop here and tell the user|Do not retry\. Tell the user/, "What is left of the project budget does not cover this step. Raise the budget in the project settings to continue."],
   [/unsupported image format|not a readable image|corrupt|premature end|vips|bad seek|jpeg.*error|png.*error/i, UNREADABLE_IMAGE],
   [/is not an image in |does not exist in this project/i,
     "An image this needed is no longer in the project. Add the view again in Model, then try again."],
@@ -96,7 +102,7 @@ const KNOWN_FAILURES: Array<[RegExp, string]> = [
 const PROGRAM_TEXT = /\b(inputs|renders|previews|panoramas|scene|passes)\/|\b[0-9a-f]{8}-|^[^A-Z]|[^.!?)"]$/;
 
 /**
- * A failure's reason in plain words for a job that failed before reasons were stored (issue #74):
+ * A failure's reason in plain words for a job or a tool call that failed before reasons were stored (issue #74):
  * the stored text when it was written for people, else what it means.
  */
 export function failureReason(error: string | null): string {
@@ -110,6 +116,16 @@ export function failureReason(error: string | null): string {
 /** Why a job failed, in plain words: the sentence stored with the failure, else the fallback for older jobs. */
 export function jobFailureReason(job: Job): string {
   return job.reason?.trim() || failureReason(job.error);
+}
+
+/**
+ * Why a tool call failed, in plain words, from the data of its row in the chat: the sentence stored
+ * with the failure, else the fallback for older rows. `output` is what the assistant was given,
+ * where the app puts "Error: " before the error's message.
+ */
+export function toolFailureReason({ reason, output }: ChatMessage["data"]): string {
+  if (typeof reason === "string" && reason.trim()) return reason.trim();
+  return failureReason(typeof output === "string" ? output.replace(/^Error: /, "") : null);
 }
 
 /** What is running, what is waiting and what failed since `openedAt` (ms), and the line that sums it up. */
