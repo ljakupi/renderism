@@ -46,13 +46,15 @@ Also measured, without a budget:
 
 ## What each change moved
 
+Except for the last row, these come from runs of three visits made between the changes, while other test suites ran (load 10 to 69). They say which change did it; the table above says how much.
+
 | Change | Figure it moved |
 |---|---|
 | The live state is kept outside React and each part of the screen reads its own piece (`lib/live.ts`); a reset keeps what did not change (`lib/store.ts`); a message that did not change is not drawn again | Chat events 875 to 0, progress events 616 to 0, one word of an answer 22 to about 3 ms |
 | One view's code is fetched while the page rests in Render (`components/one-view-on-demand.tsx`). Loaded on the click, React held back the view for 300 ms after showing its placeholder | First image about 360 to about 97 ms |
 | One view starts with the tile's small file and swaps in the browser copy once it is decoded (`lib/viewer-files.ts`) | The first image comes about 30 ms before the sharp one |
 | Pictures in the transcript load when they are scrolled to, as thumbnails | 32.5 to 0.37 MB on opening |
-| Messages out of sight are not laid out (`content-visibility`) | At a load of 2 to 5, after the server's first visit: gallery 366 to 596 ms without, 321 to 342 ms with; second opening 267 to 382 ms without, 231 to 250 ms with |
+| Messages out of sight are not laid out (`content-visibility`) | At a load of 2 to 5, leaving out the first visit after the server started: gallery 366 to 501 ms without, 321 to 342 ms with; second opening 267 to 382 ms without, 231 to 250 ms with |
 
 Not done, because nothing would have moved: the strip of versions (six per view) and the tiles (20) are not windowed, and no message is left out of the page.
 
