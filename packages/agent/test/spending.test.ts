@@ -9,7 +9,9 @@
 //   - render_view's image belongs to the turn that called it. A 4K version never belongs to a turn.
 //   - The message that closes a turn (kind "result") holds the ledger's figures as data.cost:
 //       { assistantUsd, images, imagesUsd, totalUsd, estimatedUsd }
-//     also when an image of the turn is charged after the turn was stopped.
+//     also when an image of the turn is charged after the turn was stopped. A turn that fails after it
+//     cost something is closed the same way, after its error.
+//   - A turn started again because its conversation was lost is still one turn: one row, one limit.
 //   - projectStateBlock gives the assistant the app's estimate for rendering the included views, both
 //     ends of the range in dollars with two decimals.
 //
@@ -193,6 +195,119 @@ test("a turn that is cut off by a restart leaves its cost so far in the ledger e
   near(core.costSummary(id).spentUsd, 0.8, "both turns");
   const log = core.resolveInProject(id, "logs/agent-tools.jsonl");
   assert.doesNotMatch(existsSync(log) ? readFileSync(log, "utf8") : "", /"warning"/, "the cut-off turn raises no false alarm about the next one's cost");
+});
+
+test("a failed turn that cost something gets its cost line after the error: assistant, images and total from the ledger", async () => {
+  const id = newProject();
+  const source = addView(id);
+  await runTurn(id, async function* ({ callTool }) {
+    yield replyStarts("reply-1", 0.1);
+    yield replyEnds(0.2);
+    await callTool("render_view", render(source));
+    throw new Error("the connection was lost");
+  });
+  const kinds = core.listMessages(id).map((message) => message.kind).filter((kind) => kind === "error" || kind === "result");
+  assert.deepEqual(kinds, ["error", "result"], "the error, then the line that closes the turn");
+  const cost = closing(id)?.data.cost;
+  near(cost?.assistantUsd, 0.3, "the assistant");
+  assert.equal(cost?.images, 1);
+  near(cost?.imagesUsd, IMAGE_USD, "images");
+  near(cost?.totalUsd, 0.3 + IMAGE_USD, "the total");
+  near(core.costSummary(id).spentUsd, 0.3 + IMAGE_USD, "the ledger");
+});
+
+// A conversation can turn out to be lost after some of the turn's usage was counted. The app then starts
+// the turn again in a new conversation; for the user it is one request, with one cost and one limit.
+const CONVERSATION_LOST = "No conversation found with session ID: gone";
+/** A project whose conversation has begun, with a first turn of $0.10, so that the next turn resumes it. */
+async function projectWithConversation() {
+  const id = newProject();
+  await runTurn(id, async function* () {
+    yield replyStarts("reply-0", 0);
+    yield replyEnds(0.1);
+    yield turnEnds(0.1);
+  });
+  return id;
+}
+/** The next turn's first attempt: it costs `usd`, then its conversation is lost. */
+const scriptLostAttempt = (usd: number) =>
+  scriptTurn(async function* () {
+    yield replyStarts("reply-lost", 0);
+    yield replyEnds(usd);
+    throw new Error(CONVERSATION_LOST);
+  });
+
+test("a turn started again because its conversation was lost keeps the usage counted before: one ledger row, the whole cost", async () => {
+  const id = await projectWithConversation();
+  scriptLostAttempt(0.3);
+  await runTurn(id, async function* () {
+    yield replyStarts("reply-again", 0.1);
+    yield replyEnds(0.3);
+    yield turnEnds(0.4);
+  });
+  assert.deepEqual(errors(id), []);
+  assert.equal(turnRows(id).length, 2, "one row per turn");
+  near(core.costSummary(id).spentUsd, 0.8, "the project: $0.10, and $0.30 and $0.40");
+  near(closing(id)?.data.cost?.totalUsd, 0.7, "the line under the reply");
+  assert.deepEqual(core.spendingOverview(id).requests.map((request) => request.running), [false, false]);
+});
+
+test("a turn started again: when the SDK's figure for the new conversation is above our count, the usage before the loss is added to it", async () => {
+  const id = await projectWithConversation();
+  scriptLostAttempt(0.3);
+  await runTurn(id, async function* () {
+    yield replyStarts("reply-again", 0.1);
+    yield replyEnds(0.3);
+    yield turnEnds(0.5);
+  });
+  near(closing(id)?.data.cost?.totalUsd, 0.8, "$0.30 before the loss and the SDK's $0.50 after it");
+});
+
+test("a turn started again raises no false alarm about its cost: the SDK's figure covers the new conversation only", async () => {
+  const id = await projectWithConversation();
+  scriptLostAttempt(0.3);
+  await runTurn(id, async function* () {
+    yield replyStarts("reply-again", 0.1);
+    yield replyEnds(0.3);
+    yield turnEnds(0.4);
+  });
+  const log = core.resolveInProject(id, "logs/agent-tools.jsonl");
+  assert.doesNotMatch(existsSync(log) ? readFileSync(log, "utf8") : "", /"warning"/);
+});
+
+test("a turn started again is stopped when both attempts together reach the turn's limit, and not before", async () => {
+  const id = await projectWithConversation();
+  let wentOnBelowTheLimit = false;
+  scriptLostAttempt(1.6);
+  await runTurn(id, async function* () {
+    yield replyStarts("reply-again", 0);
+    yield replyEnds(1.2); // 2.80 of 3.00
+    wentOnBelowTheLimit = true;
+    yield replyStarts("reply-last", 0);
+    yield replyEnds(0.4); // 3.20
+    throw new Error("the turn went on past its limit");
+  });
+  assert.equal(wentOnBelowTheLimit, true, "$2.80 is within the limit");
+  assert.deepEqual(errors(id), []);
+  near(closing(id)?.data.cost?.totalUsd, 3.2, "the turn");
+});
+
+test("a turn started again in a project with little budget left may spend all that was left, and no more: the first attempt is not counted twice", async () => {
+  const id = await projectWithConversation();
+  core.updateProject(id, { budgetUsd: 1 }); // 0.90 left for the turn
+  let wentOnBelowTheLimit = false;
+  scriptLostAttempt(0.4);
+  await runTurn(id, async function* () {
+    yield replyStarts("reply-again", 0);
+    yield replyEnds(0.4); // 0.80 of 0.90
+    wentOnBelowTheLimit = true;
+    yield replyStarts("reply-last", 0);
+    yield replyEnds(0.2); // 1.00
+    throw new Error("the turn went on past what was left of the budget");
+  });
+  assert.equal(wentOnBelowTheLimit, true, "$0.80 is within the $0.90 that was left");
+  assert.deepEqual(errors(id), []);
+  near(closing(id)?.data.cost?.totalUsd, 1, "the turn");
 });
 
 test("an image the assistant renders belongs to its request and its view, and the line under the reply gives assistant, images and total from the ledger", async () => {
