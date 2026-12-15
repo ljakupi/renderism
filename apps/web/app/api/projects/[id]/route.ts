@@ -17,7 +17,7 @@ export const PATCH = route<IdParams>(async (request, { params }) => {
 
 export const DELETE = route<IdParams>(async (_request, { params }) => {
   const project = projectOr404((await params).id);
-  if (isAgentRunning(project.id)) throw new HttpError(409, "The agent is working on this project. Stop it first.");
+  if (isAgentRunning(project.id)) throw new HttpError(409, "The assistant is working on this project. Stop it first.");
   deleteProject(project.id);
   return Response.json({ ok: true });
 });
