@@ -13,6 +13,7 @@ export * from "./cost.ts";
 export * from "./image-cost.ts";
 export * from "./image-prices.ts";
 export * from "./artifacts.ts";
+export * from "./chosen-render.ts";
 export * from "./approvals.ts";
 export * from "./messages.ts";
 export * from "./sessions.ts";

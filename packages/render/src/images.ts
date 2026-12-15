@@ -117,6 +117,7 @@ export async function thumbnailJpeg(path: string, width: number, height: number,
 // Structure check: does a render still show the building of its source image?
 // ---------------------------------------------------------------------------------------------
 
+/** The width outlines are compared at, in pixels: fine enough for a window, coarse enough to be quick. */
 const W = 384;
 const GRID = { cols: 4, rows: 3 };
 const ROW_NAMES = ["top", "middle", "bottom"];
@@ -203,6 +204,43 @@ function family(r: number, g: number, b: number): number {
   return hue < 58 || hue >= 330 ? 1 : hue < 170 ? 2 : hue < 260 ? 3 : 4; // lawns in modelling apps are yellow-green, about 65 to 75 degrees
 }
 
+/** What the render is not expected to show line for line at a pixel of the source (`OutlineMaps.unlike`). */
+export const BLANK = 1;
+export const PLANTING = 2;
+
+export type OutlineMaps = {
+  width: number;
+  height: number;
+  /** Softened edge maps of the two images, one value from 0 to 1 per pixel. */
+  source: Float32Array;
+  render: Float32Array;
+  sourceColour: Buffer;
+  renderColour: Buffer;
+  /**
+   * The pixels of the source whose outlines say nothing about the render, the others 0:
+   * - BLANK: blank background (the empty light backdrop around a model), where the image model is
+   *   meant to invent sky and surroundings;
+   * - PLANTING: placeholder foliage, whose texture never matches real foliage line for line.
+   */
+  unlike: Uint8Array;
+};
+
+/** The outlines of a render and of the image it was made from, at one small size, so they can be laid over each other. */
+export async function outlineMaps(sourcePath: string, renderPath: string): Promise<OutlineMaps> {
+  const size = await imageSize(sourcePath);
+  const h = Math.max(48, Math.round((W * size.height) / size.width / 8) * 8);
+  const [sg, rg, sourceColour, renderColour] = await Promise.all([
+    pixels(sourcePath, W, h, 1), pixels(renderPath, W, h, 1), pixels(sourcePath, W, h, 3), pixels(renderPath, W, h, 3),
+  ]);
+  const unlike = new Uint8Array(W * h);
+  for (let i = 0; i < W * h; i++) {
+    const r = sourceColour[i * 3]!, g = sourceColour[i * 3 + 1]!, b = sourceColour[i * 3 + 2]!;
+    const min = Math.min(r, g, b), max = Math.max(r, g, b);
+    unlike[i] = family(r, g, b) === 2 ? PLANTING : min > 215 && (max - min) / max < 0.08 ? BLANK : 0;
+  }
+  return { width: W, height: h, source: edgeMap(sg, W, h), render: edgeMap(rg, W, h), sourceColour, renderColour, unlike };
+}
+
 /**
  * Compare a render with the image it was made from. Edge maps are compared, not colours,
  * so new materials and light do not count against the render, but moved, missing or
@@ -210,29 +248,14 @@ function family(r: number, g: number, b: number): number {
  * a clearly coloured area of the source (lawn, brick) mostly lost that colour.
  */
 export async function compareStructure(sourcePath: string, renderPath: string): Promise<StructureReport> {
-  const size = await imageSize(sourcePath);
-  const h = Math.max(48, Math.round((W * size.height) / size.width / 8) * 8);
-  const [sg, rg, sc, rc] = await Promise.all([
-    pixels(sourcePath, W, h, 1), pixels(renderPath, W, h, 1), pixels(sourcePath, W, h, 3), pixels(renderPath, W, h, 3),
-  ]);
-  const a = edgeMap(sg, W, h), b = edgeMap(rg, W, h);
+  const { height: h, source: a, render: b, sourceColour: sc, renderColour: rc, unlike } = await outlineMaps(sourcePath, renderPath);
 
   const cellW = W / GRID.cols, cellH = h / GRID.rows;
   const cells = Array.from({ length: GRID.cols * GRID.rows }, () => ({ sum: 0, n: 0 }));
-  // Two kinds of area are left out of the outline comparison:
-  // - blank background in the source (the empty light backdrop around a model), where the image
-  //   model is meant to invent sky and surroundings;
-  // - planting, whose placeholder texture never matches real foliage line for line. Lawns and
-  //   trees are covered by the colour check below instead.
-  const skip = new Uint8Array(W * h);
-  for (let i = 0; i < W * h; i++) {
-    const r = sc[i * 3]!, g = sc[i * 3 + 1]!, bl = sc[i * 3 + 2]!;
-    const min = Math.min(r, g, bl), max = Math.max(r, g, bl);
-    skip[i] = (min > 215 && (max - min) / max < 0.08) || family(r, g, bl) === 2 ? 1 : 0;
-  }
+  /** A window mostly on blank background or planting is left out; the colour check below covers lawns and trees. */
   const skipped = (x0: number, y0: number) => {
     let n = 0;
-    for (let y = y0; y < y0 + 8; y++) for (let x = x0; x < x0 + 8; x++) n += skip[y * W + x]!;
+    for (let y = y0; y < y0 + 8; y++) for (let x = x0; x < x0 + 8; x++) n += unlike[y * W + x] ? 1 : 0;
     return n > 38; // more than 60 % of the window
   };
 
