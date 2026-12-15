@@ -398,8 +398,9 @@ export function Workspace({ initial, fallbackPhase, layout }: Props) {
   }, [openImage, removeInput]);
 
   const nothingBrought = !adding && !inputs.some((input) => input.kind === "snapshot" || isModelFile(input));
-  // Look shows the reference photos whether or not there are views; the grid is never behind a photo.
-  const empty = { model: nothingBrought, look: views.length === 0 && references.length === 0 && !referencesAdding, render: views.length === 0, deliver: groups.length === 0 }[phase];
+  // Look shows the reference photos whether or not there are views, and Model the scene previews of a
+  // project that started from scratch; the grid is never behind an image.
+  const empty = { model: nothingBrought && previews.length === 0, look: views.length === 0 && references.length === 0 && !referencesAdding, render: views.length === 0, deliver: groups.length === 0 }[phase];
 
   return (
     <div className="flex h-dvh flex-col">

@@ -5,10 +5,10 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createProject, INPUT_KINDS, saveInput, START_MODES, updateProject, type InputKind, type StartMode } from "@renderism/core";
+import { createProject, INPUT_KINDS, saveInput, type InputKind } from "@renderism/core";
 import { measureImage } from "@renderism/render";
 
-type Fixture = { title: string; startMode: StartMode; inputs: { file: string; kind: InputKind }[] };
+type Fixture = { title: string; startMode: "existing"; inputs: { file: string; kind: InputKind }[] };
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** The owner's own folder, never in git. RENDERISM_EVALS_LOCAL replaces it (tests point it at a temporary folder). */
@@ -35,7 +35,7 @@ export function readFixture(name: string): { dir: string; fixture: Fixture } {
   const dir = fixtureDir(name);
   const manifest = resolve(dir, "fixture.json");
   const fixture = JSON.parse(readFileSync(manifest, "utf8")) as Fixture;
-  if (!fixture.title || !START_MODES.includes(fixture.startMode)) throw new Error(`${manifest}: needs a title and a valid startMode`);
+  if (!fixture.title || fixture.startMode !== "existing") throw new Error(`${manifest}: needs a title and the startMode "existing", the only way a new project starts`);
   for (const input of fixture.inputs) {
     if (!INPUT_KINDS.includes(input.kind)) throw new Error(`${manifest}: unknown input kind "${input.kind}"`);
     if (!existsSync(resolve(dir, input.file))) throw new Error(`${manifest}: missing file ${input.file}`);
@@ -46,7 +46,6 @@ export function readFixture(name: string): { dir: string; fixture: Fixture } {
 export async function seedFixture(name: string): Promise<string> {
   const { dir, fixture } = readFixture(name);
   const project = createProject({ title: `${fixture.title} (fixture)` });
-  updateProject(project.id, { startMode: fixture.startMode });
   for (const input of fixture.inputs) {
     const bytes = readFileSync(resolve(dir, input.file));
     saveInput(project.id, { filename: input.file.split("/").pop()!, mime: "", bytes, kind: input.kind, size: await measureImage(bytes) });

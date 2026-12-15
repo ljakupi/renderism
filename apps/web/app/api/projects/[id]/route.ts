@@ -1,12 +1,18 @@
 import { isAgentRunning } from "@renderism/agent";
-import { deleteProject, updateProject } from "@renderism/core";
+import { deleteProject, StartRefused, updateProject } from "@renderism/core";
 import { HttpError, projectOr404, route, type IdParams } from "@/lib/server";
 
 export const GET = route<IdParams>(async (_request, { params }) => Response.json({ project: projectOr404((await params).id) }));
 
 export const PATCH = route<IdParams>(async (request, { params }) => {
   const project = projectOr404((await params).id);
-  return Response.json({ project: updateProject(project.id, await request.json()) });
+  const patch = await request.json();
+  try {
+    return Response.json({ project: updateProject(project.id, patch) });
+  } catch (error) {
+    if (error instanceof StartRefused) throw new HttpError(409, error.message);
+    throw error;
+  }
 });
 
 export const DELETE = route<IdParams>(async (_request, { params }) => {

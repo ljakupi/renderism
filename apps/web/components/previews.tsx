@@ -6,33 +6,29 @@ import type { Artifact, InputFile } from "@renderism/core";
 import { fileUrl, timeAgo } from "@/lib/client";
 import { cx, Modal } from "./ui";
 
+/** Pictures of the 3D scene of a project that has one; nothing for a project without. */
 export function Previews({ projectId, artifacts, onOpen }: { projectId: string; artifacts: Artifact[]; onOpen: (relPath: string) => void }) {
   const images = artifacts.filter((a) => /\.(png|jpe?g|webp)$/i.test(a.relPath));
+  if (images.length === 0) return null;
   return (
-    <section aria-labelledby="previews-heading">
-      <h2 id="previews-heading" className="mb-3 text-sm font-semibold">
-        Scene previews {images.length > 0 && <span className="font-normal text-ink-faint">· {images.length}</span>}
-      </h2>
-      {images.length === 0 ? (
-        <p className="rounded-2xl border border-line bg-surface px-4 py-6 text-[13px] text-ink-soft">
-          Nothing yet. Previews appear here each time the agent looks at the 3D scene.
-        </p>
-      ) : (
-        <ul className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-          {images.map((artifact) => (
-            <li key={artifact.id} className="rise">
-              <button onClick={() => onOpen(artifact.relPath)} className="group block w-full overflow-hidden rounded-xl border border-line bg-surface text-left">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={fileUrl(projectId, artifact.relPath)} alt={artifact.label || "Scene preview"} loading="lazy" className="aspect-[16/9] w-full bg-sunken object-cover transition-opacity group-hover:opacity-90" />
-                <span className="flex items-baseline justify-between gap-2 px-2.5 py-1.5">
-                  <span className="truncate text-xs text-ink">{artifact.label || "Preview"}</span>
-                  <span className="shrink-0 text-[11px] text-ink-faint">{timeAgo(artifact.createdAt)}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+    <section aria-labelledby="previews-heading" className="mt-8">
+      <h3 id="previews-heading" className="mb-3 text-[15px] font-semibold">
+        Scene previews <span className="font-normal text-ink-faint">· {images.length}</span>
+      </h3>
+      <ul className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+        {images.map((artifact) => (
+          <li key={artifact.id} className="rise">
+            <button onClick={() => onOpen(artifact.relPath)} className="group block w-full overflow-hidden rounded-xl border border-line bg-surface text-left">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={fileUrl(projectId, artifact.relPath)} alt={artifact.label || "Scene preview"} loading="lazy" className="aspect-[16/9] w-full bg-sunken object-cover transition-opacity group-hover:opacity-90" />
+              <span className="flex items-baseline justify-between gap-2 px-2.5 py-1.5">
+                <span className="truncate text-xs text-ink">{artifact.label || "Preview"}</span>
+                <span className="shrink-0 text-xs text-ink-faint">{timeAgo(artifact.createdAt)}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
