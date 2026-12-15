@@ -6,7 +6,7 @@ import {
   listViews, newId, recordTurnCost, requireProject, setAgentSessionId, stubSwitchedOn, touchProject, turnSpending, updateMessage,
 } from "@renderism/core";
 import { logCostGap, sdkTurnCost } from "./cost-check.ts";
-import { projectHooks, type OnlyView } from "./hooks.ts";
+import { atCap, projectHooks, type OnlyView } from "./hooks.ts";
 import { MODEL, SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
 import { runScriptedTurn } from "./scripted-agent.ts";
 import { splitToolOutput } from "./tool-failures.ts";
@@ -129,7 +129,7 @@ async function consume(turn: Turn, resume: string | undefined) {
     cwd: ensureProjectDirs(projectId),
     maxTurns: MAX_TURNS,
     includePartialMessages: true,
-    hooks: projectHooks(projectId, onlyView),
+    hooks: projectHooks(projectId, { turnId, capUsd }, onlyView),
     abortController: abort,
     ...(resume ? { resume } : {}),
   };
@@ -174,9 +174,8 @@ async function consume(turn: Turn, resume: string | undefined) {
     recordTurnCost(projectId, turnId, { amountUsd: usd, running: true, meta: { conversationId } });
     recordedUsd = usd;
   }
-  /** Measured on the ledger, which holds the turn's own cost so far and its checks of renders, each a row of its own. */
   function checkCap() {
-    if (!overCap && turnSpending(projectId, turnId).assistantUsd >= capUsd) {
+    if (!overCap && atCap(projectId, { turnId, capUsd })) {
       overCap = true;
       abort.abort();
     }
