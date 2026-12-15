@@ -36,6 +36,13 @@ const INTROS: Record<string, Intro> = {
 /** The view and version on screen in One view, which a message is about unless the chip is removed. */
 export type ChatAbout = { view: string; version: number; render: string };
 
+/**
+ * A message that is scrolled out of sight is not laid out or painted; until it has been once, it
+ * counts as 60 px high. The browser cuts such a box off at its edge, so it has 4 px on every side
+ * for the focus ring of what is in it, taken from the space between the messages (12 px as before).
+ */
+const UNDRAWN_OUT_OF_SIGHT = "-mx-1 -mt-1 mb-2 px-1 py-1 last:-mb-1 [contain-intrinsic-size:auto_60px] [content-visibility:auto]";
+
 type ChatProps = { about: ChatAbout | null; onOpenImage: (relPath: string) => void };
 
 export const Chat = memo(function Chat({ about, onOpenImage }: ChatProps) {
@@ -137,14 +144,15 @@ export const Chat = memo(function Chat({ about, onOpenImage }: ChatProps) {
         )}
 
         {messages.map((message) => (
-          <Row
-            key={message.id}
-            message={message}
-            approval={message.kind === "approval" ? approvals.find((approval) => approval.id === message.data.approvalId) : undefined}
-            projectId={projectId}
-            onOpenImage={onOpenImage}
-            onError={setError}
-          />
+          <div key={message.id} className={UNDRAWN_OUT_OF_SIGHT}>
+            <Row
+              message={message}
+              approval={message.kind === "approval" ? approvals.find((approval) => approval.id === message.data.approvalId) : undefined}
+              projectId={projectId}
+              onOpenImage={onOpenImage}
+              onError={setError}
+            />
+          </div>
         ))}
         <Streaming />
 

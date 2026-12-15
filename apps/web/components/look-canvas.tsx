@@ -15,7 +15,7 @@ import { BriefDialog } from "./brief-dialog";
 import { GroupChoices } from "./group-choice";
 import { Coverage, EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { ReferencePhotos, type ReferenceActions } from "./references";
-import { type RenderGroup } from "./renders";
+import type { RenderGroup } from "./renders";
 import { Button, cx, ErrorNote } from "./ui";
 
 type Props = {

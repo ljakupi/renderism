@@ -8,7 +8,7 @@ import { followInPlace } from "@/lib/address";
 import { isImageName, webOf } from "@/lib/client";
 import type { ReviewState } from "@/lib/render-states";
 import { groupLabel, viewGroups, viewName } from "@/lib/shot-list";
-import { type RenderGroup } from "./renders";
+import type { RenderGroup } from "./renders";
 import { ErrorNote } from "./ui";
 import { ViewRowItem, type ShotListActions, type ViewRow } from "./view-row";
 
