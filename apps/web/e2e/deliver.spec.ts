@@ -20,8 +20,9 @@
 //   for the stand-in agent's render of street-side.jpg (it labels a render with the file's name).
 //
 // The image model is the stand-in (RENDERISM_STUB_IMAGE_MODEL): a 4K file is free and immediate
-// here, and the project is still charged the estimate for it (PRICE_4K_USD), as for a real one, which is
-// what "the ledger shows one charge" is read from (the project's spend). To make a 4K request fail,
+// here and adds nothing to the project's cost (issue #67), so how often a 4K file was made is read
+// from the project's 4K jobs; that each real one is charged once is tested without a browser
+// (packages/render/test/stand-in-cost.test.ts, test/download-all.test.ts). To make a 4K request fail,
 // the render's working-size file is replaced by a broken PNG whose header still reads: the
 // stand-in fails while decoding it, before any charge, as the real image model fails on a picture
 // it cannot use.
@@ -49,7 +50,7 @@ const ABOVE_BYTES = readFileSync(sampleViewPath("from-above.jpg"));
 const STREET = /street.side/i;
 const ABOVE = /from.above/i;
 const GARDEN = /garden.side/i;
-/** What the stand-in charges for one 4K file (PRICE_4K_USD, its one definition), as the page states it. */
+/** The price of one 4K file (PRICE_4K_USD, its one definition), as the page states it. */
 const PRICE_4K = `$${PRICE_4K_USD.toFixed(2)}`;
 /** The server writes a render's 4K file next to it as <name>.4k.png. */
 const FOUR_K_FILE = /\.4k\./i;
@@ -302,7 +303,6 @@ test('4K: "Download 4K" states its price, then saves the 4K file under a readabl
   const { project, inputs, state } = await seed(request, "Deliver 4K", [["street-side.jpg", STREET_BYTES], ["from-above.jpg", ABOVE_BYTES]], 1);
   const [street, above] = inputs as [StateInput, StateInput];
   const streetRender = rendersOf(state, street)[0]!;
-  const spent = state.cost.spentUsd;
 
   // Hold the request that makes street side's 4K file until the test lets it go.
   let release!: () => void;
@@ -355,7 +355,7 @@ test('4K: "Download 4K" states its price, then saves the 4K file under a readabl
     expect({ width: file.width, height: file.height }, `${file.name} is the 4K file`).toEqual({ width: hires!.width, height: hires!.height });
   }
   expect(upscales(after), "two 4K files were made").toBe(2);
-  expect(after.cost.spentUsd - spent, "one charge per 4K file").toBeCloseTo(2 * PRICE_4K_USD, 6);
+  expect(after.cost.spentUsd, "what the stand-in makes costs nothing").toBe(0);
 
   // A second download of a 4K file that exists makes no new one and charges nothing.
   const again = page.waitForEvent("download");
@@ -365,7 +365,6 @@ test('4K: "Download 4K" states its price, then saves the 4K file under a readabl
   await page.waitForTimeout(500);
   const final = await stateOf(request, project.id);
   expect(upscales(final), "no new 4K file").toBe(2);
-  expect(final.cost.spentUsd - spent, "still one charge per 4K file").toBeCloseTo(2 * PRICE_4K_USD, 6);
 });
 
 // =============================================================================================
@@ -418,7 +417,7 @@ test.describe("a 4K request that fails", () => {
   // The failed request answers with an error status, which the browser logs; the issue calls for it.
   test.use({ allowedConsoleErrors: [/^console: Failed to load resource: the server responded with a status of [45]\d\d\b.*\/api\/projects\/[^/]+\/renders\)$/] });
 
-  test("4K fails: the row stays as it was and says what happened in a sentence, nothing is charged; trying again once the cause is gone makes the file with one charge", async ({ page, request }) => {
+  test("4K fails: the row stays as it was and says what happened in a sentence, nothing is charged; trying again once the cause is gone makes the file once", async ({ page, request }) => {
     const { project, inputs, state } = await seed(request, "Deliver 4K fails", [["street-side.jpg", STREET_BYTES]], 1);
     const render = rendersOf(state, inputs[0]!)[0]!;
     const file = join(projectFolder(project.id), render.relPath);
@@ -446,7 +445,7 @@ test.describe("a 4K request that fails", () => {
     expect(failed.cost.spentUsd, "the failed request was not charged").toBeCloseTo(spent, 6);
     expect(upscales(failed), "no 4K file was made").toBe(0);
 
-    // The cause is gone; trying again from the row makes the file, charged once.
+    // The cause is gone; trying again from the row makes the file, once.
     writeFileSync(file, original);
     const saving = page.waitForEvent("download");
     await control(renderRow(page, STREET), /download.*4k|try again/i).first().click();
@@ -454,7 +453,6 @@ test.describe("a 4K request that fails", () => {
     await expect(renderRow(page, STREET)).toContainText(/4K ready/i);
     const after = await stateOf(request, project.id);
     expect(upscales(after), "one 4K file").toBe(1);
-    expect(after.cost.spentUsd - spent, "one charge in all").toBeCloseTo(PRICE_4K_USD, 6);
   });
 
   // What happened is that the render's file could not be used: the row says so, and does not send
@@ -487,8 +485,7 @@ test.describe("a 4K request that fails", () => {
 // =============================================================================================
 
 test("4K: once the reply says the 4K file exists the row shows it ready and keeps it so, even when the project's live updates do not arrive; a second download makes and charges nothing", async ({ page, request }) => {
-  const { project, state } = await seed(request, "Deliver 4K without live updates", [["street-side.jpg", STREET_BYTES]], 1);
-  const spent = state.cost.spentUsd;
+  const { project } = await seed(request, "Deliver 4K without live updates", [["street-side.jpg", STREET_BYTES]], 1);
   await openDeliver(page, project.url);
   // From here on the server's own update of the render never reaches the page.
   await page.evaluate(() => ((window as unknown as { __eventSources?: EventSource[] }).__eventSources ?? []).forEach((source) => source.close()));
@@ -507,7 +504,6 @@ test("4K: once the reply says the 4K file exists the row shows it ready and keep
   await page.waitForTimeout(500);
   const after = await stateOf(request, project.id);
   expect(upscales(after), "one 4K file").toBe(1);
-  expect(after.cost.spentUsd - spent, "one charge").toBeCloseTo(PRICE_4K_USD, 6);
 });
 
 // =============================================================================================

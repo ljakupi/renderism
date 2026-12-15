@@ -12,8 +12,9 @@
 //     ("$0.11" for one at today's price, "$0.22" for two), computed from PRICE_4K_USD.
 //
 // So what the page states before the yes is what the plan route states and what the ledger
-// records. The image model is stubbed: the render job's client is replaced, and the 4K upscale
-// runs on the image model stand-in (RENDERISM_STUB_IMAGE_MODEL, no key set).
+// records. The image model is stubbed: the render job's client is replaced, and the 4K upscale is
+// answered by image-model-service.ts (no network, a fake key), because what the app's own stand-in
+// makes is not charged (issue #67).
 import "./support/route-loader.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -22,11 +23,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { answerAsTheImageModel } from "../../../packages/render/test/support/image-model-service.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-price-4k-route-"));
 process.env.RENDERISM_DATA_DIR = dir;
-for (const key of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "RENDERISM_STUB_AGENT"]) delete process.env[key];
-process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
+answerAsTheImageModel();
 const core = await import("@renderism/core");
 const render = await import("@renderism/render");
 // Loaded per test, so that while a part is missing each test fails on its own.

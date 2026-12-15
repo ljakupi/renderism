@@ -27,20 +27,20 @@
 //     A view id that is not a view of this project is refused.
 //
 // The image model is stubbed: the working-size render's client is passed to registerRenderJobs,
-// and the 4K upscale runs on the image model stand-in (RENDERISM_STUB_IMAGE_MODEL, no key set).
-// Charges are read from the project's cost ledger. No network: fetch fails every call.
+// and the 4K upscale is answered by support/image-model-service.ts, because what the app's own
+// stand-in makes is not charged (issue #67). Charges are read from the project's cost ledger.
+// No network: fetch is replaced.
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, afterEach, before, test } from "node:test";
+import { after, before, test } from "node:test";
 import sharp from "sharp";
+import { answerAsTheImageModel } from "./support/image-model-service.ts";
 import { collect, readZip, type ZipEntry } from "./support/read-zip.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-download-all-"));
 process.env.RENDERISM_DATA_DIR = dir;
-for (const key of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY"]) delete process.env[key];
-process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
 const core = await import("@renderism/core");
 const render = await import("../src/index.ts");
 const { registerRenderJobs, renderView, setFinalRender, deliveryVersion, DELIVERY_SIZE, ESTIMATED_PRICE_USD } = render;
@@ -50,14 +50,7 @@ after(() => {
 });
 
 const realFetch = globalThis.fetch;
-before(() => {
-  globalThis.fetch = (async () => {
-    throw new Error("network access is not allowed in tests");
-  }) as typeof fetch;
-});
-afterEach(() => {
-  process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
-});
+before(answerAsTheImageModel);
 after(() => {
   globalThis.fetch = realFetch;
 });

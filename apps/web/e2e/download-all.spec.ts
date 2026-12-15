@@ -19,8 +19,9 @@
 //   zip of 4K files is too large to hold in the page's memory.
 // - The count and the price the question states come from the server
 //   (GET /api/projects/<id>/download/plan), so they are what the server will make and charge.
-// The image model is the stand-in: a 4K file is free and immediate here, and the project is still
-// charged the estimate for each (PRICE_4K_USD), which is what the charges are read from.
+// The image model is the stand-in: a 4K file is free and immediate here and adds nothing to the
+// project's cost (issue #67), so what was made is read from the project's 4K jobs; that each real
+// one is charged once is tested without a browser (test/download-all.test.ts).
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
@@ -204,7 +205,7 @@ test("download all in 4K: states how many 4K versions are new and their total pr
   }
   const after = await stateOf(request, project.id);
   expect(upscales(after), "two new 4K versions; street side's was not made again").toBe(3);
-  expect(after.cost.spentUsd - spent, "two 4K versions were charged").toBeCloseTo(2 * PRICE_4K_USD, 6);
+  expect(after.cost.spentUsd, "what the stand-in makes costs nothing").toBe(0);
 });
 
 // =============================================================================================
@@ -213,7 +214,7 @@ test("download all in 4K: states how many 4K versions are new and their total pr
 // for it and the download goes through, instead of a yes to nothing that the server refuses.
 // =============================================================================================
 
-test("download all in 4K: when a 4K file is gone from the disk, the question states it as new, and yes makes it with one charge and saves the zip", async ({ page, request }) => {
+test("download all in 4K: when a 4K file is gone from the disk, the question states it as new, and yes makes it once and saves the zip", async ({ page, request }) => {
   const project = await seed(request, "Download all, a 4K file gone", false);
   let state = await stateOf(request, project.id);
   for (const name of [STREET, ABOVE]) {
@@ -224,7 +225,6 @@ test("download all in 4K: when a 4K file is gone from the disk, the question sta
   const hires = chosenOf(state, viewNamed(state, STREET))!.meta.hires as { relPath?: string } | undefined;
   expect(hires?.relPath, "street side has its 4K file").toBeTruthy();
   rmSync(join(process.env.RENDERISM_E2E_DIR ?? "", "data", "projects", project.id, hires!.relPath!));
-  const spent = state.cost.spentUsd;
   expect(upscales(state)).toBe(2);
 
   await openDeliver(page, project.url);
@@ -241,5 +241,4 @@ test("download all in 4K: when a 4K file is gone from the disk, the question sta
   expect(images(zip.entries), "both 4K files").toHaveLength(2);
   const after = await stateOf(request, project.id);
   expect(upscales(after), "street side's 4K file was made again, from above's was not").toBe(3);
-  expect(after.cost.spentUsd - spent, "one charge").toBeCloseTo(PRICE_4K_USD, 6);
 });

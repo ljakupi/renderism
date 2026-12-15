@@ -32,8 +32,9 @@
 //     that failed and is not in the program's words; asking again makes only what is still
 //     missing, and charges nothing again for what was made.
 //
-// The image model is stubbed: the render job's client is replaced, and the 4K upscale runs on the
-// image model stand-in (RENDERISM_STUB_IMAGE_MODEL, no key set).
+// The image model is stubbed: the render job's client is replaced, and the 4K upscale is
+// answered by image-model-service.ts (no network, a fake key), because what the app's own stand-in
+// makes is not charged (issue #67).
 import "./support/route-loader.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -42,12 +43,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { answerAsTheImageModel } from "../../../packages/render/test/support/image-model-service.ts";
 import { readZip, type ZipEntry } from "../../../packages/render/test/support/read-zip.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-download-all-route-"));
 process.env.RENDERISM_DATA_DIR = dir;
-for (const key of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "RENDERISM_STUB_AGENT"]) delete process.env[key];
-process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
+answerAsTheImageModel();
 const core = await import("@renderism/core");
 const render = await import("@renderism/render");
 // Loaded per test, so that while the route is missing each test fails on its own.
@@ -358,7 +359,7 @@ test("plan: a 4K version whose file is gone from the disk counts as new, so the 
 test("POST 4K: when the second view's 4K version cannot be made, the first stays made and charged once, the answer names the failed view in plain words, and asking again charges only what is still missing", async () => {
   const { id, renders } = await project();
   // From above's render becomes a PNG whose header reads but whose picture is cut off: the image
-  // model's stand-in fails on it, as the real image model fails on a picture it cannot use.
+  // model refuses a picture it cannot read.
   const file = core.resolveInProject(id, renders[1]!);
   const original = readFileSync(file);
   writeFileSync(file, original.subarray(0, Math.floor(original.length / 3)));

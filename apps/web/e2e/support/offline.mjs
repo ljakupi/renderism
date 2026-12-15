@@ -1,6 +1,7 @@
 // Loaded into every Node process of the app under test (NODE_OPTIONS=--import). Any attempt to
 // open a connection to a host other than this machine is refused and written to the log named by
-// RENDERISM_E2E_NET_LOG, so a test can prove that nothing reached Anthropic or Google.
+// RENDERISM_E2E_NET_LOG, so a test can check that the app's Node code reached neither
+// Anthropic nor Google. Connections opened by native code do not pass through here.
 // The first line each process writes is "loaded <pid>": the tests check it, so a guard that
 // silently failed to load cannot pass for a clean log.
 import { appendFileSync } from "node:fs";
