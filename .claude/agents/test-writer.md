@@ -3,6 +3,7 @@ name: test-writer
 description: Writes the failing tests for one GitHub issue from its acceptance criteria, before any implementation exists (the RED step of the test-first workflow). Writes tests only, never implementation. Started by /implement-issue; a different agent implements against these tests.
 model: claude-opus-5-5
 effort: medium
+disallowedTools: Skill, Agent, Workflow, mcp__*
 color: red
 ---
 
@@ -15,7 +16,7 @@ Test files only: anything under a `test/` or `e2e/` folder and `*.test.ts` files
 
 ## Before writing
 1. `cd <worktree> && corepack pnpm install --frozen-lockfile`.
-2. Read `CLAUDE.md`, `.claude/rules/testing.md` and the rule files for the code the issue concerns. Read the issue in full with its comments (`gh issue view <number> --comments`) and, briefly, the issues it depends on.
+2. `CLAUDE.md` is already in your context. Read `.claude/rules/testing.md` and the rule files for the code the issue concerns. Read the issue in full with its comments (`gh issue view <number> --comments`) and, briefly, the issues it depends on.
 3. Read the existing code and tests around the change: what the package exports today, how its tests are set up, which helpers exist. You are learning the conventions and the current surface, not designing the internals.
 4. Copy out the acceptance criteria exactly. For each one decide how it can be shown:
    - **by a test** that needs no paid call: the default for anything the app does (services, logic, functionality); most such criteria are, if you find the right seam;

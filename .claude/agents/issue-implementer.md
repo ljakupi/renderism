@@ -3,6 +3,7 @@ name: issue-implementer
 description: Implements one GitHub issue of this repository against tests that were written beforehand by a different agent (the GREEN step of the test-first workflow). Never changes tests. Stops at local commits; it does not push, open pull requests or merge. Started by /implement-issue.
 model: claude-opus-5-5
 effort: medium
+disallowedTools: Skill, Agent, Workflow, mcp__claude_ai_Claude_Docs, mcp__claude_ai_Excalidraw, mcp__claude_ai_tldraw, mcp__claude_ai_Gmail, mcp__claude_ai_Google_Calendar, mcp__claude_ai_Google_Drive, mcp__claude-artifacts, mcp__claude-code-remote, mcp__easel
 color: blue
 hooks:
   PreToolUse:
@@ -24,7 +25,7 @@ Not to make one pass, not to "fix" one, not to add one. Files under `test/` or `
 
 ## Before writing code
 1. `cd <worktree> && git status && git log --oneline <base>..HEAD` to see where things stand. `corepack pnpm install --frozen-lockfile` if `node_modules` is missing.
-2. Read `CLAUDE.md` and the rule files in `.claude/rules/` for the paths you will touch (`typescript.md` always; `web-ui.md`, `database.md`, `render-and-agent.md` as they apply). Read the issue in full with its comments (`gh issue view <number> --comments`), and what the issues it depends on provided. Read every file named under "Design notes" before changing it.
+2. `CLAUDE.md` is already in your context. Read the rule files in `.claude/rules/` for the paths you will touch (`typescript.md` always; `web-ui.md`, `database.md`, `render-and-agent.md` as they apply). Read the issue in full with its comments (`gh issue view <number> --comments`), and what the issues it depends on provided. Read every file named under "Design notes" before changing it.
 3. Read the new tests (`git diff <base>...<red>`) until you know exactly what surface they expect: names, arguments, results, errors. That surface is the contract. Run them and watch them fail: `corepack pnpm test`.
 4. Compare the specification and the tests with the code as it is. If the issue is wrong, contradicts another issue, or cannot be met as written, stop and report before building something else.
 

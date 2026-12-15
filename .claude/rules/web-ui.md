@@ -57,6 +57,8 @@ Motion
 - A button says what happens ("Download 4K · about $0.11"). Anything that costs money says so before the click. Errors say what happened and what to do next.
 
 ## Design skills: which one when
+An agent without the Skill tool (the implementer) reads `.claude/skills/<name>/SKILL.md` in the main checkout or its worktree and follows it by hand; `impeccable <word>` is `.claude/skills/impeccable/reference/<word>.md`.
+
 | Situation | Use |
 |---|---|
 | A new screen or a visibly new component | `brand.md` and `/brand` for the look; `frontend-design` for composition and wording inside it; then `impeccable` (`craft-floor`, `layout`, `typeset`) |
