@@ -1,12 +1,13 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { memo, useCallback, useEffect, useState, type Ref } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type Ref } from "react";
 import type { Artifact, InputFile } from "@renderism/core";
+import { isRejected } from "@renderism/core/chosen-render";
 import { navigate } from "@/lib/address";
 import { api, downloadUrl, fileUrl, isTypingOrInDialog, saveFile } from "@/lib/client";
 import { fourKOf, type FourK } from "@/lib/deliver";
-import { shownRender, type ReviewState, type ViewRenders } from "@/lib/render-states";
+import { cameraNote, galleryVersions, shownRender, type ReviewState, type ViewRenders } from "@/lib/render-states";
 import { viewerFiles } from "@/lib/viewer-files";
 import { ViewSwitch } from "./render-canvas";
 import { DOUBTFUL, PRICE_4K, structureOf } from "./renders";
@@ -79,6 +80,11 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
   const { view, renders, chosen, state } = entry;
   const render = shownRender(entry, version);
   const number = render ? renders.indexOf(render) + 1 : 0;
+  const rejected = useMemo(() => renders.filter(isRejected).length, [renders]);
+  const [askedForRejected, setAskedForRejected] = useState(false);
+  // A rejected attempt opened from its address or the assistant's column was asked for as well.
+  const showRejected = askedForRejected || (render !== null && isRejected(render));
+  const listed = useMemo(() => galleryVersions(renders, showRejected), [renders, showRejected]);
   const hires = render ? fourKOf(render) : null;
   const files = render ? viewerFiles(projectId, render) : null;
   /** The render whose 4K file is shown, once zoomed past what its working-size file can show. */
@@ -110,13 +116,23 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
       if (step === undefined) return;
       event.preventDefault();
       if (event.key === "ArrowUp" || event.key === "ArrowDown") onMoveView(step === -1 ? -1 : 1);
-      else if (number > 0) showVersion(Math.min(renders.length, Math.max(1, number + step)));
+      else {
+        const place = listed.findIndex((entry) => entry.version === number);
+        const next = place === -1 ? undefined : listed[place + step];
+        if (next) showVersion(next.version);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [number, renders.length, onMoveView, showVersion]);
+  }, [number, listed, onMoveView, showVersion]);
 
-  const note = render ? noteOf(render) : null;
+  function toggleRejected() {
+    setAskedForRejected(!showRejected);
+    // Hiding the one on screen goes back to the chosen version, or the original without one.
+    if (showRejected && render && isRejected(render)) navigate({ phase: "render", one: true, version: null }, { replace: true });
+  }
+
+  const notes = render ? notesOf(render) : [];
   // The picture and its version changed by themselves: said quietly, beside the version it names.
   const newVersion = followed !== null && followed === number ? `New version ${followed} is ready` : "";
 
@@ -164,31 +180,55 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
             onNeedSharper={hires ? needSharper : undefined}
           />
         </div>
-        {note && (
-          <aside aria-label="Note on this version" className="shrink-0 self-start rounded-2xl border border-trace-line bg-trace-soft p-3 shadow-float @4xl:w-60">
-            <p className="text-[13px] font-semibold">{note.title}</p>
-            <p className="mt-1 text-[13px] leading-snug text-ink-soft">{note.text}</p>
+        {notes.length > 0 && (
+          <aside aria-label="Note on this version" className="flex shrink-0 flex-col gap-3 self-start rounded-2xl border border-trace-line bg-trace-soft p-3 shadow-float @4xl:w-60">
+            {notes.map((note) => (
+              <div key={note.title}>
+                <p className="text-[13px] font-semibold">{note.title}</p>
+                <p className="mt-1 text-[13px] leading-snug text-ink-soft">{note.text}</p>
+              </div>
+            ))}
           </aside>
         )}
       </div>
 
-      {render && chosen && (
+      {renders.length > 0 && (
         <div className="flex shrink-0 items-center gap-3">
-          <VersionsStrip projectId={projectId} versions={renders} shown={render} chosen={chosen} onShow={showVersion} />
-          {render !== chosen && <ChooseVersion key={render.id} projectId={projectId} render={render} />}
+          <VersionsStrip projectId={projectId} versions={listed} shown={render} chosen={chosen} onShow={showVersion} />
+          {/* At the foot of the strip, so the switch stays in its place when "Use this version" comes above it. */}
+          <div className={cx("flex shrink-0 flex-col items-end gap-1.5", rejected > 0 && "self-end pb-1")}>
+            {render && render !== chosen && <ChooseVersion key={render.id} projectId={projectId} render={render} />}
+            {rejected > 0 && (
+              <Button size="sm" variant="ghost" onClick={toggleRejected}>
+                <span>
+                  {showRejected ? "Hide" : "Show"} <span className="figures">{rejected}</span> rejected {rejected === 1 ? "attempt" : "attempts"}
+                </span>
+              </Button>
+            )}
+          </div>
         </div>
       )}
     </div>
   );
 });
 
-/** The agent's notes on a render, or else a doubtful automatic check, as a note beside it. */
-function noteOf(render: Artifact): { title: string; text: string } | null {
-  if (render.meta.caveats) return { title: "Note from the assistant", text: String(render.meta.caveats) };
+type Note = { title: string; text: string };
+
+/** The notes beside a render: a framing that changed, then the agent's notes; without either, a doubtful automatic check. */
+function notesOf(render: Artifact): Note[] {
+  const notes: Note[] = [];
+  const camera = cameraNote(render);
+  if (camera) {
+    notes.push(isRejected(render)
+      ? { title: "Rejected: the framing changed", text: `${camera} This attempt is kept, but it is not used.` }
+      : { title: "The framing changed", text: `${camera} Compare before using this version.` });
+  }
+  if (render.meta.caveats) notes.push({ title: "Note from the assistant", text: String(render.meta.caveats) });
   const structure = structureOf(render);
-  return structure !== undefined && structure < DOUBTFUL
-    ? { title: "Check the outlines", text: "The automatic check found outlines that differ from your original. Compare before using this version." }
-    : null;
+  if (notes.length === 0 && structure !== undefined && structure < DOUBTFUL) {
+    notes.push({ title: "Check the outlines", text: "The automatic check found outlines that differ from your original. Compare before using this version." });
+  }
+  return notes;
 }
 
 /** "Use this version": the version shown becomes the chosen one (it is what Deliver offers). */

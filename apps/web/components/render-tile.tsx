@@ -5,7 +5,7 @@ import { memo, useEffect, useId, useState } from "react";
 import type { Artifact, InputFile, Job } from "@renderism/core";
 import { isImageName, thumbUrl, webOf } from "@/lib/client";
 import { useLive } from "@/lib/live";
-import { secondsLeft, statedSeconds, timeLeft, type ReviewState } from "@/lib/render-states";
+import { cameraNote, secondsLeft, statedSeconds, timeLeft, type ReviewState } from "@/lib/render-states";
 import { TILE } from "./pending-tiles";
 import { DOUBTFUL, structureOf } from "./renders";
 import { tileBox, tileSources } from "./tile-images";
@@ -31,9 +31,10 @@ export type OpenView = (view: InputFile, render: Artifact | null) => void;
 
 const numberOf = (value: unknown) => (typeof value === "number" && value > 0 ? value : null);
 
-/** The small note on a render's corner: the agent's notes first, then a doubtful automatic check. */
+/** The small note on a render's corner: the agent's notes first, then a framing that changed, then a doubtful automatic check. */
 function noteOf(render: Artifact): string | null {
   if (render.meta.caveats) return "See notes";
+  if (cameraNote(render)) return "Check framing";
   const structure = structureOf(render);
   return structure !== undefined && structure < DOUBTFUL ? "Check geometry" : null;
 }

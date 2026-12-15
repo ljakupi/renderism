@@ -1,11 +1,15 @@
 "use client";
 
 import type { Artifact, InputFile } from "@renderism/core";
+import { chosenRender } from "@renderism/core/chosen-render";
 import { fourKPrice } from "@/lib/deliver";
 
 export type RenderGroup = { source: string; title: string; versions: Artifact[]; chosen: Artifact };
 
-/** Renders grouped by the view they were made from; `chosen` is the final version, or else the newest. */
+/**
+ * Renders grouped by the view they were made from, each with its chosen one (`chosenRender`); a view
+ * with rejected attempts only has no group, as a view without renders.
+ */
 export function groupRenders(artifacts: Artifact[], inputs: InputFile[]): RenderGroup[] {
   const groups = new Map<string, Artifact[]>();
   for (const artifact of [...artifacts].reverse()) { // oldest first, so views keep the order they were first rendered in
@@ -13,10 +17,11 @@ export function groupRenders(artifacts: Artifact[], inputs: InputFile[]): Render
     const source = String(artifact.meta.source ?? artifact.relPath);
     groups.set(source, [...(groups.get(source) ?? []), artifact]);
   }
-  return [...groups].map(([source, versions]) => {
-    const chosen = versions.find((v) => v.meta.final) ?? versions[versions.length - 1]!;
+  return [...groups].flatMap(([source, versions]) => {
+    const chosen = chosenRender(versions.toReversed());
+    if (!chosen) return [];
     const input = inputs.find((i) => i.relPath === source);
-    return { source, versions, chosen, title: chosen.label || versions.find((v) => v.label)?.label || input?.filename || "View" };
+    return [{ source, versions, chosen, title: chosen.label || versions.find((v) => v.label)?.label || input?.filename || "View" }];
   });
 }
 

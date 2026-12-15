@@ -515,5 +515,22 @@ Known limits:
 - The price stated and checked for a 4K version is still $0.11; from the list prices a call costs about $0.115, which is what the ledger records.
 - The benchmark's cost question, and the cost per render in its results, use the estimate without reference images; the image cost of an agent run comes from the ledger.
 
+## Automatic retry when the camera moved (#22, 2026-12-15)
+
+What exists:
+- **A check for a moved camera** (`checkCamera` in `packages/render/src/camera.ts`): the outlines of a render are laid over those of its source at many sizes and places, and the best fit gives the scale and the shift. The camera counts as moved when the scale is off by more than 5 % or the picture sits more than 5 % of the frame's width away, and that fit is clearly better than the unmoved one. Where nothing can be lined up there is no verdict. The answer is stored on every render (`meta.camera`).
+- **One retry**: a render whose camera moved is made once more with the same images and the same text plus a paragraph that names the fault. Both attempts are kept and charged; the first is marked `meta.rejected`. The retry is checked against the project's budget; when it does not fit, the first attempt stands. If the retry fails, the job fails and the first attempt stays, rejected.
+- **What the assistant is told**: that the camera moved twice, by how much each time, and how to ask differently; after a good retry, that the first attempt was rejected. The project state never offers a rejected attempt as the latest render.
+- **In the app**: a rejected attempt is never the chosen version, is not counted as a render and is not in Deliver or the zip, unless the user chooses it. Versions keep their numbers. One view lists rejected attempts after "Show 1 rejected attempt", and a note says by how much the framing changed. One rule decides this everywhere: `chosenRender` and `isRejected` in `packages/core/src/chosen-render.ts`.
+- **Benchmark**: a render that was made twice is recorded at twice the price, and the runner says the most a run can cost before its question.
+
+Measured, free, on copies of the sample building's two views and of the garden side in `docs/design/redesign/assets`: plain copies 4 % larger or 3 % of the width away pass; copies 7 % larger or away, 15 % smaller, and 10 to 25 % larger are detected, with the scale and the shift within 1 %. Under invented texture that halved the agreement, one of 30 moved copies was missed and none of 12 unmoved ones was reported. The check takes about 0.13 s of processor time (0.5 s for a view three times as high as it is wide).
+
+Known limits:
+- The tolerances have not been tried on photographic renders of a real design; the owner's examples (#21) are still to come.
+- Only size and shift are found. A camera that turned or went to another height is not, nor is a change where the outlines have little in common with the source.
+- Whether the worded retry helps with the real image model is not measured: that needs a paid run.
+- "Version 2 of 2" counts rejected attempts, so it can name more versions than the strip shows.
+
 ## Next
 Groundwork that is still open (the reference photographs, the live cost check; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
