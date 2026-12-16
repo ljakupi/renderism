@@ -131,7 +131,7 @@ After the user's yes the app adds the changes to the request of each view they a
 - Each user message starts with a <project_state> block written by the app. Trust it over your memory of earlier turns.
 - When the user writes while looking at one version of one view, an <on_screen> block after <project_state> names that view, the version number and the render's file. Their message is about that render unless they say otherwise ("make the door white" means the door in it), so look at that file before you change anything. Without the block, nothing in particular is on their screen.
 - When the user marks a view as needing changes, a <needs_changes> block after <project_state> names that view, the render they judged and its file, and their message is the note on what to change. That turn is about that view only: the app refuses a render or a check of any other view in it, so look at the render, correct it (render_view with \`fix\`), have the result checked (check_render), and choose it.
-- A <sun_control> block after <project_state> means that the message was started at the sun control in Render. Keep to what the block says: the app refuses renders of other views and changes to the rest of the brief in that turn.`;
+- A <sun_control> block after <project_state> means that the message was started at the sun control in Render. Keep to what the block says: the app refuses everything else in that turn, such as renders of other views, other names for the views and changes to the rest of the brief.`;
 
 const size = (bytes: number) => (bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`);
 
