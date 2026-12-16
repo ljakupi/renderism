@@ -16,14 +16,21 @@
 //     Which view departs: the one that is unlike most others; of two, the second, so the accepted render is
 //       given first. For "sunlight", with the sun and the side's direction known, those that disagree with
 //       the sun, however many they are: a side is lit while the sun stands less than 90 degrees from where it faces.
-//       Such a view is one in other light than the lightest region of a side that is lit, or than the darkest of one
-//       in shade: a view that fits this one when the two are compared alone does not depart because of a third.
+//       Such a view is one in other light than the right one of its side. Of a side that is lit, the lightest
+//       is right, whatever the views of other sides show. Of a side in shade the darkest is, unless it is
+//       far beyond sun and shade and the other views speak against it: then the darkest of those left is. A view that fits the right one when the two are compared alone does not depart because of a third.
+//     Far beyond sun and shade, the view that fits fewest others departs, of any side, but never one that is right
+//       beside another view of its side by the rule above: then those far from it depart.
 //     A view that departs on its own side is no reason to name a view of another side that looks like the others.
+//     Left open, as neither the issue nor the sun decides it: which of two views far beyond each other on a side in
+//       shade departs; whether a view of a side in shade that is as light as the lit side is named at once, or only
+//       when there is a right one beside it; one view of the lit side against two far darker ones of the side in shade.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import sharp from "sharp";
 import { BEIGE, BEIGE_SHADED_SIDE, FRONT_WALL, lit, paintedView, type Colour } from "./support/painted-views.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-consistency-"));
@@ -256,6 +263,115 @@ test("a view of another side that looks exactly like the right view of the first
       assert.deepEqual([...new Set(differences.flatMap(({ departs }) => departs))], ["Far too dark"]);
     }
   }
+});
+
+// --- Up to three views on two sides --------------------------------------------------------------------
+
+/** The wall alone at a share of its pixel values: a small picture, as many are compared below. */
+const plain = new Map<number, Promise<string>>();
+const plainWall = (share: number) => {
+  const made = plain.get(share) ?? (async () => {
+    const file = join(dir, `plain-${share}.png`);
+    const [left, top, right, bottom] = FRONT_WALL["street-side.jpg"];
+    const whole = sharp(await paintedView("street-side.jpg", lit(BEIGE, share)));
+    const { width, height } = await whole.metadata();
+    await whole.extract({ left: Math.ceil(left * width!), top: Math.ceil(top * height!), width: Math.floor((right - left) * width!) - 1, height: Math.floor((bottom - top) * height!) - 1 }).toFile(file);
+    return file;
+  })();
+  plain.set(share, made);
+  return made;
+};
+
+/**
+ * One combination: the views as "share/side", side s being the street side and t the opposite one, and where the
+ * sun stands for s. `departs` are the views that must be named and `open` those that may be, by their place, from
+ * 1; no other may. 1 and 0.6 are sun and shade; 0.12 is as far from 0.6 as 0.2 is from 1, beyond sun and shade.
+ */
+type Case = { sun: "lit" | "behind" | "unknown"; views: string; departs: number[]; open?: number[] };
+const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+
+/** Every case in every order of its views: which views are named that may not be, and which are not that must be. */
+async function faults(cases: readonly Case[]): Promise<string[]> {
+  const found: string[] = [];
+  for (const { sun, views, departs, open = [] } of cases) {
+    const regions = await Promise.all(views.split(" ").map(async (view, i): Promise<Region> => {
+      const [share, side] = view.split("/");
+      return { view: `${i + 1}`, image: await plainWall(Number(share)), box: [0, 0, 1, 1], side: side === "s" ? "street side" : "garden side" };
+    }));
+    for (const order of ORDERS) {
+      const { matches, differences } = await compareElement(order.map((place) => regions[place]!), { lit: BEFORE_THE_STREET, behind: BEHIND_IT, unknown: undefined }[sun]);
+      const named = [...new Set(differences.flatMap((difference) => difference.departs.map(Number)))].sort();
+      const wrongly = named.filter((place) => !departs.includes(place) && !open.includes(place));
+      const missed = departs.filter((place) => !named.includes(place));
+      if (wrongly.length || missed.length || matches) {
+        found.push(`${sun}: ${order.map((place) => views.split(" ")[place]).join(" ")}: ${differences.map(({ kind, departs: places }) => `${kind} ${places.map((place) => views.split(" ")[Number(place) - 1]).join(" and ")}`).join(", ")}; wrongly named: ${wrongly.map((place) => views.split(" ")[place - 1]).join(", ") || "none"}; not named: ${missed.map((place) => views.split(" ")[place - 1]).join(", ") || "none"}`);
+      }
+    }
+  }
+  return found;
+}
+
+test("the lightest view of a side in the sun is right: it never departs, and every view of any side that is far darker does", async () => {
+  assert.deepEqual(await faults([
+    { sun: "lit", views: "1/s 0.2/s 0.2/t", departs: [2, 3] },
+    { sun: "lit", views: "1/s 0.12/s 0.12/t", departs: [2, 3] },
+    { sun: "lit", views: "0.6/s 0.12/s 0.12/t", departs: [2, 3] },
+    { sun: "lit", views: "1/s 0.6/s 0.12/t", departs: [2, 3] },
+    { sun: "lit", views: "1/s 0.12/s 1/t", departs: [2] },
+    { sun: "lit", views: "1/s 0.12/s 0.6/t", departs: [2] },
+    { sun: "lit", views: "1/s 0.6/s 0.6/t", departs: [2] },
+    { sun: "lit", views: "1/s 0.6/s 1/t", departs: [2] },
+    { sun: "lit", views: "1/s 0.6/s 0.12/s", departs: [2, 3] },
+    { sun: "lit", views: "1/s 0.12/s 0.12/s", departs: [2, 3] },
+  ]), []);
+});
+
+test("on a side in shade, a view far too dark departs and not the views that fit each other", async () => {
+  assert.deepEqual(await faults([
+    { sun: "behind", views: "0.7/s 0.2/s 0.7/s", departs: [2] },
+    { sun: "behind", views: "0.7/s 0.2/s 1/t", departs: [2] },
+    { sun: "behind", views: "0.6/s 0.12/s 0.6/s", departs: [2] },
+    { sun: "behind", views: "0.6/s 0.12/s 1/t", departs: [2] },
+    { sun: "behind", views: "0.6/s 0.12/s 0.6/t", departs: [2] },
+    { sun: "behind", views: "1/s 0.12/s 1/s", departs: [2] },
+    { sun: "behind", views: "1/s 0.2/s 1/t", departs: [2], open: [1] },
+    { sun: "behind", views: "1/s 0.12/s 0.6/t", departs: [2], open: [1] },
+  ]), []);
+});
+
+test("on a side in shade with a sunlit view, one in shade and one far too dark, the one in shade is right", async () => {
+  assert.deepEqual(await faults([{ sun: "behind", views: "1/s 0.6/s 0.12/s", departs: [1, 3] }]), []);
+});
+
+test("on a side in shade the darkest view is right while nothing speaks against it", async () => {
+  assert.deepEqual(await faults([
+    { sun: "behind", views: "1/s 0.6/s 1/t", departs: [1] },
+    { sun: "behind", views: "1/s 0.6/s 0.6/t", departs: [1] },
+    { sun: "behind", views: "1/s 0.6/s 0.6/s", departs: [1] },
+    { sun: "behind", views: "0.6/s 0.12/s 0.12/s", departs: [1] },
+    { sun: "behind", views: "1/s 0.12/s 0.12/t", departs: [1] },
+  ]), []);
+});
+
+test("a view of one side far darker than two fitting views of the other, or than all others, departs, and no view that is right beside it", async () => {
+  assert.deepEqual(await faults([
+    { sun: "lit", views: "1/s 1/s 0.12/t", departs: [3] },
+    { sun: "lit", views: "0.6/s 0.6/s 0.12/t", departs: [3] },
+    { sun: "behind", views: "0.6/s 0.6/s 0.12/t", departs: [3] },
+    { sun: "behind", views: "1/s 0.6/s 0.12/t", departs: [1, 3] },
+  ]), []);
+});
+
+test("while the sun is not known, the view that fits neither of two fitting ones departs, alone", async () => {
+  assert.deepEqual(await faults([
+    { sun: "unknown", views: "1/s 0.2/s 1/t", departs: [2] },
+    { sun: "unknown", views: "0.6/s 0.12/s 0.6/s", departs: [2] },
+    { sun: "unknown", views: "0.6/s 0.12/s 1/t", departs: [2] },
+    { sun: "unknown", views: "1/s 0.12/s 0.6/t", departs: [2] },
+    { sun: "unknown", views: "1/s 1/s 0.12/t", departs: [3] },
+    { sun: "unknown", views: "1/s 0.12/s 0.12/t", departs: [1] },
+    { sun: "unknown", views: "1/s 0.6/s 1/s", departs: [2] },
+  ]), []);
 });
 
 // --- Nearly black surfaces, and more than three views --------------------------------------------------
