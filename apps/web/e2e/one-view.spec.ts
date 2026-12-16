@@ -26,7 +26,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
-import { expect, sampleViewPath, seedProject, test } from "./support/harness.ts";
+import { expect, sampleViewPath, seedProject, startTurn, test } from "./support/harness.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 // sharp is a dependency of @renderism/render; the web app does not depend on it directly.
@@ -476,9 +476,7 @@ test("assistant: the chip is there in One view, not in All views; removed, it is
   const send = async (text: string) => {
     await expect(assistant(page).getByRole("button", { name: "Send" }), "the assistant is ready for a message").toBeVisible();
     await messageBox(page).fill(text);
-    const posted = page.waitForRequest((sent) => sent.method() === "POST" && new URL(sent.url()).pathname === `/api/projects/${project.id}/chat`);
-    await messageBox(page).press("Enter");
-    const body = (await posted).postDataJSON() as { text: string; about?: { render?: string } | null };
+    const body = (await startTurn(page, project.id, () => messageBox(page).press("Enter"))) as { text: string; about?: { render?: string } | null };
     await agentIdle(request, project.id);
     return body;
   };

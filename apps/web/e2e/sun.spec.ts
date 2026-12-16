@@ -8,7 +8,7 @@
 // version shown says which sun and light it was made with.
 import type { APIRequestContext, Page } from "@playwright/test";
 import * as estimates from "@renderism/core/estimates";
-import { expect, seedProject, test, waitForRenders } from "./support/harness.ts";
+import { expect, seedProject, startTurn, test, waitForRenders } from "./support/harness.ts";
 
 const { estimateFrom } = estimates;
 // Read when it is needed, so that the other tests load while it is missing.
@@ -38,7 +38,10 @@ async function chooseAnotherLight(page: Page, request: APIRequestContext, id: st
   return name.toLowerCase();
 }
 async function openSun(page: Page, url: string) {
+  const live = page.waitForRequest((asked) => /\/api\/projects\/[^/]+\/events$/.test(new URL(asked.url()).pathname));
+  live.catch(() => {});
   await page.goto(`${url}?phase=render`);
+  await live; // the page is live: a click before that does nothing
   await expect(region(page)).toBeVisible();
 }
 
@@ -55,7 +58,7 @@ test("sun: see the assistant's sun and why, choose another light, see the note a
 
   await expect(region(page).getByText(/approximate/i).first()).toBeVisible();
   for (const price of priceOf(chosen, 2)) await expect(startButton(page)).toContainText(price);
-  await startButton(page).click();
+  await startTurn(page, project.id, () => startButton(page).click());
   await waitForRenders(request, project.id, 4);
 
   const after = await stateOf(request, project.id);
@@ -86,7 +89,7 @@ test("sun: for one view the price is that of one view, and only that view gets a
     await region(page).getByRole("combobox", { name: /views to render/i }).selectOption({ label: above.name });
     for (const price of priceOf(state, 1)) await expect(startButton(page)).toContainText(price, { timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
-  await startButton(page).click();
+  await startTurn(page, project.id, () => startButton(page).click());
   await waitForRenders(request, project.id, 3);
   const renders = (await stateOf(request, project.id)).artifacts.filter((artifact) => artifact.kind === "render");
   expect(renders.filter((render) => render.meta.source === above.relPath)).toHaveLength(2);
@@ -100,15 +103,13 @@ test("sun: in a project without renders, the sides are found at the stated price
   const find = region(page).getByRole("button", { name: /sides/i });
   await expect(find).toContainText(`$${limitOf(requestHistory, 2).toFixed(2)}`);
   const sun = async () => (await stateOf(request, project.id)).project.sun;
-  // Pressed again until the page answers, as on a cold dev server.
-  await expect(async () => {
-    if (await find.isVisible()) await find.click({ timeout: 2_000 });
-    await expect.poll(async () => (await sun())?.why ?? "", { timeout: 5_000 }).not.toBe("");
-  }).toPass({ timeout: 60_000 });
+  await startTurn(page, project.id, () => find.click());
+  await waitForRenders(request, project.id, 0);
+  expect((await sun())?.why, "the assistant found the sun").toBeTruthy();
   await expect(region(page).getByText((await sun())!.why)).toBeVisible();
   expect((await stateOf(request, project.id)).artifacts, "finding the sides renders nothing").toEqual([]);
 
   await chooseAnotherLight(page, request, project.id);
-  await startButton(page).click();
+  await startTurn(page, project.id, () => startButton(page).click());
   await waitForRenders(request, project.id, 2);
 });

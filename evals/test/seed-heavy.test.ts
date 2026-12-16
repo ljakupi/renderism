@@ -27,9 +27,15 @@ const dataDir = isolate("renderism-seed-heavy-");
 const core = await import("@renderism/core");
 const { storedDeliveryVersion } = await import("@renderism/render");
 
+/**
+ * How long the script may take. It needs about 15 seconds of processor time: 7 seconds on a machine with
+ * room, and more than 100 on one with a load of 200 to 375 (issue #131). One that hangs is ended here.
+ */
+const SEED_LIMIT_MS = 300_000;
+
 const guard = pathToFileURL(join(repoRoot, "apps/web/e2e/support/offline.mjs")).href;
 
-function runSeed(env: Record<string, string | undefined>) {
+function runSeed(env: Record<string, string | undefined>, limitMs: number) {
   const networkLog = join(tempDir("renderism-seed-heavy-net-"), "network.log");
   const child = spawnSync(process.execPath, ["seed-heavy.ts"], {
     cwd: evalsDir,
@@ -40,23 +46,22 @@ function runSeed(env: Record<string, string | undefined>) {
       ...env,
     },
     encoding: "utf8",
-    timeout: 100_000,
+    timeout: limitMs,
   });
   const network = existsSync(networkLog) ? readFileSync(networkLog, "utf8").split("\n").filter(Boolean) : [];
-  return { status: child.status, output: `${child.stdout}${child.stderr}`, network };
+  const ended = child.error ? `\n${child.error.message} (it may take ${limitMs / 1000} s)` : "";
+  return { status: child.status, output: `${child.stdout}${child.stderr}${ended}`, network };
 }
 
-// One heavy project for every test below: it is only read.
-let made: { projectId: string; network: string[] } | undefined;
+// One heavy project for every test below: it is only read. It is made once and before the tests, so that
+// its time counts for none of them, and a script that hangs is waited for once, not again by every test.
+const seeded = runSeed({ RENDERISM_DATA_DIR: dataDir }, SEED_LIMIT_MS);
 function heavyProject() {
-  if (!made) {
-    const { status, output, network } = runSeed({ RENDERISM_DATA_DIR: dataDir });
-    assert.equal(status, 0, `node evals/seed-heavy.ts did not finish:\n${output}`);
-    const projectId = /^project ([a-z0-9-]{8,64})$/m.exec(output)?.[1];
-    assert.ok(projectId, `the script prints the project id:\n${output}`);
-    made = { projectId, network };
-  }
-  return made;
+  const { status, output, network } = seeded;
+  assert.equal(status, 0, `node evals/seed-heavy.ts did not finish:\n${output}`);
+  const projectId = /^project ([a-z0-9-]{8,64})$/m.exec(output)?.[1];
+  assert.ok(projectId, `the script prints the project id:\n${output}`);
+  return { projectId, network };
 }
 const renders = () => core.listArtifactsOfKind(heavyProject().projectId, "render");
 const fileOf = (relPath: unknown) => core.resolveInProject(heavyProject().projectId, String(relPath));
@@ -153,7 +158,7 @@ test("the real data/: without RENDERISM_DATA_DIR the script leaves the repositor
   mkdirSync(temporary);
   const realData = join(repoRoot, "data");
   const existed = existsSync(realData);
-  const { output } = runSeed({ RENDERISM_DATA_DIR: undefined, RENDERISM_ROOT: root, TMPDIR: temporary });
+  const { output } = runSeed({ RENDERISM_DATA_DIR: undefined, RENDERISM_ROOT: root, TMPDIR: temporary }, 100_000);
   assert.match(output, /RENDERISM_DATA_DIR|^project /m, `the script says which folder it needs, or makes the project elsewhere:\n${output}`);
   assert.equal(existsSync(join(root, "data")), false, "the repository's data/ was written to");
   assert.equal(existsSync(realData), existed, "data/ was made in the repository");

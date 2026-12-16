@@ -32,10 +32,17 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { after, test } from "node:test";
+import { after, test as unlimited } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answerAsTheImageModel } from "../../../packages/render/test/support/image-model-service.ts";
 import { collect, readZip } from "../../../packages/render/test/support/read-zip.ts";
+
+/**
+ * How long one test may take. A test needs about a second of processor time (each of its renders is
+ * compared with its view), many times that on a very busy machine (issue #131). One that hangs is ended here.
+ */
+const TEST_LIMIT_MS = 120_000;
+const test = (name: string, run: () => Promise<void>) => unlimited(name, { timeout: TEST_LIMIT_MS }, run);
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-single-download-"));
 process.env.RENDERISM_DATA_DIR = dir;
@@ -94,6 +101,10 @@ async function project(names: string[] = ["Street side", "From above"]) {
   return { id, views, renders };
 }
 
+/** One project for the tests that only read it or are refused, made once: making it is most of a test's work. A test that changes anything makes its own. */
+let read: ReturnType<typeof project> | undefined;
+const projectToRead = () => (read ??= project());
+
 const upscales = (projectId: string) =>
   core.db().select().from(core.schema.costLedger).all().filter((row) => row.projectId === projectId && row.kind === "upscale").length;
 const fileBytes = (projectId: string, relPath: string) => readFileSync(core.resolveInProject(projectId, relPath));
@@ -145,7 +156,7 @@ async function zipWords(zip: AsyncIterable<Uint8Array>): Promise<string[]> {
 // ---------------------------------------------------------------------------------------------
 
 test("working size: one render is saved as <view name>-v<version>.png, with the render's own file", async () => {
-  const { id, renders } = await project();
+  const { id, renders } = await projectToRead();
   const newest = renders[0]![1]!;
 
   const saved = await download(await get(id, one(newest, "working")));
@@ -171,7 +182,7 @@ test("working size: the version in the name is the render's own place among its 
 });
 
 test("working size: without a size the working-size file is served, under the same name", async () => {
-  const { id, renders } = await project();
+  const { id, renders } = await projectToRead();
   const relPath = renders[1]![0]!;
 
   const plain = await download(await get(id, one(relPath)));
@@ -197,7 +208,7 @@ test("4K: a render's 4K version is saved as <view name>-v<version>-4k with the 4
 });
 
 test("4K: a render without a 4K version is refused with 409 and a sentence, and nothing is made or charged", async () => {
-  const { id, renders } = await project();
+  const { id, renders } = await projectToRead();
   const relPath = renders[1]![0]!;
   const spent = core.costSummary(id).spentUsd;
   const files = readdirSync(dirname(core.resolveInProject(id, relPath))).sort();
@@ -263,7 +274,7 @@ test("a renamed view downloads under its new name, at working size and in 4K", a
 // ---------------------------------------------------------------------------------------------
 
 test("refused: a render that is not one of this project's, an unknown path, a path out of the folder, and a file that is not a render", async () => {
-  const mine = await project();
+  const mine = await projectToRead();
   const theirs = await project();
   const view = shot.listViews(mine.id)[0]!;
 
@@ -276,14 +287,14 @@ test("refused: a render that is not one of this project's, an unknown path, a pa
 });
 
 test("refused: a request without a render, and a size other than working or 4k", async () => {
-  const { id, renders } = await project();
+  const { id, renders } = await projectToRead();
 
   await refused(await get(id, ""), 400, "no render named");
   await refused(await get(id, one(renders[0]![0]!, "8k")), 400, "size=8k");
 });
 
 test("refused: a project that does not exist is 404", async () => {
-  const { renders } = await project();
+  const { renders } = await projectToRead();
 
   await refused(await get("0000000000000000", one(renders[0]![0]!, "working")), 404, "an unknown project");
 });
