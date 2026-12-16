@@ -660,5 +660,21 @@ Known limits:
 - A view can now cost up to six renders (an attempt with two corrections, twice), not counting cross-view rounds and repeats after a moved camera, before the assistant gives up. Starting again only once is an instruction, not enforced.
 - The request calls every crop one "taken from other cameras", which is not so for a crop from the best attempt at the same view. The sentence was left as it is, since the effect of another one was not measured.
 
+## Colour of shared elements measured across views (#24, 2026-12-16)
+
+What exists:
+- **The comparison** (`compareElement` in `packages/render/src/consistency.ts`): for one element, the median colour of its part of each render, without the brightest and the darkest fifth. Hue and saturation are compared apart from lightness, in OKLab, where less light leaves them the same. Another hue or saturation is a mismatch. Lightness alone is reported, and is a mismatch only beyond deep shade.
+- **One side of the building** that is sunlit in one render and in shade in another is a mismatch, also when the colour fits. The project's sun and where the side faces say which render is wrong. While either is unknown, or the sky is overcast, it is the one unlike most others, and of two the second.
+- **The assistant's tool** `compare_elements` (`packages/agent/src/compare-elements.ts`), free: the shared elements with their parts per render go in, one line per element comes out, without measured numbers. Its instructions require it before finishing, and every mismatch corrected or reported. It can be used in the run the sun card starts. The tool log keeps its input whole, so that it shows which elements were compared.
+
+Measured, free: on the sample building's front wall, recoloured and darkened in the tests. The reasons for each tolerance are in the code. Comparing one element in two renders with a grainy wall took about a quarter of a second on a busy machine.
+
+Known limits:
+- **No photographic render was measured yet.** The owner's calibration examples (`evals/local/calibration/`) do not exist. A wall in blue skylight, or one so bright that its colour is burnt out, may be taken for another colour.
+- That the assistant calls it for every shared element is to be read from the paid run on two views shared with #28. It is an instruction, not enforced: a render can be chosen without it.
+- The parts come from the assistant. A part that also shows a window or a neighbouring surface gives a wrong answer, and a side is only checked against the sun when the assistant names it.
+- The check compares views with each other: a side that is in the wrong light in all of them is not noticed.
+- Pattern, joints and the number of parts are not compared (#35).
+
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
