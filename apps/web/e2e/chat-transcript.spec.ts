@@ -111,11 +111,7 @@ async function handBetweenFrames(page: Page, events: object[], mouseMoves = fals
       });
       source.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(event) }));
       if (mouseMoves) {
-        await new Promise((done) => {
-          const afterTheChange = new MessageChannel();
-          afterTheChange.port1.onmessage = done;
-          afterTheChange.port2.postMessage(null);
-        });
+        for (let turn = 0; turn < 10; turn++) await null; // the page takes the event in, and no frame is drawn in between
         document.elementFromPoint(innerWidth / 2, innerHeight / 2);
       }
     }
