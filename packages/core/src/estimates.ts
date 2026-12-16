@@ -9,6 +9,9 @@ import { IMAGE_MODEL, tokensUsd } from "./image-prices.ts";
  */
 export const AGENT_USD_PER_VIEW = 0.6;
 
+/** Most one chat turn may spend on the assistant's work, its checks of renders included, on top of the project budget check. */
+export const TURN_CAP_USD = 3;
+
 /**
  * About what one 4K version of a render costs. The only copy: the server checks the budget with it
  * (ESTIMATED_PRICE_USD in packages/render) and charges it when the image model returned no token
@@ -64,4 +67,10 @@ const FIXED_RANGE = { low: 0.5, high: 2 };
 export function estimateFrom(history: RequestHistory, views: number): RequestEstimate {
   const usd = views * AGENT_USD_PER_VIEW;
   return history[views] ?? { lowUsd: usd * FIXED_RANGE.low, usd, highUsd: usd * FIXED_RANGE.high, basis: "fixed" };
+}
+
+/** What rendering `views` views again with another sun is expected to cost: the estimate for one view, times the views. */
+export function newSunEstimate(history: RequestHistory, views: number): RequestEstimate {
+  const { lowUsd, usd, highUsd, basis } = estimateFrom(history, 1);
+  return { lowUsd: lowUsd * views, usd: usd * views, highUsd: highUsd * views, basis };
 }

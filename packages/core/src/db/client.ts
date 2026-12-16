@@ -99,6 +99,12 @@ const MIGRATIONS: (string | ((raw: Database.Database) => void))[] = [
   CREATE TABLE requested_changes (
     project_id TEXT PRIMARY KEY, id TEXT NOT NULL, changes TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0);
   `,
+  // The sun of a project and the sides of its building, as JSON (issue #115). A project from before
+  // has neither: its light stays the text of the brief.
+  `
+  ALTER TABLE projects ADD COLUMN sides TEXT;
+  ALTER TABLE projects ADD COLUMN sun TEXT;
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema>;

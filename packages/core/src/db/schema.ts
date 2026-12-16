@@ -19,6 +19,9 @@ export const projects = sqliteTable("projects", {
   briefLook: text("brief_look").notNull().default(""),
   /** The view map: where each camera stands, and which elements the views share. Written before the first render. */
   briefViews: text("brief_views").notNull().default(""),
+  /** The sides of the building and the cameras of the views (`BuildingSides`), and the one sun set against them (`StoredSun`), as JSON; null until there are any. */
+  sides: text("sides"),
+  sun: text("sun"),
   createdAt: createdAt(),
   updatedAt: integer("updated_at").notNull(),
 });
