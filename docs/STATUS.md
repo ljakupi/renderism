@@ -128,7 +128,7 @@ Measured: the panel thumbnail of the sample building's street-side view is 104 Ã
 
 Known limits:
 - When only failures are left, the indicator stays as "1 render failed" (or "n renders failed") until it is cleared from its list, so a failure is not lost when nothing else runs.
-- A new failure in the render code that does not throw a `FailureWithReason` gets the queue's general sentence; `packages/render/test/failure-reasons.test.ts` lists the failure paths and a new one belongs there. Blender jobs give no sentences of their own yet and get the general one.
+- A new failure in the render code that does not throw a `FailureWithReason` gets the queue's general sentence; `packages/render/test/failure-reasons.test.ts` lists the failure paths and a new one belongs there. Of the Blender jobs only the import of a SketchUp file (#32) gives sentences of its own; the others get the general one.
 - The views panel shows file names; naming, grouping and leaving out views are #39.
 
 ## Model phase: contact sheet and model file card (#57, 2026-12-13)
@@ -722,5 +722,29 @@ Measured: `sun.spec.ts` 10 runs out of 10, and the whole browser suite three tim
 
 Known limits: why `single-download.test.ts` once ran out of time was not found. A page that froze once for two minutes in `chat-transcript.spec.ts` is not explained; it did not come back.
 
+## Geometry and saved scenes in the 3D scene (#32, 2026-12-16)
+
+Adding a SketchUp file to a project now also brings its model into the project's Blender scene, by the route of `docs/skp-reader.md`. The app only shows that it runs; the panel and the assistant's use of it are #31, drawing views is #33.
+
+What exists:
+- **Reading** (`packages/skp/src/model`): `readSkpModel(file, folder)` starts a Node process of its own that reads the file with OpenSKP and leaves the model in a folder for Blender (`format.ts` describes it). The process gets no keys, 5 minutes and 4 GB for its objects; the file may unpack to 2 GB and have 100,000 placements. Every checksum in the file is compared first: OpenSKP does not do so, and read some damaged copies in part without saying it.
+- **The job `blender.import`** ("Importing the 3D model") starts when a `.skp` is uploaded or added by `node evals/seed.ts`, and runs in the lane of the scene. `packages/blender/worker/import_model.py` builds: an object per placement with its parents, a collection per tag, each material once with its texture packed into the scene file, a camera per saved scene. Units are metres, z is up.
+- **Faces**: a SketchUp face can have other paint on its back, a Blender one cannot. So each face is there once per side, and the scene's flat view and the materials draw only the side that faces the camera. Whoever counts faces or casts rays has to expect two for each.
+- **Tags**: faces drawn outside any group become one object per tag. A tag that was switched off when the file was saved is not rendered.
+- **The record**: an artifact of the kind `scene_import`, a JSON file with the counts, the cameras (name in SketchUp and in Blender, angle or height, hidden tags) and what was skipped, with the reason.
+- **An existing scene is never changed**: the import fails and says so. A failed or stopped import leaves nothing behind.
+- **A preview through a camera of the scene** now takes its frame, its height when it is parallel, and how far it sees.
+- **Tinted textures** (3 in the fixture) get their SketchUp colour: OpenSKP tints, `sharp`, which the app already has, decodes the JPEG.
+- **Dependency**: `openskp` 1.8.0 in `packages/skp`, with `earcut` 3.2.4, `fflate` 0.8.4 and `flatbuffers` 25.9.23 held at the versions that were read for #29 (`overrides` in `pnpm-workspace.yaml`).
+
+Measured on the fixture (free): 1439 placements, 27 materials, 1 camera, as `docs/skp-reader.md` has them; imported in 2.5 to 4 s, about 600 MB in the reading process. Skipped: 1 hidden face, 8 loose lines, 22 guides. Inner doors are 1 x 2.25 m, one repeat of the siding is 0.973 m, and the view from "Scene 1" lines up with the file's thumbnail (outline match over the 0.55 the test asks for, and worse when moved by a hundredth of its width). Of 160 copies of the two test files with random bytes changed, none was read in part and each refusal had a reason.
+
+Known limits:
+- One SketchUp file per project: a second one, or a newer version of the first, is not imported, and removing the file leaves the scene.
+- Curved surfaces are faceted: SketchUp's smoothing is not taken over.
+- Faces with a tag of their own inside a group follow the group's tag. Single objects that a saved scene leaves out, section cuts and loose lines are not imported; the record counts them.
+- Files of SketchUp 2021 to 2025 are covered by small written files only, not by real ones.
+- Without Blender the import fails with a reason, and the materials are read all the same.
+
 ## Next
-Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
+Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, the panel and the audit (#31), then drawing views from the scene (#33). The order is in `PLAN.md`, section 6.
