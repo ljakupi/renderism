@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
-import { buildingSidesInput, editViews, emitEvent, listViews, MARK_SHAPES, MAX_CHANGE_WORDS, resolveInProject, sunInput, updateProject, VIEW_GROUPS, viewName } from "@renderism/core";
+import { buildingSidesInput, editViews, emitEvent, listViews, MARK_SHAPES, MAX_CHANGE_WORDS, resolveInProject, setSharedElements, sharedElementsInput, sunInput, updateProject, VIEW_GROUPS, viewName } from "@renderism/core";
 import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, framingChange, renderView, type Box, type RenderResult } from "@renderism/render";
 import { z } from "zod";
 import { checkRender, chooseCheckedRender, findingLine, type Finding } from "./check-render.ts";
+import { compareElements } from "./compare-elements.ts";
 import { askUser, proposeChanges } from "./requested-changes.ts";
 import { saveSun } from "./sun.ts";
 import { failure } from "./tool-failures.ts";
@@ -12,7 +13,7 @@ import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
 
 export const SERVER_NAME = "renderism";
 export const TOOL_NAMES = [
-  "look_at", "set_brief", "set_shot_list", "set_requested_changes", "render_view", "check_render", "set_final_render",
+  "look_at", "set_brief", "set_shot_list", "set_requested_changes", "render_view", "check_render", "compare_elements", "set_final_render",
   "scene_info", "blender_exec", "blender_preview", "request_approval", "report_progress",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -57,8 +58,9 @@ const seen = async (path: string, part?: Box) => {
  * The project's tools, bound to one project and one run, by name. Every tool goes through the
  * app's job queue or database, so the UI sees the same thing the agent does. With `turnId` (the
  * user's message that started the turn), what the tools spend is charged to that request.
+ * `briefStays`: the turn may not save the brief (one about a single view), so no tool asks for it.
  */
-export function projectTools(projectId: string, signal: AbortSignal, turnId?: string) {
+export function projectTools(projectId: string, signal: AbortSignal, turnId?: string, briefStays = false) {
   const sceneInfoTool = tool(
     "scene_info",
     "List what is in the project's 3D scene: objects with type, location and dimensions (metres), overall bounds, cameras, lights, materials and collections. Read-only. Use it before changing a scene you have not looked at this turn.",
@@ -151,22 +153,24 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
 
   const setBrief = tool(
     "set_brief",
-    "Save the project's render brief, which the user sees in the app. `views`: the view map (where each camera stands, and every element that more than one view shows, with where it is in each frame). `scene`: the building and its site, element by element, with one definite appearance each. `look`: the photographic style. `sides`: the same map as data, the sides of the building and the cameras, which the sun is set against. `sun`: the one sun of the project as you read it from the views, against those sides, with `why`; the app states it in every request in the terms of that view, and the user sees it with your explanation. Once the user has chosen the light, the light stays theirs. `scene` and `look` are added to every render prompt, which is what keeps the views consistent; `views` is your own reference for writing view notes and choosing reference crops. Pass only the parts you want to replace; the others are kept.",
+    "Save the project's render brief, which the user sees in the app. `views`: the view map (where each camera stands, and every element that more than one view shows, with where it is in each frame). `shared`: the names of those elements as a list, which compare_elements goes by. `scene`: the building and its site, element by element, with one definite appearance each. `look`: the photographic style. `sides`: the same map as data, the sides of the building and the cameras, which the sun is set against. `sun`: the one sun of the project as you read it from the views, against those sides, with `why`; the app states it in every request in the terms of that view, and the user sees it with your explanation. Once the user has chosen the light, the light stays theirs. `scene` and `look` are added to every render prompt, which is what keeps the views consistent; `views` is your own reference for writing view notes and choosing reference crops. Pass only the parts you want to replace; the others are kept.",
     {
       views: z.string().max(6000).optional().describe("The view map: one line per camera, then one line per shared element"),
+      shared: sharedElementsInput.optional().describe("The name of every element that more than one view shows, once each and exactly as the view map names it, e.g. 'Roof slab with white fascia'. Replaces the whole list; left out, the list stays"),
       scene: z.string().max(6000).optional().describe("The building, its site and everything on it, element by element"),
       look: z.string().max(4000).optional().describe("The photographic look shared by all renders. Where the sun stands is not part of it: that is `sun`"),
       sides: buildingSidesInput.optional().describe("Angles in degrees, 0 up to 360, clockwise as seen from above, all from one zero of your choice: take the main side as 0. `sides`: each side's short name as the user would say it ('street side') and where it `faces`, outwards from the building. For one apartment, its own sides. `cameras`: for every view, its file, the direction the camera `looks` (at a side that faces 0 it looks 180; standing inside and looking out of it, 0), and the sides it `shows`: outside, those in the picture; inside, those whose windows are in the picture. A view you leave out keeps the camera it has. `north`: only when the user has said where north is; leave it out otherwise."),
       sun: sunInput.optional().describe("`direction`: where the sun stands, from the same zero as `sides` (a sun straight before the side that faces 0 is 0). `height`: degrees above the horizon, 0 to 90 (evening 10, summer noon 60). `light`: clear, soft (haze, softer shadows) or overcast. `why`: for the user, one or two plain sentences, about 150 characters and never more than 300, on what you saw that shows where the sun stands, such as where a shadow falls or which face is lightest; say so when the views do not show it and what you went by instead"),
     },
-    async ({ views, scene, look, sides, sun }) => {
+    async ({ views, shared, scene, look, sides, sun }) => {
       try {
-        if (views === undefined && scene === undefined && look === undefined && !sides && !sun) throw new Error("pass views, scene, look, sides, sun or any combination");
+        if (views === undefined && !shared && scene === undefined && look === undefined && !sides && !sun) throw new Error("pass views, shared, scene, look, sides, sun or any combination");
         const told = saveSun(projectId, { sides, sun });
+        if (shared) setSharedElements(projectId, shared);
         const project = updateProject(projectId, {
           ...(views === undefined ? {} : { briefViews: views }), ...(scene === undefined ? {} : { briefScene: scene }), ...(look === undefined ? {} : { briefLook: look }),
         });
-        return { content: [text(`Brief saved (view map ${project.briefViews.length} characters, scene ${project.briefScene.length}, look ${project.briefLook.length}).${told ? ` ${told}` : ""}`)] };
+        return { content: [text(`Brief saved (view map ${project.briefViews.length} characters, scene ${project.briefScene.length}, look ${project.briefLook.length}${shared ? `, ${shared.length} shared elements listed` : ""}).${told ? ` ${told}` : ""}`)] };
       } catch (error) {
         return failure(error);
       }
@@ -288,6 +292,29 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
     },
   );
 
+  const compareElementsTool = tool(
+    "compare_elements",
+    "Measure whether elements that several views share have the same colour and light in each chosen render (free). Takes every shared element at once, by its name in the saved list, each with where it is in each render that shows it. Returns one line per element: another colour is a mismatch, and which render departs; a difference in light alone is something to look at. It also names the shared elements that were not compared yet, in this call or an earlier one, between the renders that now stand for their views. Renders made with another sun or sky are not judged against each other. Form, joints and pattern are not compared; look at those yourself.",
+    {
+      elements: z.array(z.object({
+        element: z.string().trim().min(1).max(200).describe("The element's name in the saved list of shared elements"),
+        part: z.string().trim().min(1).max(100).optional().describe("For an element of several materials: which material or piece this entry compares, e.g. 'timber strip'. Give the element once for each of its main materials"),
+        seen: z.array(z.object({
+          render: z.string().describe("Project-relative path of the render, as render_view returned it"),
+          box: box.describe("The part that shows the element, as [left, top, right, bottom] in fractions of this render, 0 to 1. Keep it well inside one material: a window, an edge or a neighbouring part in the box spoils the measurement, and so does the edge of a cast shadow. Where you can, choose parts in the same light in every render, all in the sun or all in shade, and the same patch of the element"),
+          side: z.string().optional().describe("For an outer wall of the building: which side it is, by its name in the saved `sides`. The app then also tells when the side is in the sun in one render and in shade in another, and which of them the sun does not explain. Leave it out for everything else"),
+        })).min(2).max(20).describe("Every chosen render that shows it, each once, the hero first: when two differ, the later one is said to depart"),
+      })).min(1).max(100),
+    },
+    async ({ elements }) => {
+      try {
+        return { content: [text(await compareElements(projectId, elements, signal, briefStays))] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   const setFinal = tool(
     "set_final_render",
     "Mark one render as the chosen version of its view, with any remaining deviations as `caveats`. The render must have been checked with check_render, and each important finding of that check that is still in the render needs an entry in `notes`. The gallery shows the render first, with the caveats and the notes; other attempts of the same view stay available as versions.",
@@ -333,18 +360,18 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
   );
 
   return {
-    look_at: lookAt, set_brief: setBrief, set_shot_list: setShotList, set_requested_changes: setChanges, render_view: renderViewTool, check_render: checkRenderTool, set_final_render: setFinal,
+    look_at: lookAt, set_brief: setBrief, set_shot_list: setShotList, set_requested_changes: setChanges, render_view: renderViewTool, check_render: checkRenderTool, compare_elements: compareElementsTool, set_final_render: setFinal,
     scene_info: sceneInfoTool, blender_exec: blenderExec, blender_preview: blenderPreview,
     request_approval: requestApproval, report_progress: reportProgress,
   } satisfies Record<ToolName, { name: string }>;
 }
 
 /** The project's tools as the in-process server the agent connects to. */
-export function createProjectTools(projectId: string, signal: AbortSignal, turnId?: string) {
+export function createProjectTools(projectId: string, signal: AbortSignal, turnId?: string, briefStays = false) {
   return createSdkMcpServer({
     name: SERVER_NAME,
     version: "0.1.0",
-    alwaysLoad: true, // twelve tools: keep them in the prompt instead of behind tool search
-    tools: Object.values(projectTools(projectId, signal, turnId)),
+    alwaysLoad: true, // thirteen tools: keep them in the prompt instead of behind tool search
+    tools: Object.values(projectTools(projectId, signal, turnId, briefStays)),
   });
 }

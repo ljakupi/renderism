@@ -37,6 +37,8 @@ export const turnEnds = (sdkTotalUsd: number, subtype = "success", isError = sub
 export const errorResult = (text: string) => new Error(`Claude Code returned an error result: ${text}`);
 
 export type Turn = {
+  /** What the app sent: <project_state>, then the user's message. */
+  prompt: string;
   callTool: (name: string, input: unknown) => Promise<{ isError?: boolean }>;
   /** As callTool, but guarded as the SDK does it: not once the turn is aborted, and not when a PreToolUse hook refuses it. */
   guardedCall: (name: string, input: unknown) => Promise<{ ran: boolean; text: string }>;
@@ -46,7 +48,7 @@ const scripts: Script[] = [];
 export const scriptTurn = (script: Script) => void scripts.push(script);
 
 let count = 0;
-export async function* query({ options }: { options: Options }) {
+export async function* query({ prompt, options }: { prompt: string; options: Options }) {
   const script = scripts.shift();
   if (!script) throw new Error("the test scripted no turn for this call");
   yield { type: "system", subtype: "init", session_id: options.resume ?? `conversation-${process.pid}-${++count}` };
@@ -62,7 +64,7 @@ export async function* query({ options }: { options: Options }) {
     const result = await (callTool(name, input) as Promise<Result>);
     return { ran: !result.isError, text: (result.content ?? []).map((part) => part.text ?? "").join("\n") };
   };
-  for await (const message of script({ callTool, guardedCall })) {
+  for await (const message of script({ prompt, callTool, guardedCall })) {
     yield message;
     if (options.abortController.signal.aborted) throw new Error("The operation was aborted");
   }

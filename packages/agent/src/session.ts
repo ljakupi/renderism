@@ -121,11 +121,13 @@ async function consume(turn: Turn, resume: string | undefined) {
   let overCap = false;
   // Read before this turn has a row of its own, which would be the last one of the conversation.
   const sdkTotalBefore = resume ? lastSdkRunningTotal(projectId, resume) : 0;
+  // A turn about one view keeps the brief, which drives every view (onlyViewGuard).
+  const briefStays = only !== undefined && !("task" in only);
   const options: Options = {
     model: MODEL,
     effort: "high", // mapping views and comparing renders is careful visual work
     systemPrompt: SYSTEM_PROMPT,
-    mcpServers: { [SERVER_NAME]: createProjectTools(projectId, abort.signal, turnId) },
+    mcpServers: { [SERVER_NAME]: createProjectTools(projectId, abort.signal, turnId, briefStays) },
     tools: [], // no built-in tools: everything the agent does goes through the project's own tools
     allowedTools: TOOL_NAMES.map(qualified),
     settingSources: [],
@@ -146,7 +148,7 @@ async function consume(turn: Turn, resume: string | undefined) {
   let gotResult = false;
 
   try {
-    for await (const message of query({ prompt: `${projectStateBlock(projectId)}\n\n${text}`, options })) {
+    for await (const message of query({ prompt: `${projectStateBlock(projectId, briefStays)}\n\n${text}`, options })) {
       if (handle(message)) gotResult = true;
     }
   } finally {
@@ -261,8 +263,8 @@ async function consume(turn: Turn, resume: string | undefined) {
           // The sentence the architect reads in place of the technical output.
           ...(failed && reason ? { reason } : {}),
           // Tools name the files they wrote; show those images in the transcript. (look_at names
-          // files it only read, and check_render one it only compared: the user has already seen those.)
-          images: ["look_at", "check_render"].includes(toolNames.get(block.tool_use_id) ?? "") ? [] : [...new Set(output.match(/\b(?:previews|renders|panoramas)\/[\w.\-]+\.(?:png|jpg)\b/g) ?? [])],
+          // files it only read, check_render and compare_elements ones they only compared: the user has already seen those.)
+          images: ["look_at", "check_render", "compare_elements"].includes(toolNames.get(block.tool_use_id) ?? "") ? [] : [...new Set(output.match(/\b(?:previews|renders|panoramas)\/[\w.\-]+\.(?:png|jpg)\b/g) ?? [])],
         });
       }
       checkCap(); // a check of a render may have reached it
@@ -320,13 +322,14 @@ function toolSummary(name: string, input: Record<string, any>, nameOf: ViewNamer
     }
     case "set_brief":
       if (input.sides && !input.scene && !input.look) return "Working out the sides of the building";
-      return input.views && !input.scene && !input.look ? "Mapping the views" : "Describing the building and the look";
+      return (input.views || input.shared) && !input.scene && !input.look ? "Mapping the views" : "Describing the building and the look";
     case "render_view": {
       const view = nameOf(input.source) ?? input.label;
       return `${input.fix ? "Correcting the render" : "Rendering"}${view ? `: ${view}` : ""}`;
     }
     case "set_shot_list": return "Naming and ordering the views";
     case "check_render": return "Comparing the render with its source, area by area";
+    case "compare_elements": return "Comparing what the views share";
     case "set_final_render": return "Choosing the final version";
     default: return name;
   }

@@ -6,6 +6,8 @@ export * from "./projects.ts";
 export * from "./files.ts";
 export * from "./estimates.ts";
 export * from "./inputs.ts";
+export * from "./shared-elements.ts";
+export * from "./project-shared-elements.ts";
 export * from "./sun.ts";
 export * from "./sun-schema.ts";
 export * from "./project-sun.ts";

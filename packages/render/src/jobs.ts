@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
-  addArtifact, addCost, checkBudget, chosenRender, clearViewReview, ensureProjectDirs, FailureWithReason, getArtifactByPath, imageUsageCost, listArtifacts, listArtifactsOfKind, newId, reasonOf,
+  addArtifact, addCost, checkBudget, chosenRender, clearViewReview, ensureProjectDirs, FailureWithReason, getArtifactByPath, imageUsageCost, listArtifacts, listArtifactsOfKind, newId, now, reasonOf,
   registerJobHandler, requireProject, resolveInProject, runJob, showsBilledTokens, updateArtifactMeta, type Artifact, type FindingNote, type Job,
 } from "@renderism/core";
 import { renderEstimateUsd } from "@renderism/core/estimates";
@@ -314,6 +314,7 @@ async function makeDeliveryVersion(projectId: string, relPath: string): Promise<
  * Mark one render as the chosen version of its view (and unmark the others of that view).
  * `caveats`, when given, records what still differs from the source, in words the user can read, and `notes`
  * what the assistant says on single findings of its check. Without them, what was recorded before stays.
+ * `standsSince` is kept also when the render was the chosen one already: see standsForView in packages/agent.
  */
 export function setFinalRender(projectId: string, relPath: string, caveats?: string, notes?: readonly FindingNote[]) {
   const chosen = getArtifactByPath(projectId, relPath);
@@ -323,7 +324,7 @@ export function setFinalRender(projectId: string, relPath: string, caveats?: str
   for (const other of versions) {
     if (other.meta.final && other.id !== chosen.id) updateArtifactMeta(other.id, { final: false });
   }
-  const updated = updateArtifactMeta(chosen.id, { final: true, ...(caveats === undefined ? {} : { caveats: caveats.trim() }), ...(notes === undefined ? {} : { notes }) });
+  const updated = updateArtifactMeta(chosen.id, { final: true, standsSince: now(), ...(caveats === undefined ? {} : { caveats: caveats.trim() }), ...(notes === undefined ? {} : { notes }) });
   // The user's decision was about the version chosen before; another one is to review again.
   if (before?.id !== chosen.id && typeof chosen.meta.source === "string") clearViewReview(projectId, chosen.meta.source);
   return updated;

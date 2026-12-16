@@ -5,6 +5,7 @@ import { emitEvent } from "./events.ts";
 import { newId, now } from "./ids.ts";
 import { cancelProjectJobs } from "./jobs.ts";
 import { ensureProjectDirs, removeProjectDir } from "./paths.ts";
+import { sharedElementsFromRow } from "./shared-elements.ts";
 import { STAGES, START_MODES, type Stage, type StartMode } from "./stages.ts";
 import { sidesFromRow, sunFromRow } from "./sun-schema.ts";
 import type { Project } from "./types.ts";
@@ -35,14 +36,14 @@ export class StartRefused extends Error {}
 export function createProject(input: z.input<typeof projectInput>): Project {
   const values = projectInput.parse(input);
   const t = now();
-  const project = { id: newId(), ...values, stage: "upload", budgetUsd: DEFAULT_BUDGET_USD, startMode: "existing", briefScene: "", briefLook: "", briefViews: "", sides: null, sun: null, createdAt: t, updatedAt: t };
+  const project = { id: newId(), ...values, stage: "upload", budgetUsd: DEFAULT_BUDGET_USD, startMode: "existing", briefScene: "", briefLook: "", briefViews: "", sharedElements: null, sides: null, sun: null, createdAt: t, updatedAt: t };
   db().insert(schema.projects).values(project).run();
   ensureProjectDirs(project.id);
   return project;
 }
 
 type ProjectRow = typeof schema.projects.$inferSelect;
-const fromRow = (row: ProjectRow): Project => ({ ...row, sides: sidesFromRow(row.sides), sun: sunFromRow(row.sun) });
+const fromRow = (row: ProjectRow): Project => ({ ...row, sharedElements: sharedElementsFromRow(row.sharedElements, row.id), sides: sidesFromRow(row.sides), sun: sunFromRow(row.sun) });
 
 export const listProjects = (): Project[] =>
   db().select().from(schema.projects).orderBy(desc(schema.projects.updatedAt)).all().map(fromRow);
