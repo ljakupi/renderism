@@ -16,6 +16,8 @@ process.env.BLENDER_BIN = join(dir, "no-blender");
 const core = await import("@renderism/core");
 const { POST } = await import("../app/api/projects/[id]/inputs/route.ts");
 const files = await import("../app/api/projects/[id]/files/[...path]/route.ts");
+// The import into the 3D scene (issue #32) starts with the upload too; skp-import-upload.test.ts is about it.
+core.registerJobHandler("blender.import", async () => null);
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });
@@ -57,7 +59,7 @@ test("uploading the fixture registers its material list within five seconds, wit
 
   assert.ok(artifact, `no material list after five seconds; jobs: ${core.listJobs(id).map((job) => `${job.type} ${job.status} ${job.error ?? ""}`).join(", ")}`);
   assert.equal(artifact.meta.source, body.inputs[0]!.relPath);
-  assert.deepEqual(core.listJobs(id).filter((job) => job.id !== scene.id).map((job) => job.type), ["skp.materials"]);
+  assert.equal(core.listJobsOfType(id, "skp.materials").length, 1);
 
   // The list and the images in it can be fetched by the page.
   const get = (relPath: string) => files.GET(new Request("http://localhost:3100/"), { params: Promise.resolve({ id, path: relPath.split("/") }) });

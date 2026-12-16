@@ -59,6 +59,8 @@ export default defineConfig({
       ANTHROPIC_API_KEY: "",
       GEMINI_API_KEY: "",
       GOOGLE_API_KEY: "",
+      // No Blender: an added SketchUp file would start one (issue #32). Tests with a real one are in packages/blender/test.
+      BLENDER_BIN: join(runDir, "no-blender"),
       // Should a real agent start by mistake, it has nowhere to connect to and no login.
       ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
       CLAUDE_CONFIG_DIR: join(runDir, "claude-config"),
