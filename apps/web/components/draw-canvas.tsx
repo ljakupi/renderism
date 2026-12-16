@@ -102,24 +102,23 @@ export function DrawCanvas({ projectId, view, place, tool, controls, onCanUndo, 
 
   return (
     <div className="@container flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex items-end justify-between gap-x-4">
-        <div className="min-w-0 flex-1">
-          <h2 className="display truncate pb-1 text-[30px]" title={place.name}>{place.name}</h2>
-          {/* Two lines whatever it says, so the picture does not move under the pointer when a mark changes. */}
-          <p className="mt-1 line-clamp-2 h-10 max-w-[90ch] text-[13px] leading-5 text-ink-soft" title={again.names.length ? inWords(again.names) : undefined}>
-            {again.names.length
-              ? <><span className="font-medium text-ink">{inWords(again.names)}</span> {again.names.length === 1 ? "was" : "were"} rendered before your last changes.{again.running && " The assistant is working; ask again when it has finished."}</>
-              : "Draw what to add, remove or change, and write a note for each mark. Your image stays as it is. The assistant shows you the list before it renders anything."}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 @xl:grid-cols-[minmax(0,1fr)_auto_auto]">
+        <h2 className="display col-span-full truncate pb-1 text-[30px]" title={place.name}>{place.name}</h2>
+        {/* Two lines whatever it says, so the picture does not move under the pointer when a mark changes. */}
+        <p className="mt-1 line-clamp-2 h-10 max-w-[90ch] text-[13px] leading-5 text-ink-soft" title={again.names.length ? inWords(again.names) : undefined}>
+          {again.names.length
+            ? <><span className="font-medium text-ink">{inWords(again.names)}</span> {again.names.length === 1 ? "was" : "were"} rendered before your last changes.{again.running && " The assistant is working; ask again when it has finished."}</>
+            : "Draw what to add, remove or change, and write a note for each mark. Your image stays as it is. The assistant shows you the list before it renders anything."}
+        </p>
+        {/* Beside the text, or where that leaves no room, in a row of its own. The row is there without the button too, so the picture stays in its place. */}
+        <div className="order-last col-span-full mt-2 flex h-11 @md:h-7 @xl:order-none @xl:col-span-1 @xl:mt-0">
           {again.names.length > 0 && !again.running && (
-            <Button variant="primary" size="sm" busy={again.sending} title="The assistant shows you the list of changes first. The price is an estimate of its work and the images together." onClick={() => void again.ask()}>
-              <span>Render {again.names.length === 1 ? "this view" : count(again.names.length, "view", "views")} again · about <span className="figures">{again.price}</span></span>
+            <Button variant="primary" size="sm" busy={again.sending} className="min-h-full @xl:ml-2" title="The assistant shows you the list of changes first. The price is an estimate of its work and the images together." onClick={() => void again.ask()}>
+              <span className="whitespace-normal @md:whitespace-nowrap">Render {again.names.length === 1 ? "this view" : count(again.names.length, "view", "views")} again · <span className="whitespace-nowrap">about <span className="figures">{again.price}</span></span></span>
             </Button>
           )}
-          <Button size="sm" onClick={() => navigate({ phase: "model", draw: false })}>Done</Button>
         </div>
+        <Button size="sm" onClick={() => navigate({ phase: "model", draw: false })}>Done</Button>
       </div>
       <ErrorNote>{again.error}</ErrorNote>
       {error && (
