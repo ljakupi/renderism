@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { FailureWithReason } from "@renderism/core";
+import { fromPixels, readPixels, type Pixels } from "./pixels.ts";
 
 /** A rectangle inside an image as fractions of its width and height: [left, top, right, bottom], each 0 to 1. */
 export type Box = [number, number, number, number];
@@ -72,6 +73,17 @@ export async function encodeImage(path: string, opts: { maxEdge: number; quality
     .jpeg({ quality: opts.quality ?? 85 })
     .toBuffer({ resolveWithObject: true });
   return { data: data.toString("base64"), mimeType: "image/jpeg", width: info.width, height: info.height };
+}
+
+/** The pixels of a boxed part of an image, at the image's own size. */
+export async function readPart(path: string, box: Box): Promise<Pixels> {
+  const size = await imageSize(path);
+  const region = boxToPixels(box, size.width, size.height); // first, so that a wrong box is refused before the image is decoded
+  const left = Math.min(region.left, size.width - 1), top = Math.min(region.top, size.height - 1);
+  const { data, info } = await fromPixels(await readPixels(path))
+    .extract({ left, top, width: Math.min(region.width, size.width - left), height: Math.min(region.height, size.height - top) })
+    .raw().toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
 }
 
 /** Size in pixels of a boxed part of an image. */

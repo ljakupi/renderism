@@ -1,5 +1,6 @@
 export * from "./camera.ts";
 export * from "./check-areas.ts";
+export * from "./consistency.ts";
 export * from "./download-all.ts";
 export * from "./file-names.ts";
 export * from "./framing.ts";
