@@ -105,6 +105,8 @@ const MIGRATIONS: (string | ((raw: Database.Database) => void))[] = [
   ALTER TABLE projects ADD COLUMN sides TEXT;
   ALTER TABLE projects ADD COLUMN sun TEXT;
   `,
+  // 12: the names of what the views share, as a list (issue #24)
+  `ALTER TABLE projects ADD COLUMN shared_elements TEXT;`,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema>;

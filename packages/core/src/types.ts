@@ -4,7 +4,7 @@ import type { RequestHistory } from "./estimates.ts";
 import type { BuildingSides, StoredSun } from "./sun.ts";
 import type { View } from "./views.ts";
 
-export type Project = Omit<typeof schema.projects.$inferSelect, "sun" | "sides"> & { sun: StoredSun | null; sides: BuildingSides | null };
+export type Project = Omit<typeof schema.projects.$inferSelect, "sharedElements" | "sun" | "sides"> & { sharedElements: string[] | null; sun: StoredSun | null; sides: BuildingSides | null };
 export type InputFile = typeof schema.inputs.$inferSelect;
 export type Approval = typeof schema.approvals.$inferSelect;
 
