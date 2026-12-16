@@ -17,7 +17,7 @@ export const dataDir = () => process.env.RENDERISM_DATA_DIR ?? resolve(findRoot(
 export const projectsDir = () => resolve(dataDir(), "projects");
 export const runDir = () => ensureDir(resolve(dataDir(), "run"));
 
-export const PROJECT_SUBDIRS = ["inputs", "scene", "previews", "passes", "renders", "panoramas", "videos", "tour", "logs"] as const;
+export const PROJECT_SUBDIRS = ["inputs", "materials", "scene", "previews", "passes", "renders", "panoramas", "videos", "tour", "logs"] as const;
 
 export function projectDir(projectId: string): string {
   if (!/^[a-z0-9-]{8,64}$/.test(projectId)) throw new Error("invalid project id");
