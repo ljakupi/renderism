@@ -25,12 +25,13 @@ export function registerSkpJobs() {
     try {
       const contents = await extractSkp(file, resolveInProject(job.projectId, folder), { signal });
       await writeFile(resolveInProject(job.projectId, relPath), JSON.stringify(inFolder(contents, folder), null, 2), { signal });
+      signal.throwIfAborted();
+      const artifact = addArtifact({ projectId: job.projectId, kind: "materials", relPath, label, meta: { source }, jobId: job.id });
+      return { relPath, artifactId: artifact.id };
     } catch (error) {
       await rm(resolveInProject(job.projectId, folder), { recursive: true, force: true });
       throw error;
     }
-    const artifact = addArtifact({ projectId: job.projectId, kind: "materials", relPath, label, meta: { source }, jobId: job.id });
-    return { relPath, artifactId: artifact.id };
   });
 }
 

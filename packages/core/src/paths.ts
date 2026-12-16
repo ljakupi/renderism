@@ -30,6 +30,10 @@ export function ensureProjectDirs(projectId: string): string {
   return dir;
 }
 
+/** Remove a project's folder. Tried again when a job that is just ending still writes into it. */
+export const removeProjectDir = (projectId: string) =>
+  rmSync(projectDir(projectId), { recursive: true, force: true, maxRetries: 3 });
+
 export function ensureDir(dir: string): string {
   mkdirSync(dir, { recursive: true });
   return dir;
