@@ -2,8 +2,8 @@ import { isAgentRunning } from "@renderism/agent";
 import { measureViewSizes } from "@renderism/render";
 import { keepJobs, RECENT_JOBS } from "./render-states";
 import {
-  costSummary, listApprovals, listArtifacts, listArtifactsOfKind, listInputs, listJobs, listJobsOfType, listMessages, listViews, requestHistory,
-  type Approval, type Artifact, type ChatMessage, type CostSummary, type InputFile, type Job, type Project, type RequestHistory, type View,
+  costSummary, listApprovals, listArtifacts, listArtifactsOfKind, listInputs, listJobs, listJobsOfType, listMarks, listMessages, listViews, requestedChanges, requestHistory, viewsToRenderAgain,
+  type Approval, type Artifact, type ChatMessage, type CostSummary, type InputFile, type Job, type Mark, type Project, type RequestedChanges, type RequestHistory, type View,
 } from "@renderism/core";
 
 export type ProjectState = {
@@ -11,6 +11,11 @@ export type ProjectState = {
   inputs: InputFile[];
   /** The shot list: every view of the design, in the user's order. */
   views: View[];
+  /** What the user drew on the views, and the list the assistant made from it (null: none). */
+  marks: Mark[];
+  requestedChanges: RequestedChanges | null;
+  /** The ids of the views whose render was made with other changes than are asked for now. */
+  renderAgain: string[];
   messages: ChatMessage[];
   approvals: Approval[];
   artifacts: Artifact[];
@@ -42,6 +47,9 @@ export function projectState(project: Project): ProjectState {
     project,
     inputs: listInputs(project.id),
     views: listViews(project.id),
+    marks: listMarks(project.id),
+    requestedChanges: requestedChanges(project.id),
+    renderAgain: viewsToRenderAgain(project.id).map((view) => view.id),
     messages: listMessages(project.id),
     approvals: listApprovals(project.id),
     artifacts: projectArtifacts(project.id),

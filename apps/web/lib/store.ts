@@ -1,4 +1,5 @@
 import type { Job, ProjectEvent } from "@renderism/core";
+import { renderAgain } from "@renderism/core/drawn-changes";
 import { keepJobs } from "./render-states";
 import type { ProjectState } from "./state";
 
@@ -51,6 +52,12 @@ export const sameButProgress = (a: readonly Job[], b: readonly Job[]): boolean =
     return other !== undefined && (job === other || sameContent(job, { ...other, progress: job.progress, message: job.message }));
   });
 
+/** The state with the views to render again as its marks, list, views and renders now say. */
+function withRenderAgain(state: ViewState): ViewState {
+  const ids = renderAgain(state.views, state.artifacts, { marks: state.marks, list: state.requestedChanges }).map((view) => view.id);
+  return { ...state, renderAgain: keep(state.renderAgain, ids) };
+}
+
 export function reduce(state: ViewState, action: Action): ViewState {
   switch (action.type) {
     case "reset":
@@ -58,6 +65,9 @@ export function reduce(state: ViewState, action: Action): ViewState {
         project: keep(state.project, action.state.project),
         inputs: keepRecords(state.inputs, action.state.inputs),
         views: keepRecords(state.views, action.state.views),
+        marks: keepRecords(state.marks, action.state.marks),
+        requestedChanges: keep(state.requestedChanges, action.state.requestedChanges),
+        renderAgain: keep(state.renderAgain, action.state.renderAgain),
         messages: keepRecords(state.messages, action.state.messages),
         approvals: keepRecords(state.approvals, action.state.approvals),
         artifacts: keepRecords(state.artifacts, action.state.artifacts),
@@ -83,7 +93,7 @@ export function reduce(state: ViewState, action: Action): ViewState {
     case "job.updated":
       return { ...state, jobs: keepJobs(upsert(state.jobs, action.job, "start")) };
     case "artifact.created":
-      return { ...state, artifacts: upsert(state.artifacts, action.artifact, "start") };
+      return withRenderAgain({ ...state, artifacts: upsert(state.artifacts, action.artifact, "start") });
     case "approval.updated":
       return { ...state, approvals: upsert(state.approvals, action.approval, "start") };
     case "input.created":
@@ -93,7 +103,10 @@ export function reduce(state: ViewState, action: Action): ViewState {
     case "views.updated":
       // Not through keepRecords: whoever moves a view takes a refused order back only while the list is
       // still the very one it handed in here (`move` in components/workspace.tsx).
-      return { ...state, views: action.views };
+      // The marks of a view that left the list went with it.
+      return withRenderAgain({ ...state, views: action.views, marks: keepRecords(state.marks, state.marks.filter((mark) => action.views.some((view) => view.id === mark.viewId))) });
+    case "marks.updated":
+      return withRenderAgain({ ...state, marks: keepRecords(state.marks, action.marks), requestedChanges: keep(state.requestedChanges, action.requestedChanges) });
     case "cost.updated":
       return { ...state, cost: action.cost };
     case "estimates.updated":
