@@ -14,6 +14,13 @@ export type QuestionPart = { text: string } | { image: EncodedImage };
  */
 const MAX_ANSWER_TOKENS = 16_000;
 
+/**
+ * How long one answer may take: the longest one there can be (MAX_ANSWER_TOKENS) with a margin, and
+ * less than the five minutes after which Node's own fetch gives up with an error that looks like a
+ * lost connection.
+ */
+const ANSWER_LIMIT_MS = 285_000;
+
 const tokens = z.number().int().nonnegative();
 const answered = z.object({
   content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
@@ -33,26 +40,37 @@ function refusalReason(status: number): string {
   return "The assistant's model refused this request. Ask the assistant to try again.";
 }
 
-async function post(body: unknown, signal: AbortSignal): Promise<unknown> {
+/** The service did not answer in time. The request was sent, so it may be billed. */
+class NoAnswerInTime extends FailureWithReason {
+  constructor(cause: unknown) {
+    super("The model did not answer in time. Call again; if it keeps happening, tell the user.",
+      "The assistant's model did not answer in time. Wait a few minutes, then ask the assistant to try again.", { cause });
+  }
+}
+
+async function post(body: unknown): Promise<unknown> {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) {
     const missing = "ANTHROPIC_API_KEY is not set. Add it to .env.local and restart the app.";
     throw new FailureWithReason(missing, missing);
   }
   const service = (process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com").replace(/\/+$/, "");
+  const limit = AbortSignal.timeout(ANSWER_LIMIT_MS);
   let response: Response;
   try {
     response = await fetch(`${service}/v1/messages`, {
-      method: "POST", signal, body: JSON.stringify(body),
+      method: "POST", signal: limit, body: JSON.stringify(body),
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2026-10-21" },
     });
   } catch (error) {
-    if (signal.aborted) throw error;
+    if (limit.aborted) throw new NoAnswerInTime(error);
     throw new FailureWithReason(`The model could not be reached: ${error instanceof Error ? error.message : String(error)}`,
       "The assistant's model could not be reached. Check the internet connection, then try again.", { cause: error });
   }
-  // A body that is not JSON is told apart below, by what the caller needs from it.
-  const answer: unknown = await response.json().catch(() => null);
+  const answer: unknown = await response.json().catch((error: unknown) => {
+    if (limit.aborted && response.ok) throw new NoAnswerInTime(error);
+    return null; // Not JSON: told apart below, by what the caller needs from it.
+  });
   if (!response.ok) {
     const said = refused.safeParse(answer);
     throw new FailureWithReason(`The model refused the request (${response.status})${said.success ? `: ${said.data.error.message}` : ""}`, refusalReason(response.status));
@@ -65,6 +83,9 @@ async function post(body: unknown, signal: AbortSignal): Promise<unknown> {
  * as soon as it is answered (null when the answer does not say), before the answer is read: an
  * answer that cannot be used is paid for all the same.
  *
+ * `signal` keeps a request from being sent. One that was sent may be billed, so it is not broken off:
+ * it runs to its end, or to the time limit, and the caller can charge it and keep its answer.
+ *
  * The service takes no limits on numbers or lengths in a schema, so the caller checks those.
  */
 export async function askModel<T>(
@@ -72,7 +93,7 @@ export async function askModel<T>(
   { signal, onBilled }: { signal: AbortSignal; onBilled: (usd: number | null) => void },
 ): Promise<T> {
   const { $schema: _dialect, ...schema } = z.toJSONSchema(question.schema);
-  const body = await post({
+  const request = {
     model: MODEL,
     max_tokens: MAX_ANSWER_TOKENS,
     system: question.system,
@@ -83,7 +104,12 @@ export async function askModel<T>(
         : { type: "image", source: { type: "base64", media_type: part.image.mimeType, data: part.image.data } })),
     }],
     output_config: { effort: "medium", format: { type: "json_schema", schema } },
-  }, signal);
+  };
+  signal.throwIfAborted();
+  const body = await post(request).catch((error: unknown) => {
+    if (error instanceof NoAnswerInTime) onBilled(null);
+    throw error;
+  });
 
   const usage = billed.safeParse(body);
   onBilled(usage.success ? usageCost([usage.data.usage]) : null);

@@ -32,7 +32,7 @@ function cameraLines({ camera, rejectedAttempt, retryNotMade }: RenderResult): s
   const fault = rejectedAttempt
     ? `The camera moved twice. ${first}; in this second attempt the camera moved again (${inTheSource(camera)}). Both were charged.`
     : `The camera moved: ${inTheSource(camera)}. The automatic second attempt was not made, because ${retryNotMade === "stopped" ? "the user stopped the turn" : "it does not fit the project's budget"}.`;
-  return `\n${fault} The same request is likely to fail again, so change it before you render this view once more: say in view_notes what touches or is cut by each edge of the frame in the source, and do not pass this render in \`fix\`, because the image model would copy its framing. If you keep this render, tell the user how its framing differs.`;
+  return `\n${fault} The same request is likely to fail again, so change it before you render this view once more: say in view_notes what touches or is cut by each edge of the frame in the source, and do not pass this render in \`fix\`, because the image model would copy its framing. ${rejectedAttempt ? "If you keep this render, tell the user how its framing differs." : "This render cannot be checked or chosen: that takes a new one."}`;
 }
 
 /** What check_render returns: every finding, and what has to become of the important ones. */
@@ -199,6 +199,8 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
     },
   );
 
+  // render_view and check_render must not get readOnlyHint: the SDK may run read-only tools side by side,
+  // and the budget and cap guards (hooks.ts) rely on each paid call being charged before the next is let through.
   const renderViewTool = tool(
     "render_view",
     `Make a photoreal render of one view with the image model (paid, about $${ESTIMATED_PRICE_USD[WORKING_SIZE].toFixed(2)} and a little more with each reference image, about 20 seconds). Renders are working size, about 1400 px wide: enough to judge and to show, and cheap to repeat. \`source\` is the image whose geometry must be kept: an uploaded view or a scene preview. The saved brief (scene and look) is added automatically, so \`view_notes\` only says what this frame shows and where. When the camera moved in the result, the app rejects it and makes the render once more by itself, which is charged as a second render. Returns the source and the render so you can compare them, plus a structure score.`,

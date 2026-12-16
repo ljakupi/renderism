@@ -1,6 +1,6 @@
 // The check of a render against its source (issue #112), and the choice of a render that depends on it.
 import {
-  addCost, FailureWithReason, getArtifactByPath, listApprovals, listArtifactsOfKind, listMessages, newId, requireProject, updateArtifactMeta, type Artifact,
+  addCost, FailureWithReason, getArtifactByPath, listApprovals, listArtifactsOfKind, listMessages, newId, requireProject, updateArtifactMeta, type Artifact, type FindingNote,
 } from "@renderism/core";
 import { checkCamera, checkPairs, framingChange, imagePath, setFinalRender, storedCameraReport, type Framing } from "@renderism/render";
 import { z } from "zod";
@@ -23,13 +23,12 @@ const storedCheck = z.object({ findings: z.array(finding) });
 /** The findings of a render's check, or undefined while it has not been checked. */
 export const storedFindings = (render: Pick<Artifact, "meta">): Finding[] | undefined => storedCheck.safeParse(render.meta.check).data?.findings;
 
-/** Compare a render with its source, area by area, in one model call (paid). `onBilled`: see `askModel`. */
+/** Compare a render with its source, area by area, in one model call (paid). `signal` and `onBilled`: see `askModel`. */
 export async function findDifferences(
   { source, render, framing, allowed }: { source: string; render: string; framing: Framing; allowed: Allowed },
   call: { signal: AbortSignal; onBilled: (usd: number | null) => void },
 ): Promise<Finding[]> {
   const pairs = await checkPairs(source, render, framing);
-  call.signal.throwIfAborted();
   const { findings } = await askModel({ system: CHECKER_INSTRUCTIONS, parts: checkQuestion(pairs, framing, allowed), schema: checkAnswer }, call);
   return findings.map(({ pair, source_shows: sourceShows, render_shows: renderShows, ...rest }) => {
     const area = pairs[pair - 1]?.area;
@@ -58,9 +57,15 @@ function userWords(projectId: string): string[] {
 const isSecondAttempt = (projectId: string, render: Artifact) =>
   render.jobId !== null && listArtifactsOfKind(projectId, "render").some((other) => other.id !== render.id && other.jobId === render.jobId && other.meta.rejected === true);
 
-type CheckOptions = { signal: AbortSignal; turnId?: string };
-/** Checks that are running, by render: two calls for the same one share it, and its charge. */
-const running = new Map<string, Promise<Finding[]>>();
+type CheckOptions = {
+  /** Aborted when the turn ends: a check whose request was not sent yet is dropped, one that was sent is finished, charged and stored. */
+  signal: AbortSignal;
+  turnId?: string;
+};
+// Checks that are running, by render: two calls for the same one share it, and its charge, also when
+// the second comes from a later turn. They outlive Next.js dev reloads.
+const shared: typeof globalThis & { __renderismChecks?: Map<string, Promise<Finding[]>> } = globalThis;
+const running = (shared.__renderismChecks ??= new Map());
 
 /**
  * Compare a render with its source and store what differs on the render. A render is checked once:
@@ -71,7 +76,13 @@ export async function checkRender(projectId: string, relPath: string, options: C
   const stored = storedFindings(render);
   if (stored) return stored;
   const current = running.get(render.id);
-  if (current) return current;
+  if (current) {
+    return current.catch((error: unknown) => {
+      // The other call's turn was stopped before its request was sent; this one's was not.
+      if (error instanceof Error && error.name === "AbortError" && !options.signal.aborted) return checkRender(projectId, relPath, options);
+      throw error;
+    });
+  }
   const check = makeCheck(projectId, render, options).finally(() => running.delete(render.id));
   running.set(render.id, check);
   return check;
@@ -104,12 +115,9 @@ async function makeCheck(projectId: string, render: Artifact, { signal, turnId }
   return findings;
 }
 
-/** The assistant's word on a finding, for the user: what still differs. */
-export type FindingNote = { finding: string; note: string };
-
 /**
  * The assistant's choice of a render as the version of its view. The render must have been checked,
- * and each important finding needs a note, which joins the caveats the user reads on the render.
+ * and each important finding needs a note, which the user reads on the render beside the caveats.
  * (A finding that was corrected belongs to the earlier render; the corrected one has its own check.)
  */
 export function chooseCheckedRender(projectId: string, relPath: string, caveats: string, notes: readonly FindingNote[]): void {
@@ -136,7 +144,7 @@ export function chooseCheckedRender(projectId: string, relPath: string, caveats:
       "This render still differs from your view. The assistant has to correct that or note it on the render first.",
     );
   }
-  setFinalRender(projectId, relPath, [caveats.trim(), ...written.map(({ note }) => note)].filter(Boolean).join(" "));
+  setFinalRender(projectId, relPath, caveats, written);
 }
 
 /** A finding as the assistant reads it. */
