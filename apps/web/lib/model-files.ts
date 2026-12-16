@@ -11,7 +11,9 @@ export type FilePlan<F> =
   | { file: F; becomes: "refused"; reason: string; section: FileSection };
 
 /** Images the app renders from. Other image types are refused with a way to convert them. */
-const VIEW_TYPES = new Set([".jpg", ".jpeg", ".png", ".webp"]);
+const VIEW_TYPES = new Map([[".jpg", "JPEG"], [".jpeg", "JPEG"], [".png", "PNG"], [".webp", "WebP"]]);
+/** Their names, for a sentence: "JPEG, PNG or WebP". */
+export const VIEW_TYPE_NAMES = [...new Set(VIEW_TYPES.values())].join(", ").replace(/, ([^,]+)$/, " or $1");
 const OTHER_IMAGE_TYPES = new Set([".heic", ".heif", ".avif", ".gif", ".tif", ".tiff", ".bmp"]);
 const MODEL_FILE_TYPES = new Set(MODEL_FILE_EXTENSIONS);
 
@@ -52,5 +54,5 @@ export function planFiles<F extends { name: string; size: number }>(files: reado
 }
 
 /** What the file choosers offer: images of the design (and reference photos), and model files. */
-export const VIEW_ACCEPT = [...VIEW_TYPES].join(",");
+export const VIEW_ACCEPT = [...VIEW_TYPES.keys()].join(",");
 export const MODEL_FILE_ACCEPT = MODEL_FILE_EXTENSIONS.join(",");

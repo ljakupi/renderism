@@ -14,6 +14,7 @@ import { PRICE_4K } from "./renders";
 import { FourKQuestion, ReviewActions, useApproval } from "./review-actions";
 import { Button, cx, ErrorNote, Spinner } from "./ui";
 import { RejectedNote, VersionNotes } from "./version-notes";
+import { VersionSun } from "./version-sun";
 import { VersionsStrip } from "./versions-strip";
 import { ViewFrame, type Picture, type ZoomControls } from "./view-frame";
 
@@ -150,6 +151,7 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
             {newVersion && <span className="text-ink"> · {newVersion}</span>}
           </p>
           <p aria-live="polite" className="sr-only">{newVersion}</p>
+          {render && <VersionSun render={render} />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ViewSwitch one onAllViews={() => navigate({ phase: "render", one: false })} />

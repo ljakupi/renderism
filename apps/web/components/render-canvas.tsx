@@ -8,6 +8,7 @@ import { activeRenderJob, renderCoverage, renderFilters, viewRenders, withoutRen
 import { groupLabel, viewGroups, viewName } from "@/lib/shot-list";
 import { Coverage, EmptyPhase, PhaseHeader, PhaseLink } from "./canvas";
 import { RenderTile, type OpenView, type TileEntry } from "./render-tile";
+import { SunControl } from "./sun-control";
 import { useTileImageWidth } from "./tile-images";
 import { cx } from "./ui";
 
@@ -82,7 +83,10 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, liste
           action={<PhaseLink href={hrefFor({ phase: "model" })}>Add views</PhaseLink>}
         />
       ) : (
-        <RenderGrid projectId={projectId} entries={entries} listed={listed} onOpen={onOpen} />
+        <>
+          <SunControl projectId={projectId} />
+          <RenderGrid projectId={projectId} entries={entries} listed={listed} onOpen={onOpen} />
+        </>
       )}
     </>
   );
