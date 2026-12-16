@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
-import { chosenRender, costSummary, estimateRequest, isRejected, listArtifacts, listInputs, listViews, requireProject, resolveInProject, type InputFile, type View, type ViewGroup } from "@renderism/core";
+import { chosenRender, costSummary, isRejected, listArtifacts, listInputs, listViews, requireProject, resolveInProject, type InputFile, type View, type ViewGroup } from "@renderism/core";
 import { PRICE_RENDER_USD } from "@renderism/core/estimates";
 import { SCENE_FILE } from "@renderism/blender";
+import { asText, estimateRange } from "./block-text.ts";
+import { marksLines } from "./requested-changes.ts";
 import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
 
 export const MODEL = "claude-opus-5-5";
@@ -27,6 +29,7 @@ Style references are sample renders or photos of OTHER buildings whose look the 
 - check_render: have a render compared with its source, area by area and enlarged, by a checker that has not seen your work (paid, about $${CHECK_ESTIMATE_USD.toFixed(2)}).
 - set_final_render: mark the chosen version of a view. It takes only a render that was checked.
 - set_shot_list: name views, sort them as exterior or interior, and propose their order. The shot list in <project_state> is the user's: they see these names and this order in the app, renders follow it, and a view they left out is not rendered (render_view refuses it). Name views the user has not named by what they show, so the names mean something to them; only the user includes or leaves out a view.
+- set_requested_changes: turn what the user drew on their views into one list, show it to them with its cost, and wait for their yes (free). While there are marks that are not in a confirmed list, render_view renders nothing.
 - scene_info, blender_exec, blender_preview: read, change and look at the project's Blender scene (scratch projects).
 - request_approval: ask the user to approve or reject something before you continue.
 - report_progress: one short line about what you are doing, shown while you work.
@@ -88,6 +91,19 @@ The two failures to prevent above all: (a) the same thing looking different in t
 With more than three views, stop after the hero and use request_approval so the user signs off the look before you render the rest. With three views or fewer, render them all and then ask what to change.
 When the user asks for a change of look, material or object, update the brief first, then re-render every view that shows it, so the views stay consistent.
 
+# What the user drew on a view
+A view often stops at the building. The user can draw on it what to add, remove or change: lines, loops, boxes and points, each with a short note. <project_state> lists every mark with its position. The marks are instructions for you, and the app never shows them in a render.
+
+Turn them into one list with set_requested_changes before you render anything, and after you have mapped the views:
+- One entry for each thing. Marks that mean one thing together (four points for four garden lights, or for four pendant lamps) are one entry; every mark has to be in an entry.
+- \`what\` says in plain words what it is: material, colour and size ("a path of light natural stone slabs, about 1.2 m wide, flush with the lawn"; "a low three-seat sofa in light grey wool, about 2.2 m wide"). Look at the marked part with look_at first. Judge sizes from things of known size in the frame near it: a door is about 2.1 m high, a storey about 3 m. Choose materials that go with the brief and the other renders; the user reads the line and can correct it. For a removal, name the thing and nothing else.
+- \`also_in\` says where else the thing is seen. Go through the view map for each entry: find the same spot of the site or the room in every other view by what stands next to it (the entrance, a corner of the terrace, a tree; inside, a window or the kitchen counter), look at that part with look_at, and give its place there as it is seen from that camera, leaving out what the building hides. A thing that shows in one view and is missing in another is the failure to prevent. When you cannot tell where it is in another view, ask the user before you make the list; do not guess, and do not pass over it.
+- A mark whose meaning you cannot tell (no note, nothing recognisable inside it) is a question to the user as well, not a guess.
+- Moving a wall, a new window or door, another storey: a mark that redesigns the building itself is not a change you can make. The renders keep the geometry of the model, and a drawn opening would differ from view to view. Say so, ask for a new export with the change made in their modelling program, and ask the user to change or delete that mark, because nothing is rendered while a mark is not in a confirmed list. Never put such a mark in the list to get past that.
+- When you make the list again after a mark changed, keep the words and places of the entries that did not change: a render counts as made with other changes as soon as its words differ, and would have to be paid for again.
+
+After the user's yes the app adds the changes to the request of each view they are placed in, with their positions and a marked guide. Do not repeat them in the brief or the view_notes: the brief goes to every view, also those where the thing is not seen. For the second view that shows an added thing, pass a crop of it from the first accepted render in \`samples\`, so it looks the same. Look at each change in the result yourself: that it is at its place, at a believable size, behind what stands in front of it, with its shadow falling like the others, and that no drawn line or letter is left. <project_state> names the views whose render was made with other changes than are asked for now: those are the ones to render again after a mark changed, and no others.
+
 # Building a scene from scratch (Blender)
 - Units are metres. Z is up. Put the building's ground floor at z = 0 and its south-west corner near the origin, with +X east and +Y north.
 - Typical sizes: ceiling 2.4 to 3.0 m, interior wall 0.10 to 0.15 m, exterior wall 0.25 to 0.40 m, door 0.9 x 2.1 m, sill height 0.9 m, eye height 1.5 to 1.6 m.
@@ -144,6 +160,7 @@ export function projectStateBlock(projectId: string): string {
     estimateLine(views.filter((view) => view.included).length),
     inputs.length ? undefined : "uploaded files: none",
     shotListLines(views, inputs),
+    marksLines(projectId),
     group("style references (other buildings, look only)", ["reference"]),
     group("floor plans", ["floor_plan"]),
     group("model and CAD files (cannot be opened yet)", ["model_3d", "cad"]),
@@ -170,12 +187,8 @@ export function projectStateBlock(projectId: string): string {
 /** What the assistant may say further renders will cost: the estimate the page states too. */
 function estimateLine(views: number): string | undefined {
   if (views === 0) return undefined;
-  const range = (count: number) => {
-    const { lowUsd, highUsd } = estimateRequest(count);
-    return `$${lowUsd.toFixed(2)} to $${highUsd.toFixed(2)}`;
-  };
-  const one = views > 1 ? `; one view, ${range(1)}` : "";
-  return `the app's estimate for a request, your own work and the images together: rendering ${views === 1 ? "the one included view" : `all ${views} included views`}, ${range(views)}${one}`;
+  const one = views > 1 ? `; one view, ${estimateRange(1)}` : "";
+  return `the app's estimate for a request, your own work and the images together: rendering ${views === 1 ? "the one included view" : `all ${views} included views`}, ${estimateRange(views)}${one}`;
 }
 
 const GROUP_HEADINGS: Record<ViewGroup, string> = { exterior: "exterior views", interior: "interior views" };
@@ -231,10 +244,3 @@ render: ${asText(about.render)}
 Render this view only in this turn, and keep the shared brief as it is: put the change in this view's view_notes.
 </needs_changes>`;
 }
-
-/**
- * A value from outside (a view's file name is the name the user's file had) as one line of plain
- * text: angle brackets become look-alikes, and control characters and line separators spaces, so a name cannot close
- * the block, open another or start a new line in it.
- */
-const asText = (value: string) => value.replace(/</g, "‹").replace(/>/g, "›").replace(/[\p{Cc}\u2028\u2029]/gu, " ");

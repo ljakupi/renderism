@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowLeftRight, Images, Trash2, Upload } from "lucide-react";
-import { memo, useRef, useState } from "react";
+import { ArrowLeftRight, Highlighter, Images, Trash2, Upload } from "lucide-react";
+import { memo, useMemo, useRef, useState } from "react";
 import type { InputFile, View, ViewGroup } from "@renderism/core";
-import { thumbUrl } from "@/lib/client";
+import { count, thumbUrl } from "@/lib/client";
 import { placeOf } from "@/lib/focus";
+import { useLive } from "@/lib/live";
 import { groupLabel, viewName } from "@/lib/shot-list";
 import type { Uploads } from "@/lib/uploads";
 import { PendingTiles, TILE } from "./pending-tiles";
@@ -18,6 +19,8 @@ export type SheetActions = {
   open: (relPath: string) => void;
   /** Resolves to whether the view was removed. */
   remove: (view: InputFile) => Promise<boolean>;
+  /** Open a view to draw on it what to add, remove or change. */
+  draw: (view: InputFile) => void;
   useAsReference: (view: InputFile) => void;
   choose: () => void;
 };
@@ -28,6 +31,12 @@ type Props = { projectId: string; views: InputFile[]; listed: ReadonlyMap<string
 export const ContactSheet = memo(function ContactSheet({ projectId, views, listed, uploads, actions }: Props) {
   const list = useRef<HTMLUListElement>(null);
   const imageWidth = useTileImageWidth(list);
+  const marks = useLive((state) => state.marks);
+  const marksOn = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { viewId } of marks) counts.set(viewId, (counts.get(viewId) ?? 0) + 1);
+    return counts;
+  }, [marks]);
   return (
     <div>
       <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -36,7 +45,7 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, liste
       </div>
       <ul ref={list} aria-labelledby="views-heading" className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5">
         {views.map((view, index) => (
-          <ViewTile key={view.id} projectId={projectId} view={view} name={viewName(view, listed.get(view.id))} group={listed.get(view.id)?.group ?? null} eager={index < EAGER} imageWidth={imageWidth} actions={actions} />
+          <ViewTile key={view.id} projectId={projectId} view={view} name={viewName(view, listed.get(view.id))} group={listed.get(view.id)?.group ?? null} marks={marksOn.get(listed.get(view.id)?.id ?? "") ?? 0} eager={index < EAGER} imageWidth={imageWidth} actions={actions} />
         ))}
         <PendingTiles uploads={uploads} section="view" />
         <li className="self-stretch">
@@ -54,9 +63,9 @@ export const ContactSheet = memo(function ContactSheet({ projectId, views, liste
   );
 });
 
-type TileProps = { projectId: string; view: InputFile; name: string; group: ViewGroup | null; eager: boolean; imageWidth: number | null; actions: SheetActions };
+type TileProps = { projectId: string; view: InputFile; name: string; group: ViewGroup | null; marks: number; eager: boolean; imageWidth: number | null; actions: SheetActions };
 
-const ViewTile = memo(function ViewTile({ projectId, view, name, group, eager, imageWidth, actions }: TileProps) {
+const ViewTile = memo(function ViewTile({ projectId, view, name, group, marks, eager, imageWidth, actions }: TileProps) {
   const { ratio, contain } = tileBox(view);
   const [failed, setFailed] = useState(false);
   const item = useRef<HTMLLIElement>(null);
@@ -99,8 +108,11 @@ const ViewTile = memo(function ViewTile({ projectId, view, name, group, eager, i
       <div className="flex items-start gap-0.5 pb-0.5 pl-1.5 pt-2">
         <div className="min-w-0 flex-1 leading-tight">
           <p className="truncate text-[13px] font-medium" title={view.filename}>{name}</p>
-          <p className="figures mt-0.5 text-xs text-ink-faint">{view.width && view.height ? `${view.width} × ${view.height}` : "Size unknown"}</p>
+          <p className="figures mt-0.5 text-xs text-ink-faint">{view.width && view.height ? `${view.width} × ${view.height}` : "Size unknown"}{marks > 0 && ` · ${count(marks, "mark", "marks")}`}</p>
         </div>
+        <IconButton label={`Draw on ${name}`} onClick={() => actions.draw(view)}>
+          <Highlighter className="size-4" aria-hidden />
+        </IconButton>
         <IconButton label={`Use ${name} as a reference photo instead`} onClick={() => actions.useAsReference(view)}>
           <ArrowLeftRight className="size-4" aria-hidden />
         </IconButton>

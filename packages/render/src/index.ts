@@ -9,6 +9,7 @@ export * from "./nano-banana.ts";
 export * from "./pixels.ts";
 export * from "./prompt.ts";
 export * from "./render-source.ts";
+export * from "./requested-changes.ts";
 export * from "./single-download.ts";
 export * from "./thumbnails.ts";
 export * from "./view-sizes.ts";

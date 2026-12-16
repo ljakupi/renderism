@@ -223,7 +223,7 @@ async function consume(turn: Turn, resume: string | undefined) {
           const name = block.name.replace(`mcp__${SERVER_NAME}__`, "");
           const input = (block.input ?? {}) as Record<string, any>;
           // Progress is the status line and an approval is its own card: neither needs a tool row.
-          if (name === "report_progress" || name === "request_approval") continue;
+          if (["report_progress", "request_approval", "set_requested_changes"].includes(name)) continue;
           nameOf ??= viewNamer(projectId);
           const summary = toolSummary(name, input, nameOf);
           const row = addMessage({

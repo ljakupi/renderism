@@ -1,4 +1,4 @@
-import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 const id = () => text("id").primaryKey();
 const createdAt = () => integer("created_at").notNull();
@@ -124,4 +124,28 @@ export const views = sqliteTable("views", {
   /** What needs changing; "" unless review is "needs-changes". */
   reviewNote: text("review_note").notNull().default(""),
   createdAt: createdAt(),
+});
+
+/** What the user drew on a view. The id comes from the page, so it is unique within its project only. */
+export const marks = sqliteTable("marks", {
+  id: text("id").notNull(),
+  projectId: projectId(),
+  viewId: text("view_id").notNull(),
+  /** The mark's place among those of its view. */
+  position: integer("position").notNull(),
+  shape: text("shape").notNull(),
+  kind: text("kind").notNull(),
+  /** JSON: [x, y] pairs, as fractions of the view's displayed width and height. */
+  points: text("points").notNull(),
+  note: text("note").notNull().default(""),
+}, (table) => [primaryKey({ columns: [table.projectId, table.id] })]);
+
+/** The project's one list of requested changes, made from the marks. */
+export const requestedChanges = sqliteTable("requested_changes", {
+  projectId: text("project_id").primaryKey(),
+  /** Another one for every list, so a yes counts for the list that was shown. */
+  id: text("id").notNull(),
+  /** JSON: `storedChanges` in marks.ts. */
+  changes: text("changes").notNull(),
+  confirmed: integer("confirmed", { mode: "boolean" }).notNull().default(false),
 });

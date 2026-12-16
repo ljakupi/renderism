@@ -1,7 +1,9 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Artifact, InputFile, View, ViewGroup } from "@renderism/core";
+import { MARK_SHAPES } from "@renderism/core/drawn-changes";
 import { navigate, useAddress, type Destination } from "@/lib/address";
 import { api, downloadUrl, fileUrl, isTypingOrInDialog, saveFile, webOf } from "@/lib/client";
 import { deliveryRows, fourKInProgress } from "@/lib/deliver";
@@ -18,6 +20,7 @@ import { Chat, type ChatAbout } from "./chat";
 import { DeliverCanvas } from "./deliver";
 import { DropTarget } from "./drop-target";
 import { FileChoosers, type FileChoosersHandle } from "./file-choosers";
+import type { DrawControls } from "./draw-canvas";
 import { LiveProject } from "./live-project";
 import { LookCanvas } from "./look-canvas";
 import { isModelFile, ModelCanvas, type ModelActions } from "./model-canvas";
@@ -39,6 +42,7 @@ const NO_SELECTED_RENDER = "Select a view that has a render first.";
 const NO_RENDER_HERE = "This view has no render yet.";
 const REJECTED_ONLY = "Show a rejected attempt of this view first.";
 const ONE_VIEW_ONLY = "Open a view on its own to zoom.";
+const NOTHING_TO_UNDO = "Nothing to undo.";
 const ZOOM_TOOLS = ["zoom-in", "zoom-out", "fit"] as const;
 
 /**
@@ -69,6 +73,9 @@ function changer(setError: (message: string) => void) {
   };
 }
 
+/** Drawing on a view: most visits do not need it, so its code is loaded when a view is first opened for it. */
+const DrawCanvas = dynamic(() => import("./draw-canvas").then((module) => module.DrawCanvas));
+
 type Props = { initial: ProjectState; fallbackPhase: PhaseKey; layout: ShellLayout };
 
 /**
@@ -85,7 +92,7 @@ export function Workspace({ initial, ...screen }: Props) {
 }
 
 function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initial"> & { projectId: string }) {
-  const { phase, viewId, oneView, version: addressVersion, hrefFor } = useAddress(fallbackPhase);
+  const { phase, viewId, oneView, drawing, version: addressVersion, hrefFor } = useAddress(fallbackPhase);
   const [viewsOpen, setViewsOpen] = useState(layout.viewsOpen);
   const [assistantOpen, setAssistantOpen] = useState(layout.assistantOpen);
   const [mode, setMode] = useState("select");
@@ -95,6 +102,8 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
   /** Whether One view compares the render with the original; like a tool, it stays on until turned off. */
   const [compare, setCompare] = useState(false);
   const zoom = useRef<ZoomControls | null>(null);
+  const drawControls = useRef<DrawControls | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
   /** Failures before this moment are not listed in the running indicator. */
   const [failuresSince, setFailuresSince] = useState(() => Date.now());
   const choosers = useRef<FileChoosersHandle>(null);
@@ -162,6 +171,13 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
   const notRendered = useMemo(() => rows.filter((row) => !groups.some((group) => group.source === row.relPath)), [rows, groups]);
 
   const selectedView = views.find((view) => view.id === selected);
+  // Drawing on the selected view, in Model; its tools then take the place of Model's.
+  const drawOn = phase === "model" && drawing ? selectedView : undefined;
+  const drawPlace = drawOn && listed.get(drawOn.id);
+  const isDrawing = drawPlace !== undefined;
+  const tools = phaseTools(phase, isDrawing);
+  // A mode of other tools (a shape, after leaving the drawing) is not one here.
+  const modeHere = tools.some((tool) => tool.id === mode) ? mode : "select";
   const selectedGroup = groups.find((group) => group.source === selectedView?.relPath);
   const compareGroup = selectedGroup ?? groups[0];
 
@@ -236,6 +252,10 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
       return !open;
     });
   }, []);
+  const openAssistant = useCallback(() => {
+    rememberLayout("assistantOpen", true);
+    setAssistantOpen(true);
+  }, []);
   const clearFailures = useCallback(() => setFailuresSince(Date.now()), []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
 
@@ -257,7 +277,8 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
           setCompare(true);
           openView(view, compareGroup.chosen);
         }
-      } else if (tool.id === "zoom-in") zoom.current?.zoomIn();
+      } else if (tool.id === "undo") drawControls.current?.undo();
+      else if (tool.id === "zoom-in") zoom.current?.zoomIn();
       else if (tool.id === "zoom-out") zoom.current?.zoomOut();
       else if (tool.id === "fit") zoom.current?.fit();
       else if (tool.id === "download" && phase === "deliver") {
@@ -273,6 +294,7 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
     [oneViewEntry, shown, compareGroup, selectedGroup, views, openView, projectId, phase, delivery],
   );
   const unavailable = useMemo((): Partial<Record<string, string>> => {
+    if (isDrawing) return canUndo ? {} : { undo: NOTHING_TO_UNDO };
     if (oneViewEntry) {
       const why = rejectedOnlyCount(oneViewEntry) > 0 ? REJECTED_ONLY : NO_RENDER_HERE;
       return shown ? {} : { compare: why, download: why };
@@ -282,7 +304,7 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
       ...(selectedGroup ? {} : { download: NO_SELECTED_RENDER }),
       ...Object.fromEntries(ZOOM_TOOLS.map((id) => [id, ONE_VIEW_ONLY])),
     };
-  }, [oneViewEntry, shown, compareGroup, selectedGroup]);
+  }, [oneViewEntry, shown, compareGroup, selectedGroup, isDrawing, canUndo]);
   // Compare is a switch only in One view; in All views it opens a view, comparing.
   const comparable = oneViewEntry !== null && shown !== null;
   const railOn = useMemo(() => (comparable ? { compare } : {}), [comparable, compare]);
@@ -290,7 +312,7 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || isTypingOrInDialog(event.target)) return;
-      const tool = toolForKey(phase, event.key);
+      const tool = toolForKey(phase, event.key, isDrawing);
       if (!tool) return;
       // Deliver's download depends on the selection only, which is read from the address (above).
       const deliverDownload = phase === "deliver" && tool.id === "download";
@@ -300,7 +322,7 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, applyTool, unavailable, delivery]);
+  }, [phase, isDrawing, applyTool, unavailable, delivery]);
 
   const removeInput = useCallback(async (input: InputFile) => {
     await api(`/api/inputs/${input.id}`, { method: "DELETE" });
@@ -317,6 +339,7 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
           const { input: changed } = await api<{ input: InputFile }>(`/api/inputs/${input.id}`, { method: "PATCH", json: { kind: "reference" } });
           dispatch({ type: "input.created", input: changed });
         }),
+      draw: (input: InputFile) => navigate({ phase: "model", view: input.id, draw: true }),
       choose: () => choosers.current?.chooseViews(),
       chooseModelFile: () => choosers.current?.chooseModelFile(),
     };
@@ -387,12 +410,24 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
       />
 
       <div className="flex min-h-0 flex-1">
-        <ToolRail tools={phaseTools(phase)} mode={mode} assistantOpen={assistantOpen} on={railOn} unavailable={unavailable} onUse={applyTool} />
+        <ToolRail tools={tools} mode={modeHere} assistantOpen={assistantOpen} on={railOn} unavailable={unavailable} onUse={applyTool} />
         <ViewsPanel projectId={projectId} rows={rows} selected={oneViewView?.id ?? selected} open={viewsOpen} onToggle={toggleViews} hrefFor={hrefFor} viewHref={viewHref} actions={listActions} error={listError} />
 
         <div className="relative flex min-w-0 flex-1">
-          <main className={cx("min-w-0 flex-1 overflow-y-auto px-6 py-5", empty && "drafting-grid", oneViewEntry && "flex flex-col")}>
-            {phase === "model" && <ModelCanvas project={project} inputs={inputs} views={views} listed={listed} previews={previews} uploads={uploads} actions={modelActions} error={modelError} />}
+          <main className={cx("min-w-0 flex-1 overflow-y-auto px-6 py-5", empty && "drafting-grid", (oneViewEntry || isDrawing) && "flex flex-col")}>
+            {drawOn && drawPlace && (
+              <DrawCanvas
+                key={drawPlace.id}
+                projectId={projectId}
+                view={drawOn}
+                place={drawPlace}
+                tool={MARK_SHAPES.find((shape) => shape === modeHere) ?? null}
+                controls={drawControls}
+                onCanUndo={setCanUndo}
+                onAsked={openAssistant}
+              />
+            )}
+            {phase === "model" && !isDrawing && <ModelCanvas project={project} inputs={inputs} views={views} listed={listed} previews={previews} uploads={uploads} actions={modelActions} error={modelError} />}
             {phase === "look" && (
               <LookCanvas
                 project={project}

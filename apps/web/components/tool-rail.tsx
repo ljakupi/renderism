@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Download, ImagePlus, Maximize, MessageSquare, MousePointer2, SquareSplitHorizontal, Upload, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { Box, Crosshair, Download, ImagePlus, Lasso, Maximize, MessageSquare, MousePointer2, Spline, SquareDashedMousePointer, SquareSplitHorizontal, Undo2, Upload, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 import { ASSISTANT_TOOL, type Tool } from "@/lib/phases";
 import { toolbarMove } from "@/lib/toolbar";
@@ -12,6 +12,11 @@ const ICONS: Record<string, LucideIcon> = {
   "add-views": Upload,
   "add-reference": ImagePlus,
   "add-model-file": Box,
+  line: Spline,
+  loop: Lasso,
+  box: SquareDashedMousePointer,
+  point: Crosshair,
+  undo: Undo2,
   compare: SquareSplitHorizontal,
   "zoom-in": ZoomIn,
   "zoom-out": ZoomOut,

@@ -42,6 +42,12 @@ const ZOOM_IN: Tool = { id: "zoom-in", name: "Zoom in", shortcut: "+", kind: "ac
 const ZOOM_OUT: Tool = { id: "zoom-out", name: "Zoom out", shortcut: "-", kind: "action" };
 const FIT: Tool = { id: "fit", name: "Fit to the canvas", shortcut: "0", kind: "action" };
 
+const LINE: Tool = { id: "line", name: "Line", shortcut: "L", kind: "mode" };
+const LOOP: Tool = { id: "loop", name: "Loop", shortcut: "O", kind: "mode" };
+const BOX: Tool = { id: "box", name: "Box", shortcut: "B", kind: "mode" };
+const POINT: Tool = { id: "point", name: "Point", shortcut: "P", kind: "mode" };
+const UNDO: Tool = { id: "undo", name: "Undo", shortcut: "Z", kind: "action" };
+
 /** The assistant's button, at the foot of the rail in every phase. */
 export const ASSISTANT_TOOL: Tool = { id: "assistant", name: "Assistant", shortcut: "A", kind: "action" };
 
@@ -53,13 +59,16 @@ const TOOLS: Record<PhaseKey, readonly Tool[]> = {
   deliver: [SELECT, DOWNLOAD_SELECTED],
 };
 
-export const phaseTools = (phase: PhaseKey): readonly Tool[] => TOOLS[phase];
+/** The tools while a picture is drawn on: they take the place of its phase's. */
+const DRAWING_TOOLS: readonly Tool[] = [SELECT, LINE, LOOP, BOX, POINT, UNDO];
+
+export const phaseTools = (phase: PhaseKey, drawing = false): readonly Tool[] => (drawing ? DRAWING_TOOLS : TOOLS[phase]);
 
 /** The tool of a phase, or the assistant, that a key stands for. */
-export function toolForKey(phase: PhaseKey, key: string): Tool | undefined {
+export function toolForKey(phase: PhaseKey, key: string, drawing = false): Tool | undefined {
   // "=" is the unshifted "+" key on most keyboards.
   const wanted = key === "=" ? "+" : key.toLowerCase();
-  return [...TOOLS[phase], ASSISTANT_TOOL].find((tool) => tool.shortcut.toLowerCase() === wanted);
+  return [...phaseTools(phase, drawing), ASSISTANT_TOOL].find((tool) => tool.shortcut.toLowerCase() === wanted);
 }
 
 export type FailedJob = { job: Job; reason: string };

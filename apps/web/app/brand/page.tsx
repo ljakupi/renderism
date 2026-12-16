@@ -1,6 +1,6 @@
 import {
-  ArrowLeftRight, Box, Camera, Check, ChevronDown, ChevronUp, CircleAlert, Download, Eye, EyeOff, ImagePlus, Images, Layers, MessageSquare, MousePointer2, PanelLeftClose, Pencil, PencilRuler, Ruler, Settings2,
-  Sofa, SquareDashedMousePointer, SquareSplitHorizontal, Sun, SwatchBook, Trash2, Trees, Upload, X, ZoomIn, ZoomOut, Maximize, type LucideIcon,
+  ArrowLeftRight, Box, Camera, Check, ChevronDown, ChevronUp, CircleAlert, Crosshair, Download, Eye, EyeOff, Highlighter, ImagePlus, Images, Lasso, Layers, MessageSquare, MousePointer2, PanelLeftClose, Pencil, PencilRuler, Ruler, Settings2,
+  Sofa, Spline, SquareDashedMousePointer, SquareSplitHorizontal, Sun, SwatchBook, Trash2, Trees, Undo2, Upload, X, ZoomIn, ZoomOut, Maximize, type LucideIcon,
 } from "lucide-react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -57,6 +57,9 @@ const ICONS: Array<{ icon: LucideIcon; means: string }> = [
   { icon: Trash2, means: "Remove" }, { icon: X, means: "Close, dismiss" },
   { icon: ArrowLeftRight, means: "Use a file as something else" }, { icon: Pencil, means: "Rename" },
   { icon: ChevronUp, means: "Move earlier in the list" }, { icon: ChevronDown, means: "Move later in the list" },
+  { icon: Highlighter, means: "Draw on a view" }, { icon: Spline, means: "Draw a line" },
+  { icon: Lasso, means: "Draw a loop" }, { icon: Crosshair, means: "Place a point" },
+  { icon: Undo2, means: "Undo" },
 ];
 
 function Section({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {

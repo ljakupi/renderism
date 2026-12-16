@@ -1,3 +1,6 @@
+import type { RequestedChange } from "@renderism/core";
+import { changesText, guideText } from "./requested-changes.ts";
+
 /** What the render prompt is assembled from. All text is written by the agent except RULES. */
 export type RenderRequest = {
   /** The building and its materials, element by element. Shared by every render of the project. */
@@ -10,6 +13,8 @@ export type RenderRequest = {
   styleReferences: number;
   /** Names of the reference crops (materials and objects cut from approved renders of this building) that follow. */
   samples: string[];
+  /** What the user asked to add, remove or change in this view, from the list they confirmed. A guide that shows where follows the source. */
+  changes?: readonly RequestedChange[];
   /** Set when this render corrects an earlier attempt, which is then passed as an image. */
   fixProblems?: string;
   /** Set when the camera moved in the attempt before this one: what became of the picture (`framingChange`). */
@@ -33,17 +38,21 @@ Replace only what is not real: flat shading, outline strokes and placeholder tex
 
 /**
  * The text blocks of a render request, in the order the images are interleaved:
- * [main, source image, style block?, style images…, crops block?, reference crops…, fix block?, previous attempt].
+ * [main, source image, guide block?, guide, style block?, style images…, crops block?, reference crops…, fix block?, previous attempt].
  */
 export function buildRenderText(r: RenderRequest) {
+  const changes = r.changes?.length ? r.changes : undefined;
   const main = [
     RULES,
     r.scene && `THE BUILDING AND ITS MATERIALS\n${r.scene}`,
     r.viewNotes && `THIS VIEW\n${r.viewNotes}`,
+    changes && changesText(changes),
     r.look && `THE LOOK\n${r.look}`,
     r.cameraMoved && `THE FRAMING\nThis request was answered once already with a moved camera: compared with IMAGE 1, ${r.cameraMoved}. That is an error. Use the camera of IMAGE 1 exactly, without zooming, cropping or reframing: whatever touches an edge of the frame in IMAGE 1 touches the same edge at the same point in the output.`,
     "IMAGE 1 follows.",
   ].filter(Boolean).join("\n\n");
+
+  const guide = changes && guideText(changes);
 
   const style = r.styleReferences
     ? `The next ${r.styleReferences === 1 ? "image is a STYLE REFERENCE showing a DIFFERENT building" : `${r.styleReferences} images are STYLE REFERENCES showing DIFFERENT buildings`}. Take only the photographic look from ${r.styleReferences === 1 ? "it" : "them"}: quality and direction of light, sky, colour grading, mood, and how real and detailed the materials feel. Never copy architecture, windows, objects, people, framing or aspect ratio from a style reference. The output keeps the framing and aspect ratio of IMAGE 1.`
@@ -54,10 +63,10 @@ export function buildRenderText(r: RenderRequest) {
     : undefined;
 
   const fix = r.fixProblems
-    ? `The last image is a PREVIOUS ATTEMPT at this render. Keep its look and everything that is right in it, but correct these errors:\n${r.fixProblems}\nIn the corrected render the geometry matches IMAGE 1${r.samples.length ? ", and every element shown in a reference crop looks as it does in that crop" : ""}.`
+    ? `The last image is a PREVIOUS ATTEMPT at this render. Keep its look and everything that is right in it, but correct these errors:\n${r.fixProblems}\nIn the corrected render the geometry matches IMAGE 1${changes ? " but for THE REQUESTED CHANGES, which are all in it at their places" : ""}${r.samples.length ? ", and every element shown in a reference crop looks as it does in that crop" : ""}.`
     : undefined;
 
-  return { main, style, samples, fix };
+  return { main, guide, style, samples, fix };
 }
 
 /** The images of a request, named for the record: project paths, and where each reference crop is cut. */
@@ -75,6 +84,7 @@ export type RequestImages = {
 export function recordRequest(text: ReturnType<typeof buildRenderText>, images: RequestImages): string {
   return [
     text.main, `[IMAGE 1: the source view ${images.source}]`,
+    text.guide, text.guide && "[the guide: IMAGE 1 with the requested changes marked on it]",
     text.style, ...(text.style ? images.styleReferences.map((ref) => `[style reference ${ref}]`) : []),
     text.samples, ...(text.samples ? images.crops.map((c, i) => `[reference crop ${i + 1}: box ${c.box.join(", ")} of ${c.from}]`) : []),
     text.fix, text.fix && images.fixOf ? `[the previous attempt ${images.fixOf}]` : undefined,

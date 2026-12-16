@@ -88,6 +88,17 @@ const MIGRATIONS: (string | ((raw: Database.Database) => void))[] = [
   ALTER TABLE cost_ledger ADD COLUMN view TEXT;
   CREATE INDEX idx_cost_turn ON cost_ledger(turn_id);
   `,
+  // What the user draws on a view, and the one list of requested changes made from it (issue #114).
+  // A mark's id comes from the page, so it is unique within its project only.
+  `
+  CREATE TABLE marks (
+    id TEXT NOT NULL, project_id TEXT NOT NULL, view_id TEXT NOT NULL, position INTEGER NOT NULL,
+    shape TEXT NOT NULL, kind TEXT NOT NULL, points TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (project_id, id));
+  CREATE INDEX idx_marks_view ON marks(view_id);
+  CREATE TABLE requested_changes (
+    project_id TEXT PRIMARY KEY, id TEXT NOT NULL, changes TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0);
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema>;
