@@ -669,5 +669,19 @@ Known limits:
 - A reading that fails, or that a restart breaks off, is not tried again: the file has to be added again. SketchUp files added before this change have no list.
 - The assistant does not know of the list and still says that model files cannot be opened.
 
+## Corrections restart from the source (#28, 2026-12-16)
+
+What exists:
+- **Every render records the length of its chain of corrections** (`corrections` in its record): 0 for a first attempt, one more than the attempt it corrects for a correction. Both attempts of a render whose camera moved have the same length. Renders from before this are counted by what they corrected. A render that was made from another render as its source brings that render's corrections along; only a render from the view itself starts at 0.
+- **At most two corrections in a chain** (`packages/render/src/correction-chain.ts`). A third is refused before a job or a charge, also by the render's browser copy, its 4K version or another spelling of its path. The message tells the assistant to render from the source again, with every correction so far in the view notes and crops of what was right in the best attempt.
+- **The assistant's instructions** ask it to collect the errors and correct them together, to start again from the source at the limit, and to do that once for the same errors before it keeps the best attempt and says what is off. This also holds when the user marks a view as needing changes.
+
+Measured on one paid run of two views (2026-12-16, on the branch of #24; one house, $1.98 for the whole turn): the chosen renders had chains of 1 and 2. After the second correction of one view the assistant rendered it from its source again, as told; that render kept the same light and was not chosen. One run on one house.
+
+Known limits:
+- The limit of two comes from guidance for the image model, not from a measurement of ours.
+- A view can now cost up to six renders (an attempt with two corrections, twice), not counting cross-view rounds and repeats after a moved camera, before the assistant gives up. Starting again only once is an instruction, not enforced.
+- The request calls every crop one "taken from other cameras", which is not so for a crop from the best attempt at the same view. The sentence was left as it is, since the effect of another one was not measured.
+
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.

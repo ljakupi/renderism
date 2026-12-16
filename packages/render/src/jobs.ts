@@ -6,6 +6,7 @@ import {
 import { renderEstimateUsd } from "@renderism/core/estimates";
 import { z } from "zod";
 import { checkCamera } from "./camera.ts";
+import { chainLength } from "./correction-chain.ts";
 import { framingChange, type CameraReport } from "./framing.ts";
 import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
 import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, NoImageReturned, WORKING_SIZE, generateImage, upscaleImage, type Generated, type ImageSize, type Part } from "./nano-banana.ts";
@@ -137,6 +138,7 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     checkRenderSource(projectId, payload.source);
     const changes = confirmedChanges(projectId, payload.source);
     checkSameLight(projectId, payload);
+    const corrections = chainLength(projectId, payload);
     // Read once: the second attempt and the record state this sun, also when its light is changed meanwhile.
     const sun = sunOfView(project, payload.source);
     ensureProjectDirs(projectId);
@@ -203,7 +205,7 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
         meta: {
           source: payload.source, attempt: number, size: WORKING_SIZE, width: size.width, height: size.height, web: webPath,
           structure: structure.score, regions: structure.regions, aspectChanged, camera, viewNotes: payload.viewNotes,
-          fixOf: payload.fix?.render, seconds: generated.seconds, final: false,
+          fixOf: payload.fix?.render, corrections, seconds: generated.seconds, final: false,
           requestFile, ...(changes.length ? { changes } : {}), ...(sun ? { sun: sun.recorded } : {}), ...(rejected ? { rejected } : {}),
         },
       });
@@ -262,13 +264,15 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
 
 /**
  * Render one view. A source that may not be rendered, a project whose marks are not in a confirmed list, and a source,
- * a crop, a style reference or a correction that is a render made in another light are refused before a job is recorded, so no failed render shows.
+ * a crop, a style reference or a correction that is a render made in another light, and a correction of a render that was corrected as often as it
+ * may be, are refused before a job is recorded, so no failed render shows.
  * Once `stop` is aborted no further paid call is started; one in flight runs to its end, is charged and its picture kept.
  */
 export async function renderView(projectId: string, payload: z.input<typeof renderViewPayload>, stop?: AbortSignal): Promise<RenderResult> {
   checkRenderSource(projectId, payload.source);
   confirmedChanges(projectId, payload.source);
   checkSameLight(projectId, payload);
+  chainLength(projectId, payload);
   return (await runJob<RenderResult>({ projectId, type: "render.view", payload, stop })).result;
 }
 
