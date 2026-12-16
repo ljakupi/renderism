@@ -36,7 +36,7 @@ export const at = (direction: number, distance: number): [number, number] => {
 };
 
 /** A wall longer than this many times its distance from the middle is cut off there: the sides beside it are far round, or not known. */
-const LONGEST = 1.3;
+const LONGEST = 1.1;
 
 /** Each side of the building as a line in the drawing, at `distance` from the middle and as long as it takes to meet the sides beside it. */
 export function wallLines(sides: readonly Side[], distance: number): { from: [number, number]; to: [number, number] }[] {

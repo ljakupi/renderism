@@ -7,10 +7,13 @@ import { at, directionForKey, directionOf, sideLabels, sentence, toStep, wallLin
 import { cx } from "./ui";
 
 /** The drawing, in px: the circle the sun goes round on, the building in its middle, and where the names of its sides begin. */
-const DISC = 160;
-const TRACK = 66;
-const WALLS = 30;
-const NAMES = 87;
+const DISC = 142;
+const TRACK = 56;
+const WALLS = 28;
+const NAMES = 76;
+/** More sides than this, or a longer name, and the names would run into each other around the drawing. */
+const MOST_NAMED = 4;
+const LONGEST_NAME = 20;
 
 type Props = {
   building: BuildingSides;
@@ -33,6 +36,7 @@ export function SunDial({ building, direction, chosen, disabled, words, onMove }
   const drawn = turn(direction - north);
   const sides = building.sides.map((side) => ({ ...side, faces: turn(side.faces - north) }));
   const labels = sideLabels(sides);
+  const numbered = sides.length > MOST_NAMED || labels.some(({ names }) => names.length > LONGEST_NAME);
   const dial = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   /** The drag under way: where the sun is now, and the frame that will draw it. */
@@ -62,16 +66,20 @@ export function SunDial({ building, direction, chosen, disabled, words, onMove }
   };
 
   return (
-    <div>
-      <div ref={dial} className="relative mx-auto h-[164px] w-[160px] @min-[280px]:h-[236px] @min-[280px]:w-[280px]" style={{ "--sun": `${drawn}deg` } as CSSProperties}>
-        {labels.map(({ faces, names }) => {
+    <div className={cx("flex flex-col gap-2 @lg:row-span-2 @lg:row-start-1", numbered && "@lg:@max-[680px]:contents @min-[680px]:w-75 @min-[680px]:flex-row @min-[680px]:items-center @min-[680px]:gap-3")}>
+      <div
+        ref={dial}
+        className={cx("relative mx-auto h-[144px] w-[142px] shrink-0", numbered ? "@lg:row-span-2 @lg:row-start-1" : "@min-[680px]:h-[180px] @min-[680px]:w-[280px]")}
+        style={{ "--sun": `${drawn}deg` } as CSSProperties}
+      >
+        {!numbered && labels.map(({ faces, names }) => {
           const [x, y] = at(faces, NAMES);
           const [across, down] = at(faces, 50);
           return (
             <span
               key={names}
               title={names}
-              className="absolute line-clamp-3 w-max @max-[280px]:hidden! max-w-[58px] text-center text-xs leading-[14px] break-words hyphens-auto text-ink-soft data-[wide=true]:line-clamp-2 data-[wide=true]:max-w-[200px]"
+              className="absolute line-clamp-3 w-max max-w-[62px] @max-[680px]:hidden! text-center text-xs leading-[14px] break-words hyphens-auto text-ink-soft data-[wide=true]:line-clamp-2 data-[wide=true]:max-w-[200px]"
               data-wide={Math.abs(across) < 20}
               style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: `translate(${across - 50}%, ${down - 50}%)` }}
             >
@@ -97,17 +105,18 @@ export function SunDial({ building, direction, chosen, disabled, words, onMove }
           <svg viewBox={`${-DISC / 2} ${-DISC / 2} ${DISC} ${DISC}`} width={DISC} height={DISC} aria-hidden className="block">
             <circle r={TRACK} fill="none" className="stroke-concrete" strokeDasharray="3 4" />
             <path d={wallLines(sides, WALLS).map(({ from, to }) => `M${from.join(",")}L${to.join(",")}`).join("")} fill="none" className="stroke-ink" strokeWidth={2} strokeLinecap="round" />
-            {/* Where the names have no room beside the drawing, a number at each side stands for its name in the list below. */}
-            <g className="figures fill-ink-soft @min-[280px]:hidden" fontSize={12} textAnchor="middle">
+            {/* Where the names have no room around the drawing, a number at each side stands for its name in the list beside it. */}
+            <g className={cx("figures fill-ink-soft", !numbered && "@min-[680px]:hidden")} fontSize={12} textAnchor="middle">
               {labels.map(({ faces, names }, index) => {
-                const [x, y] = at(faces, WALLS - 11);
+                const [x, y] = at(faces, WALLS - 9);
                 return <text key={names} x={x} y={y + 4}>{index + 1}</text>;
               })}
             </g>
             {building.north !== null && (
+              // In the middle of the building, where the sun never is.
               <g className="fill-ink-soft">
-                <path d={`M0,${-TRACK + 4}l4,7h-8z`} />
-                <text y={-TRACK + 24} textAnchor="middle" fontSize={12}>N</text>
+                <path d="M-5,-5l3,6h-6z" />
+                <text x={4} y={4} textAnchor="middle" fontSize={11}>N</text>
               </g>
             )}
             {/* From the sun towards the building. */}
@@ -140,8 +149,17 @@ export function SunDial({ building, direction, chosen, disabled, words, onMove }
           </div>
         </div>
       </div>
-      <ol className="mt-1 text-xs text-ink-soft @min-[280px]:hidden">
-        {labels.map(({ names }, index) => <li key={names} className="break-words"><span className="figures">{index + 1}</span> {sentence(names)}</li>)}
+      <ol
+        className={cx(
+          "min-w-0 text-xs leading-4 text-ink-soft",
+          numbered ? "@lg:@max-[680px]:col-span-full @lg:@max-[680px]:flex @lg:@max-[680px]:flex-wrap @lg:@max-[680px]:gap-x-4 @min-[680px]:flex-1" : "@min-[680px]:hidden",
+        )}
+      >
+        {labels.map(({ names }, index) => (
+          <li key={names} title={names} className={cx("flex min-w-0 gap-1.5", labels.length > MOST_NAMED ? "@lg:[&>span:last-child]:line-clamp-1" : "@lg:[&>span:last-child]:line-clamp-3")}>
+            <span className="figures">{index + 1}</span><span className="min-w-0 break-words">{sentence(names)}</span>
+          </li>
+        ))}
       </ol>
     </div>
   );
