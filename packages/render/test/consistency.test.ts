@@ -8,11 +8,16 @@
 //     against: { sun: StoredSun | null; sides: BuildingSides | null }, as a project has them.
 //     ElementComparison = { matches: boolean; differences: { kind; mismatch: boolean; departs: string[] }[] }
 //       One entry per kind that was found, none when the regions look alike; `matches` is false as soon
-//       as one of them is a mismatch. `departs`: the names of the views that depart; for a mismatch only.
+//       as one of them is a mismatch. `departs`: the names of the views that depart, as far as that is known.
+//     Only another colour is a mismatch. A difference in light is a hint to look at, as amended by the owner on
+//     2026-12-16 after the paid run: an overhang puts sun and shade on one side of a building, so light alone never
+//     makes a render wrong.
 //       kind "colour": another hue or saturation, whatever the lightness. Always a mismatch.
-//       kind "lightness": only lighter or darker. Reported, and a mismatch only when far beyond sun and shade.
+//       kind "lightness": only lighter or darker. Reported, never a mismatch; `departs` is empty unless the step is
+//         far beyond sun and shade.
 //       kind "sunlight", in place of "lightness": regions of one side (the same name), sunlit in one and in
-//         shade in another. Always a mismatch, however well the colour fits.
+//         shade in another. Reported, never a mismatch. `departs` holds those that disagree with the sun, and is
+//         empty while the sun or the side's direction is not known, and under an overcast sky.
 //     Which view departs: the one that is unlike most others; of two, the second, so the accepted render is
 //       given first. For "sunlight", with the sun and the side's direction known, those that disagree with
 //       the sun, however many they are: a side is lit while the sun stands less than 90 degrees from where it faces.
@@ -23,7 +28,7 @@
 //       beside another view of its side by the rule above: then those far from it depart.
 //     A view that departs on its own side is no reason to name a view of another side that looks like the others.
 //     Left open, as neither the issue nor the sun decides it: which of two views far beyond each other on a side in
-//       shade departs; whether a view of a side in shade that is as light as the lit side is named at once, or only
+//       shade is named; whether a view of a side in shade that is as light as the lit side is named at once, or only
 //       when there is a right one beside it; one view of the lit side against two far darker ones of the side in shade.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -128,9 +133,9 @@ test("a synthetic pair, the same colour and one darkened as by shade, is a light
   }
 });
 
-test("a difference in lightness far beyond sun and shade is a mismatch, of lightness and not of colour", async () => {
+test("a difference in lightness far beyond sun and shade is reported with the view that departs, and is no mismatch, neither of lightness nor of colour", async () => {
   const result = await compareElement([await wall("Street", BEIGE), await wall("From above", lit(BEIGE, 0.2), ABOVE)]);
-  assert.deepEqual(result, { matches: false, differences: [{ kind: "lightness", mismatch: true, departs: ["From above"] }] });
+  assert.deepEqual(result, { matches: true, differences: [{ kind: "lightness", mismatch: false, departs: ["From above"] }] });
 });
 
 test("of three views, the one unlike the other two departs, also when it comes first", async () => {
@@ -147,28 +152,26 @@ const sunAt = (direction: number): Against => ({ sun: { direction, height: 35, l
 const [BEFORE_THE_STREET, BEHIND_IT] = [sunAt(40), sunAt(170)];
 const street = { side: "street side" };
 
-test("the same side, lit in one render and shaded in another, is a mismatch although the hue matches, and the view that disagrees with the project's sun is named", async () => {
+test("the same side, lit in one render and shaded in another, is a difference in light to look at and no mismatch, and the view that disagrees with the project's sun is named", async () => {
   const [sunny, shady] = [await wall("Sunny view", BEIGE, street), await wall("Shady view", IN_SHADE, { ...ABOVE, ...street })];
   for (const [against, departs] of [[BEFORE_THE_STREET, "Shady view"], [BEHIND_IT, "Sunny view"]] as const) {
     for (const regions of [[sunny, shady], [shady, sunny]]) {
-      assert.deepEqual(await compareElement(regions, against), { matches: false, differences: [{ kind: "sunlight", mismatch: true, departs: [departs] }] });
+      assert.deepEqual(await compareElement(regions, against), { matches: true, differences: [{ kind: "sunlight", mismatch: false, departs: [departs] }] });
     }
   }
 });
 
-test("the sun decides which views of a side depart, not how many there are", async () => {
+test("the sun decides which views of a side are named, not how many there are", async () => {
   const regions = [await wall("Street", BEIGE, street), await wall("Corner", BEIGE, street), await wall("From above", IN_SHADE, { ...ABOVE, ...street })];
   const { matches, differences } = await compareElement(regions, BEHIND_IT);
-  assert.equal(matches, false);
-  assert.deepEqual(differences.map(({ kind, departs }) => ({ kind, departs: [...departs].sort() })), [{ kind: "sunlight", departs: ["Corner", "Street"] }]);
+  assert.equal(matches, true);
+  assert.deepEqual(differences.map(({ kind, mismatch, departs }) => ({ kind, mismatch, departs: [...departs].sort() })), [{ kind: "sunlight", mismatch: false, departs: ["Corner", "Street"] }]);
 });
 
-test("the same side, lit in one render and shaded in another, is a mismatch also while the sun or the sides are not known", async () => {
+test("the same side, lit in one render and shaded in another, is reported also while the sun or the sides are not known, without naming a view", async () => {
   const regions = [await wall("Street", BEIGE, street), await wall("From above", IN_SHADE, { ...ABOVE, ...street })];
   for (const against of [undefined, { sun: null, sides: null }, { sun: null, sides }]) {
-    const { matches, differences } = await compareElement(regions, against);
-    assert.equal(matches, false);
-    assert.deepEqual(differences.map(({ kind, mismatch }) => ({ kind, mismatch })), [{ kind: "sunlight", mismatch: true }]);
+    assert.deepEqual(await compareElement(regions, against), { matches: true, differences: [{ kind: "sunlight", mismatch: false, departs: [] }] });
   }
 });
 
@@ -193,13 +196,13 @@ test("the same side a little lighter from above than at eye level is no mismatch
   assert.deepEqual(differences.filter(({ kind, mismatch }) => mismatch || kind === "sunlight"), []);
 });
 
-test("the same side in another colour and in another light is told as both, each with the view that departs", async () => {
+test("the same side in another colour and in another light is told as both, each with the view that departs, and only the colour is a mismatch", async () => {
   const regions = [await wall("Street", BEIGE, street), await wall("From above", lit(COOL_GREY, 0.6), { ...ABOVE, ...street })];
   const { matches, differences } = await compareElement(regions, BEHIND_IT);
   assert.equal(matches, false);
   assert.deepEqual([...differences].sort((a, b) => a.kind.localeCompare(b.kind)), [
     { kind: "colour", mismatch: true, departs: ["From above"] },
-    { kind: "sunlight", mismatch: true, departs: ["Street"] },
+    { kind: "sunlight", mismatch: false, departs: ["Street"] },
   ]);
 });
 
@@ -207,11 +210,11 @@ test("the same side in another colour and in another light is told as both, each
 // wall, which the light falls on, 78; the side turned away from it 65, which is 0.81 of the front's pixel
 // values. The front wall at 0.92 of them, "a little lighter from above", has 73. So the two are told apart by
 // brightness. What lies between (the side seen from above, 70 or 0.88, which may be lit at a slant) is left open.
-test("the same side with the brightness of the sample building's lit facade in one render and of its shaded facade in another is sunlit and in shade: a mismatch, and the sun says which view departs", async () => {
+test("the same side with the brightness of the sample building's lit facade in one render and of its shaded facade in another is sunlit and in shade: a difference in light, and the sun says which view is named", async () => {
   const [sunny, shady] = [await wall("Sunny view", BEIGE, street), await wall("Shady view", BEIGE_SHADED_SIDE, { ...ABOVE, ...street })];
   for (const [against, departs] of [[BEFORE_THE_STREET, "Shady view"], [BEHIND_IT, "Sunny view"]] as const) {
     for (const regions of [[sunny, shady], [shady, sunny]]) {
-      assert.deepEqual(await compareElement(regions, against), { matches: false, differences: [{ kind: "sunlight", mismatch: true, departs: [departs] }] });
+      assert.deepEqual(await compareElement(regions, against), { matches: true, differences: [{ kind: "sunlight", mismatch: false, departs: [departs] }] });
     }
   }
 });
@@ -222,13 +225,12 @@ test("two different sides with the brightnesses of the sample building's lit and
   assert.deepEqual(differences.filter(({ kind, mismatch }) => mismatch || kind === "sunlight"), []);
 });
 
-test("under an overcast sky one side that is sunlit in one render and in shade in another is still a mismatch, and where the sun stands does not decide which view departs", async () => {
+test("under an overcast sky one side that is sunlit in one render and in shade in another is reported, and no view is named, wherever the sun stands", async () => {
   const regions = [await wall("Street", BEIGE, street), await wall("From above", IN_SHADE, { ...ABOVE, ...street })];
   const overcast = ({ sun, sides }: Against): Against => ({ sun: sun && { ...sun, light: "overcast" }, sides });
-  const result = await compareElement(regions, overcast(BEFORE_THE_STREET));
-  assert.equal(result.matches, false);
-  assert.deepEqual(result.differences.map(({ kind, mismatch, departs }) => ({ kind, mismatch, named: departs.length })), [{ kind: "sunlight", mismatch: true, named: 1 }]);
-  assert.deepEqual(await compareElement(regions, overcast(BEHIND_IT)), result);
+  for (const against of [BEFORE_THE_STREET, BEHIND_IT]) {
+    assert.deepEqual(await compareElement(regions, overcast(against)), { matches: true, differences: [{ kind: "sunlight", mismatch: false, departs: [] }] });
+  }
 });
 
 test("a view in the same light as the right one is not named because a third view is in other light", async () => {
@@ -239,18 +241,18 @@ test("a view in the same light as the right one is not named because a third vie
     for (const [against, right] of [[BEFORE_THE_STREET, regions[0]], [BEHIND_IT, regions[2]]] as const) {
       const departing: string[] = [];
       for (const region of regions) {
-        if (region !== right && !(await compareElement([right, region], against)).matches) departing.push(region.view);
+        if (region !== right && (await compareElement([right, region], against)).differences.length) departing.push(region.view);
       }
       const { matches, differences } = await compareElement([...regions], against);
       assert.deepEqual(differences.flatMap(({ kind, departs }) => departs.map((view) => `${kind}: ${view}`)), departing.map((view) => `sunlight: ${view}`), `1, ${middle} and ${dark}, right is ${right.view}`);
-      assert.equal(matches, departing.length === 0);
+      assert.equal(matches, true);
     }
   }
 });
 
-test("a lit side of three views, one a little darker and one as dark as the sample building's shaded facade: only the last departs", async () => {
+test("a lit side of three views, one a little darker and one as dark as the sample building's shaded facade: only the last is named", async () => {
   const regions = [await wall("Street", BEIGE, street), await wall("From above", lit(BEIGE, 0.92), { ...ABOVE, ...street }), await wall("Corner", BEIGE_SHADED_SIDE, street)];
-  assert.deepEqual(await compareElement(regions, BEFORE_THE_STREET), { matches: false, differences: [{ kind: "sunlight", mismatch: true, departs: ["Corner"] }] });
+  assert.deepEqual(await compareElement(regions, BEFORE_THE_STREET), { matches: true, differences: [{ kind: "sunlight", mismatch: false, departs: ["Corner"] }] });
 });
 
 test("a view of another side that looks exactly like the right view of the first side does not depart because a third view is far too dark", async () => {
@@ -258,9 +260,10 @@ test("a view of another side that looks exactly like the right view of the first
   for (const against of [BEFORE_THE_STREET, undefined]) {
     for (const regions of [[right, dark, other], [other, right, dark]]) {
       const { matches, differences } = await compareElement(regions, against);
-      assert.equal(matches, false);
-      assert.deepEqual(differences.find(({ kind }) => kind === "sunlight"), { kind: "sunlight", mismatch: true, departs: ["Far too dark"] });
-      assert.deepEqual([...new Set(differences.flatMap(({ departs }) => departs))], ["Far too dark"]);
+      assert.equal(matches, true);
+      // While the sun is not known, nobody can say which view of one side has the wrong light.
+      assert.deepEqual(differences.find(({ kind }) => kind === "sunlight"), { kind: "sunlight", mismatch: false, departs: against ? ["Far too dark"] : [] });
+      assert.deepEqual(differences.flatMap(({ departs }) => departs).filter((view) => view !== "Far too dark"), []);
     }
   }
 });
@@ -303,8 +306,8 @@ async function faults(cases: readonly Case[]): Promise<string[]> {
       const named = [...new Set(differences.flatMap((difference) => difference.departs.map(Number)))].sort();
       const wrongly = named.filter((place) => !departs.includes(place) && !open.includes(place));
       const missed = departs.filter((place) => !named.includes(place));
-      if (wrongly.length || missed.length || matches) {
-        found.push(`${sun}: ${order.map((place) => views.split(" ")[place]).join(" ")}: ${differences.map(({ kind, departs: places }) => `${kind} ${places.map((place) => views.split(" ")[Number(place) - 1]).join(" and ")}`).join(", ")}; wrongly named: ${wrongly.map((place) => views.split(" ")[place - 1]).join(", ") || "none"}; not named: ${missed.map((place) => views.split(" ")[place - 1]).join(", ") || "none"}`);
+      if (wrongly.length || missed.length || !matches || differences.some(({ mismatch }) => mismatch)) {
+        found.push(`${matches ? "" : "a mismatch; "}${sun}: ${order.map((place) => views.split(" ")[place]).join(" ")}: ${differences.map(({ kind, departs: places }) => `${kind} ${places.map((place) => views.split(" ")[Number(place) - 1]).join(" and ")}`).join(", ")}; wrongly named: ${wrongly.map((place) => views.split(" ")[place - 1]).join(", ") || "none"}; not named: ${missed.map((place) => views.split(" ")[place - 1]).join(", ") || "none"}`);
       }
     }
   }
@@ -362,16 +365,39 @@ test("a view of one side far darker than two fitting views of the other, or than
   ]), []);
 });
 
-test("while the sun is not known, the view that fits neither of two fitting ones departs, alone", async () => {
+test("while the sun is not known, no view is named because of sun and shade on one side, and one is only where it is far darker than views of another side", async () => {
   assert.deepEqual(await faults([
-    { sun: "unknown", views: "1/s 0.2/s 1/t", departs: [2] },
-    { sun: "unknown", views: "0.6/s 0.12/s 0.6/s", departs: [2] },
-    { sun: "unknown", views: "0.6/s 0.12/s 1/t", departs: [2] },
-    { sun: "unknown", views: "1/s 0.12/s 0.6/t", departs: [2] },
+    { sun: "unknown", views: "1/s 0.6/s 1/s", departs: [] },
+    { sun: "unknown", views: "0.6/s 0.12/s 0.6/s", departs: [] },
     { sun: "unknown", views: "1/s 1/s 0.12/t", departs: [3] },
-    { sun: "unknown", views: "1/s 0.12/s 0.12/t", departs: [1] },
-    { sun: "unknown", views: "1/s 0.6/s 1/s", departs: [2] },
+    { sun: "unknown", views: "1/s 0.2/s 1/t", departs: [], open: [2] },
+    { sun: "unknown", views: "0.6/s 0.12/s 1/t", departs: [], open: [2] },
   ]), []);
+});
+
+// --- As in the paid run of 2026-12-16 ------------------------------------------------------------------
+
+/** One plain colour: the median of a part that was compared in that run. */
+async function measured(view: string, [r, g, b]: Colour, side?: string): Promise<Region> {
+  const image = join(dir, `${(files += 1)}.png`);
+  await sharp({ create: { width: 60, height: 40, channels: 3, background: { r, g, b } } }).png().toFile(image);
+  return { view, image, box: [0, 0, 1, 1], ...(side ? { side } : {}) };
+}
+
+test("timber in the sun and the same timber in the shadow of an overhang, and a white edge beside a brighter one, are differences in light and no mismatch", async () => {
+  for (const [one, two] of [[[128, 81, 47], [84, 48, 26]], [[184, 181, 179], [238, 233, 228]]] as [Colour, Colour][]) {
+    for (const [side, kind] of [["street side", "sunlight"], [undefined, "lightness"]] as const) {
+      const { matches, differences } = await compareElement([await measured("Iso", one, side), await measured("Front", two, side)], BEFORE_THE_STREET);
+      assert.equal(matches, true, `${one} and ${two}`);
+      assert.deepEqual(differences.map((difference) => ({ kind: difference.kind, mismatch: difference.mismatch })), [{ kind, mismatch: false }]);
+    }
+  }
+});
+
+test("another colour together with another brightness, as a deck in the sun and a bluer one in shade, is a mismatch of colour and a difference in light", async () => {
+  const { matches, differences } = await compareElement([await measured("Iso", [112, 109, 103]), await measured("Front", [51, 68, 84])]);
+  assert.equal(matches, false);
+  assert.deepEqual(differences.map(({ kind, mismatch }) => ({ kind, mismatch })).sort((a, b) => a.kind.localeCompare(b.kind)), [{ kind: "colour", mismatch: true }, { kind: "lightness", mismatch: false }]);
 });
 
 // --- Nearly black surfaces, and more than three views --------------------------------------------------
@@ -405,9 +431,9 @@ test("a drift over three views is a mismatch when the first and the last differ,
   assert.ok(departs.length < 3 && (departs.includes("First") || departs.includes("Last")), departs.join());
 });
 
-test("a side that gets darker over three views, from sun to shade, is a mismatch: the shaded view departs while the sun stands before the side, and the sunlit one does not", async () => {
+test("a side that gets darker over three views, from sun to shade, is a difference in light: the shaded view is named while the sun stands before the side, and the sunlit one is not", async () => {
   const { matches, differences } = await compareElement([await wall("First", BEIGE, street), await wall("Middle", lit(BEIGE, 0.8), { ...ABOVE, ...street }), await wall("Last", IN_SHADE, street)], BEFORE_THE_STREET);
-  assert.equal(matches, false);
+  assert.equal(matches, true);
   const departs = differences.find(({ kind }) => kind === "sunlight")?.departs ?? [];
   assert.ok(departs.includes("Last") && !departs.includes("First"), departs.join());
 });

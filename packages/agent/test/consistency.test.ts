@@ -2,13 +2,21 @@
 // packages/render/test/consistency.test.ts. Here:
 //
 //   compare_elements { elements: { element: string; seen: { render: string; box: Box; side?: string }[] }[] }
-//     a free tool of the assistant: `element` is the shared element's name in the view map, `seen` where each
+//     a free tool of the assistant: `element` is the shared element's name (the list of them, and which were not
+//     compared yet, is in shared-elements.test.ts), `seen` where each
 //     chosen render shows it (at least two), `side` the side of the building a wall belongs to, by its name in
 //     the saved sides. It compares each element with compareElement and the project's sun.
 //   Its answer has one line for each element, with the element's name. The word "mismatch" stands only on the
 //     lines of elements that have one, and such a line names by their files the renders that depart, and no
 //     others. With a mismatch the answer also says what becomes of it: correct it with render_view, or
 //     report it in the caveats of set_final_render. It holds no measured numbers, so none can reach the user.
+//   Only another colour is a mismatch (the owner's amendment of 2026-12-16). Of an element that differs in light alone, its
+//     line says so and, of one side with the sun known, names by its file the render that disagrees with the sun, and no
+//     other. The answer then asks to confirm it with look_at, as it may be a cast shadow, and to tell the user
+//     of a confirmed fault and note it with set_final_render. While that is all that was found it does not name render_view.
+//   Of an element that differs in colour and in brightness, the line itself asks to compare again in the same light
+//     (both parts in the sun or both in shade), before anything in the answer speaks of render_view. The line
+//     of one that differs in colour alone does not.
 //   Refused, with the render, element or side at fault in the message: a file that is not a render of the
 //     project, an element seen in fewer than two renders or twice in one, a side that is not among the saved ones. While the
 //     project has no saved sides, any name will do: regions with the same one are of the same side.
@@ -54,6 +62,8 @@ const COOL_GREY: Colour = [184, 190, 196];
 const IN_SHADE = lit(BEIGE, 0.6);
 const STREET = "renders/aaaaaaaa.png", ABOVE = "renders/bbbbbbbb.png";
 const [STREET_WALL, ABOVE_WALL] = [FRONT_WALL["street-side.jpg"], FRONT_WALL["from-above.jpg"]];
+/** Asks to compare once more with both parts in the sun or both in shade. */
+const IN_THE_SAME_LIGHT = /\b(compare|measure)\b[^.\n]*\bagain\b[^.\n]*\b(same light|in (the )?(sun|shade))\b/i;
 /** A part of both views that is the same plain white in every render made here. */
 const SKY = [0.8, 0.02, 0.95, 0.2];
 
@@ -117,6 +127,19 @@ test("the tool returns per element whether the renders match, and names the rend
   assert.ok(!same.includes(ABOVE) && !same.includes(STREET), same);
   // Every mismatch is corrected or reported.
   for (const said of [/render_view/, /set_final_render/, /caveats/]) assert.match(text, said);
+  assert.doesNotMatch(wall, IN_THE_SAME_LIGHT, "both parts are in the same light already");
+});
+
+test("an element in another colour and another brightness is a mismatch, and its line asks to compare again in the same light before anything is corrected", async () => {
+  for (const side of [undefined, "street side"]) {
+    const { id } = await project(BEIGE, lit(COOL_GREY, 0.6), 20);
+    const { line, text } = await lineOf(id, [frontWall(side), sky], "front wall");
+    assert.match(line, /mismatch/i);
+    assert.ok(line.includes(ABOVE), line);
+    assert.match(line, IN_THE_SAME_LIGHT);
+    const [asked, corrected] = [text.search(IN_THE_SAME_LIGHT), text.indexOf("render_view")];
+    assert.ok(corrected === -1 || asked < corrected, text);
+  }
 });
 
 test("a wall that is only darker in one render is told as a difference in light, not as a mismatch", async () => {
@@ -126,13 +149,29 @@ test("a wall that is only darker in one render is told as a difference in light,
   assert.match(line, /light|dark|bright|shade/i);
 });
 
-test("the same side of the building, lit in one render and shaded in the other, is a mismatch, and the render that disagrees with the project's sun is named", async () => {
+/** The answer tells a difference in light as something to look at, and asks for nothing to be rendered. */
+function assertToLookAt(line: string, text: string) {
+  assert.doesNotMatch(text, /mismatch/i);
+  assert.doesNotMatch(text, /render_view/, "no render is asked for because of light alone");
+  assert.match(line, /light|sun|shade|bright/i);
+  for (const said of [/look_at/, /\bshadow/i, /\buser\b/i, /set_final_render/]) assert.match(text, said);
+}
+
+test("the same side of the building, lit in one render and shaded in the other, is a difference in light to look at and no mismatch: the render that disagrees with the project's sun is named, and no new render is asked for", async () => {
   for (const [sun, departs, other] of [[20, ABOVE, STREET], [180, STREET, ABOVE]] as const) {
     const { id } = await project(BEIGE, IN_SHADE, sun);
-    const { line } = await lineOf(id, [frontWall("street side")], "front wall");
-    assert.match(line, /mismatch/i);
+    const { line, text } = await lineOf(id, [frontWall("street side"), sky], "front wall");
+    assertToLookAt(line, text);
     assert.ok(line.includes(departs) && !line.includes(other), line);
   }
+});
+
+test("an element far lighter or darker than sun and shade make it is told as something to look at too, without asking for a new render", async () => {
+  const { id } = await project(BEIGE, lit(BEIGE, 0.2), 20);
+  const { line, text } = await lineOf(id, [frontWall()], "front wall");
+  assert.doesNotMatch(text, /mismatch|render_view/i);
+  assert.match(line, /light|dark|bright|shade/i);
+  assert.match(text, /look_at/);
 });
 
 test("the answer holds no measured numbers, whatever was found", async () => {
@@ -207,13 +246,13 @@ test("a render with a sun on record and one without are not judged against each 
 });
 
 test("renders made with the same sun are compared, also beside one made in another light, which is not named", async () => {
-  for (const colour of [IN_SHADE, COOL_GREY]) {
+  for (const [colour, isMismatch] of [[IN_SHADE, false], [COOL_GREY, true]] as const) {
     const { id } = await project(BEIGE, IN_SHADE, 0);
     madeWith(id, STREET, sunFrom(0));
     madeWith(id, ABOVE, sunFrom(180));
     const third = await oneMore(id, "cccccccc", colour, sunFrom(0));
     const { line, text } = await lineOf(id, [{ element: "front wall", seen: [...frontWall("street side").seen, third] }], "front wall");
-    assert.match(line, /mismatch/i);
+    assert.equal(/mismatch/i.test(line), isMismatch, line);
     assert.ok(line.includes(third.render) && !line.includes(STREET) && !line.includes(ABOVE), line);
     assert.match(text, IN_ANOTHER_LIGHT);
   }
@@ -232,8 +271,8 @@ test("two renders of each of two suns, each right for its own, are no mismatch",
 test("renders made with one sun are judged by that sun, also when the project's sun has changed since", async () => {
   const { id } = await project(BEIGE, IN_SHADE, 0);
   for (const file of [STREET, ABOVE]) madeWith(id, file, sunFrom(180)); // behind the side, so the sunlit render is the wrong one
-  const { line } = await lineOf(id, [frontWall("street side")], "front wall");
-  assert.match(line, /mismatch/i);
+  const { line, text } = await lineOf(id, [frontWall("street side")], "front wall");
+  assertToLookAt(line, text);
   assert.ok(line.includes(STREET) && !line.includes(ABOVE), line);
 });
 
@@ -248,11 +287,11 @@ test("an element given twice in the same render is refused, with or without anot
   }
 });
 
-test("while the project has no saved sides, a side can still be named: sunlit in one render and in shade in the other, it is a mismatch, and a render is named", async () => {
+test("while the project has no saved sides, a side can still be named: sunlit in one render and in shade in the other, it is a difference in light to look at, and no render is named", async () => {
   const { id } = await project(BEIGE, IN_SHADE);
-  const { line } = await lineOf(id, [frontWall("street side")], "front wall");
-  assert.match(line, /mismatch/i);
-  assert.ok(line.includes(STREET) !== line.includes(ABOVE), line);
+  const { line, text } = await lineOf(id, [frontWall("street side")], "front wall");
+  assertToLookAt(line, text);
+  assert.ok(!line.includes(STREET) && !line.includes(ABOVE), line);
 });
 
 test("the assistant has the check among its tools, and it is free: no request, no charge, not a paid step", async () => {
@@ -334,10 +373,23 @@ test("the instructions require the check for every shared element before finishi
   assert.ok(passages.some((passage) => needed.every((said) => said.test(passage))), "no step of the instructions says all of it");
 });
 
-test("the instructions say that one side of the building, sunlit in one view and in shade in another, is a mismatch", () => {
-  const sentences = SYSTEM_PROMPT.split(/(?<=[.:;!?])\s+|\n/);
-  const needed = [/\b(side|facade)\b/i, /\b(sunlit|lit|sun)\b/i, /\b(shade|shaded)\b/i, /\bmismatch/i];
-  assert.ok(sentences.some((sentence) => needed.every((said) => said.test(sentence))), "no sentence says it");
+const sentences = (text: string) => text.split(/(?<=[.:;!?])\s+|\n/);
+const comparison = () => SYSTEM_PROMPT.split(/\n\s*\n/).filter((passage) => passage.includes("compare_elements")).join("\n\n");
+
+test("the instructions do not call one side of the building, sunlit in one view and in shade in another, a mismatch", () => {
+  const called = [/\b(side|facade|light|brightness)\b/i, /\b(sunlit|lit|sun)\b/i, /\b(shade|shaded)\b/i, /\bmismatch/i];
+  assert.deepEqual(sentences(SYSTEM_PROMPT).filter((sentence) => called.every((said) => said.test(sentence)) && !/\b(no|not|never|nor)\b/i.test(sentence)), []);
+});
+
+test("the instructions say what becomes of a difference in light: look whether it is a cast shadow, note and tell a confirmed fault, and render nothing again because of it alone", () => {
+  const text = comparison();
+  assert.match(text, /\b(cast )?shadow\b/i);
+  const spoken = text.split(/(?<=[.!?])\s+|\n/);
+  assert.ok(spoken.some((sentence) => /\b(never|not|no|nothing)\b/i.test(sentence) && /\b(re-?render|render|rendered)\b/i.test(sentence) && /\b(light|brightness)\b[^.]*\b(alone|only)\b|\b(alone|only)\b[^.]*\b(light|brightness)\b/i.test(sentence)), "no sentence says that nothing is rendered again because of light alone");
+});
+
+test("the instructions ask to compare again in the same light when colour and brightness both differ", () => {
+  assert.match(comparison(), IN_THE_SAME_LIGHT);
 });
 
 test("the instructions for the comparison say what becomes of renders that were made in another light", () => {
