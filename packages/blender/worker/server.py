@@ -270,8 +270,9 @@ def preview(params):
             if existing is None or existing.type != "CAMERA":
                 raise RuntimeError("no camera named '%s' in the scene" % params["camera"])
             cam.matrix_world = existing.matrix_world.copy()
-            cam_data.lens = existing.data.lens
-            cam_data.sensor_width = existing.data.sensor_width
+            cam_data = existing.data.copy()  # its lens or height, its frame and how far it sees
+            cam.data = cam_data
+            temp_data.append(cam_data)
         else:
             eye, target = Vector(params["eye"]), Vector(params["target"])
             if (target - eye).length < 1e-4:
@@ -383,6 +384,11 @@ def handle(method, params):
     if method == "exec":
         ensure_open(blend, True)
         return run_code(params["code"], params["project_dir"], params.get("save", True))
+    if method == "close":
+        # The file is about to be removed: what was open is not what the next request for it finds.
+        if current_file() and os.path.abspath(current_file()) == os.path.abspath(blend):
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+        return {}
     if method == "preview":
         ensure_open(blend, False)
         return preview(params)
