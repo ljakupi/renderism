@@ -29,6 +29,11 @@ export type BuildingSides = { sides: Side[]; cameras: Camera[]; north: number | 
 
 /** An angle brought into 0 to 360. */
 export const turn = (angle: number): number => ((angle % 360) + 360) % 360;
+/**
+ * An angle as it is stored: to a tenth of a degree, as finely as the assistant is shown it. A sun and sides
+ * that are saved again with the angles shown are then the same ones.
+ */
+export const storedAngle = (angle: number): number => (Math.round(turn(angle) * 10) % 3600) / 10;
 /** How far apart two directions are, 0 to 180. */
 export const apart = (a: number, b: number): number => Math.min(turn(a - b), turn(b - a));
 
@@ -65,7 +70,7 @@ function place({ direction }: Sun, sides: readonly Side[]): string {
 
 const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"] as const;
 /** The compass name of a direction; null while the user has not said where north is. */
-export const compassName = (direction: number, north: number | null): string | null =>
+const compassName = (direction: number, north: number | null): string | null =>
   north === null ? null : (COMPASS[Math.round(turn(direction - north) / EIGHTH) % COMPASS.length] ?? null);
 
 const LIGHT_WORDS: Record<SunLight, string> = { clear: "clear sky", soft: "soft light through haze", overcast: "overcast sky" };
@@ -164,9 +169,9 @@ export function zeroTurned(before: BuildingSides, now: BuildingSides, near: numb
   return null;
 }
 
-/** The sides with every angle given from a zero `by` degrees further round. */
+/** The sides with every angle given from a zero `by` degrees further round, as they are stored. */
 export const withZeroTurned = ({ sides, cameras, north }: BuildingSides, by: number): BuildingSides => ({
-  sides: sides.map((side) => ({ ...side, faces: turn(side.faces - by) })),
-  cameras: cameras.map((camera) => ({ ...camera, looks: turn(camera.looks - by) })),
-  north: north === null ? null : turn(north - by),
+  sides: sides.map((side) => ({ ...side, faces: storedAngle(side.faces - by) })),
+  cameras: cameras.map((camera) => ({ ...camera, looks: storedAngle(camera.looks - by) })),
+  north: north === null ? null : storedAngle(north - by),
 });

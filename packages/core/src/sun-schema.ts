@@ -21,7 +21,7 @@ export const sunInput = z.object({
 }, { error: "That sun could not be read, so it was not saved." });
 
 /** The longest name of a side, in characters: it stands in every request and beside the diagram. */
-export const MAX_SIDE_NAME = 60;
+const MAX_SIDE_NAME = 60;
 const sideName = z.string({ error: "Every side needs a name." }).trim().min(1, "Every side needs a name.")
   .max(MAX_SIDE_NAME, `The name of a side can be at most ${MAX_SIDE_NAME} characters long.`)
   .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, "The name of a side is one line of plain text.");

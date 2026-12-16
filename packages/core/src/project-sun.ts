@@ -3,7 +3,7 @@
 import { FailureWithReason } from "./failures.ts";
 import { requireProject, storeProject } from "./projects.ts";
 import { buildingSidesInput, sunInput, sunLight } from "./sun-schema.ts";
-import { sameName, sunName, withZeroTurned, zeroTurned, type BuildingSides, type Camera, type StoredSun, type SunLight, type SunRead } from "./sun.ts";
+import { sameName, storedAngle, sunName, withZeroTurned, zeroTurned, type BuildingSides, type Camera, type StoredSun, type SunLight, type SunRead } from "./sun.ts";
 import type { Project } from "./types.ts";
 import { listViews } from "./views.ts";
 
@@ -49,7 +49,7 @@ export function setSides(projectId: string, input: SidesInput): Project {
     throw refused(`The sun is set against the sides there were (${before.sides.map(({ name }) => name).join(", ")}). Keep the name of at least one of them, so that the sun keeps its place: ${sunName(sun, before)}.`);
   }
   // With nothing in common the old angles mean nothing against the new sides.
-  if (!before || turned === null) return storeProject(projectId, { sides: JSON.stringify(checked) });
+  if (!before || turned === null) return storeProject(projectId, { sides: JSON.stringify(withZeroTurned(checked, 0)) });
   const sides = withZeroTurned(checked, turned);
   const kept: BuildingSides = {
     ...sides, cameras: [...camerasToKeep(projectId, before, sides), ...sides.cameras], north: north === undefined ? before.north : sides.north,
@@ -77,7 +77,8 @@ export function setSun(projectId: string, input: SunRead): Project {
   const parsed = sunInput.safeParse(input);
   if (!parsed.success) throw new SunRefused(parsed.error.issues[0]?.message ?? "That sun is not valid, so it was not saved.");
   const usersLight = sun?.lightBy === "user" ? sun.light : undefined;
-  const stored: StoredSun = { ...parsed.data, light: usersLight ?? parsed.data.light, lightBy: usersLight ? "user" : "assistant" };
+  const { direction, height, light, why } = parsed.data;
+  const stored: StoredSun = { direction: storedAngle(direction), height: storedAngle(height), why, light: usersLight ?? light, lightBy: usersLight ? "user" : "assistant" };
   return storeProject(projectId, { sun: JSON.stringify(stored) });
 }
 

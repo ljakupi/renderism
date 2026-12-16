@@ -55,6 +55,6 @@ export function sunLines(projectId: string): string {
     ...lines,
     `sun, read from the views${sun.lightBy === "user" ? "; its light is chosen by the user, so you cannot change the light" : ""}: ${asText(sunName(sun, sides))} (${numbers(sun)})`,
     `  what it was read from: ${asText(sun.why)}`,
-    others.length ? `views whose render was made with another sun or light than this one, or with none on record, so that nothing of it can be sent along in \`samples\` or \`fix\`: ${others.map((view) => asText(view.name)).join(", ")}` : "",
+    others.length ? `views whose render was made with another sun or light than this one, or with none on record, so that nothing of it can be sent along in \`samples\`, \`style_references\` or \`fix\`, nor be the \`source\`: ${others.map((view) => asText(view.name)).join(", ")}` : "",
   ].filter(Boolean).join("\n");
 }

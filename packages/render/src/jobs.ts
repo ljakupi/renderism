@@ -146,7 +146,7 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     const request = {
       scene: project.briefScene, look: project.briefLook, viewNotes: payload.viewNotes,
       styleReferences: payload.styleReferences.length, samples: payload.samples.map((s) => s.what), changes, fixProblems: payload.fix?.problems,
-      sun: sun?.inView, samplesInOtherLight: sun && includesOtherPicture(payload.samples.map(({ from }) => from)),
+      sun: sun?.inView, samplesInOtherLight: sun && includesOtherPicture(projectId, payload.samples.map(({ from }) => from)),
     };
     const text = buildRenderText(request);
     const view = await readable(encodeImage(sourcePath, { maxEdge: 1920, quality: 95 }));
@@ -261,8 +261,8 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
 }
 
 /**
- * Render one view. A source that may not be rendered, a project whose marks are not in a confirmed list, and a crop or
- * a correction from a render made in another light are refused before a job is recorded, so no failed render shows.
+ * Render one view. A source that may not be rendered, a project whose marks are not in a confirmed list, and a source,
+ * a crop, a style reference or a correction that is a render made in another light are refused before a job is recorded, so no failed render shows.
  * Once `stop` is aborted no further paid call is started; one in flight runs to its end, is charged and its picture kept.
  */
 export async function renderView(projectId: string, payload: z.input<typeof renderViewPayload>, stop?: AbortSignal): Promise<RenderResult> {
