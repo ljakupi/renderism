@@ -3,10 +3,11 @@
 // the answer to the upload does not depend on how that goes.
 import "./support/route-loader.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { smallSkp } from "../../../packages/skp/test/support/skp-files.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-skp-upload-"));
 process.env.RENDERISM_DATA_DIR = dir;
@@ -84,4 +85,25 @@ test("regression guard: other files start no job when they are added", async () 
   const { status } = await upload(id, ["house.ifc", new TextEncoder().encode("ISO-10303-21;")], ["notes.txt", new TextEncoder().encode("x")]);
   assert.equal(status, 201);
   assert.deepEqual(core.listJobs(id), []);
+});
+
+test("a project deleted while its SketchUp file is read leaves no folder and no artifact, and the file added to another project next is read", async () => {
+  const unhandled: unknown[] = [];
+  const collect = (reason: unknown) => void unhandled.push(reason);
+  process.on("unhandledRejection", collect);
+  const projectRoute = await import("../app/api/projects/[id]/route.ts");
+  const [gone, other] = [core.createProject({ title: "Gone" }).id, core.createProject({ title: "Other" }).id];
+  await upload(gone, ["modern-house-furnished.skp", new Uint8Array(readFileSync(FIXTURE))]);
+  const reading = await within(FIVE_SECONDS, () => core.listJobsOfType(gone, "skp.materials").find((job) => job.status === "running"));
+  assert.ok(reading, "the file is being read");
+  const deleted = await projectRoute.DELETE(new Request("http://localhost:3100/api/x", { method: "DELETE" }), { params: Promise.resolve({ id: gone }) });
+  assert.equal(deleted.status, 200);
+
+  assert.equal((await upload(other, ["small.skp", new Uint8Array(smallSkp())])).status, 201);
+  const list = await within(FIVE_SECONDS, () => core.listArtifactsOfKind(other, "materials")[0]);
+  process.off("unhandledRejection", collect);
+  assert.ok(list, `the next file is not read: its job is ${core.listJobs(other)[0]?.status}`);
+  assert.deepEqual(core.listArtifacts(gone), []);
+  assert.equal(existsSync(core.projectDir(gone)), false, "the deleted project's folder is not back");
+  assert.deepEqual(unhandled, []);
 });

@@ -8,9 +8,10 @@
 // (see materials.test.ts), in which every file is named by its path inside the project, so the app can
 // serve it. Everything is in a project subfolder of its own (PROJECT_SUBDIRS).
 // When it fails the job has the plain reason, and there is no artifact. A reading that failed or was
-// stopped (cancelJob) leaves nothing of what it extracted in the project.
+// stopped (cancelJob) leaves nothing of what it extracted in the project. A project that is deleted
+// during the reading stays deleted: no folder, no artifact, and the next project's file is read.
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -165,4 +166,22 @@ test("a reading that is stopped while it extracts images leaves none of them in 
   assert.equal((await core.waitForJob(queued.id)).status, "canceled");
   assert.deepEqual(contentsOf(id), before);
   assert.deepEqual(core.listArtifacts(id), []);
+});
+
+test("a project deleted while images are extracted stays deleted, and another project's file is read next", async () => {
+  const { registerSkpJobs, startSkpMaterials } = await import("../src/index.ts");
+  registerSkpJobs();
+  const [gone, other] = [project(), project()];
+  const before = contentsOf(gone);
+  const queued = startSkpMaterials(add(gone, textured(150)))!;
+  const extracting = () => contentsOf(gone).some((name) => name.endsWith(".jpg") && !before.includes(name));
+  while (!extracting() && core.getJob(queued.id)!.finishedAt === null) await new Promise((done) => setTimeout(done, 1));
+  assert.equal(core.getJob(queued.id)!.status, "running", "it was extracting when the project was deleted");
+  await core.deleteProject(gone);
+
+  const next = startSkpMaterials(add(other, smallSkp()))!;
+  const status = await Promise.race([core.waitForJob(next.id).then((job) => job.status), new Promise((done) => setTimeout(() => done("still waiting"), 10_000))]);
+  assert.equal(status, "succeeded");
+  assert.deepEqual(core.listArtifacts(gone), []);
+  assert.equal(existsSync(core.projectDir(gone)), false, "its folder is not back");
 });
