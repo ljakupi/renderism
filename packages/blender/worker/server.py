@@ -61,6 +61,29 @@ def ensure_open(path, create=True):
     return True
 
 
+def hide_tags(hidden):
+    """Leave the tags of an imported model with these names out of pictures, and have all its others in them.
+
+    As in SketchUp, a tag that is switched off takes with it everything inside its groups, whatever tag
+    that is on. An object is in the collection of its own tag only, so what is inside is hidden by itself,
+    and marked: it is shown again when its tags are, and what a script has hidden stays hidden."""
+    off = set()
+    for collection in bpy.data.collections:
+        if "tag" in collection:
+            collection.hide_render = collection["tag"] in hidden
+            if collection.hide_render:
+                off.update(collection.objects)
+    for obj in bpy.context.scene.objects:
+        around = obj.parent
+        while around and around not in off:
+            around = around.parent
+        if around and not obj.hide_render:
+            obj.hide_render = obj["hidden_by_tag"] = True
+        elif not around and "hidden_by_tag" in obj:
+            obj.hide_render = False
+            del obj["hidden_by_tag"]
+
+
 def revert():
     if current_file() and os.path.exists(current_file()):
         bpy.ops.wm.open_mainfile(filepath=current_file())
@@ -169,7 +192,7 @@ def run_code(code, project_dir, save):
     try:
         tree = check_code(code)
         scope = {"__name__": "__scene_script__", "bpy": bpy, "Vector": Vector, "math": math,
-                 "PROJECT_DIR": project_dir, "open": guarded_open(project_dir)}
+                 "PROJECT_DIR": project_dir, "hide_tags": hide_tags, "open": guarded_open(project_dir)}
         previous_cwd = os.getcwd()
         os.chdir(project_dir)
         try:

@@ -3,11 +3,13 @@
 // process of its own (child.ts), never in the app's.
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { reasonOf } from "@renderism/core";
 import { buildInstancedScene, parseSkp, type InstancedScene, type Page, type SkpModel } from "openskp";
 import { openContainer } from "../container.ts";
 import { noGeometry, unreadableGeometry } from "../refusals.ts";
 import { sceneCamera } from "./cameras.ts";
 import type { ModelCamera, ModelFile, ModelSummary } from "./format.ts";
+import { measureImages, type ImageSize } from "./image-sizes.ts";
 import { readMaterials, writeImages } from "./materials.ts";
 import { placeObjects } from "./objects.ts";
 import { prepareTinting, type Tinting } from "./tint.ts";
@@ -18,9 +20,9 @@ const MAX_UNPACKED_BYTES = 2 * 1024 ** 3;
 /** Read a .skp and write `model.json`, `model.bin` and the images it names (format.ts) into `outDir`. */
 export async function readModel(bytes: Buffer, outDir: string): Promise<ModelSummary> {
   await checkContainer(bytes);
-  const { model, scene, tinting } = await parse(bytes);
+  const { model, scene, sizes, tinting } = await parse(bytes);
 
-  const { materials, images, paints, skipped: skippedImages } = readMaterials(model, scene);
+  const { materials, images, paints, skipped: skippedImages } = readMaterials(model, scene, sizes);
   const { objects, placements, meshes, data, skipped: skippedObjects } = placeObjects(model, scene, paints);
   if (!scene.bounds || meshes.length === 0) throw noGeometry();
 
@@ -54,12 +56,14 @@ async function checkContainer(bytes: Buffer) {
   }
 }
 
-async function parse(bytes: Buffer): Promise<{ model: SkpModel; scene: InstancedScene; tinting: Tinting }> {
+async function parse(bytes: Buffer): Promise<{ model: SkpModel; scene: InstancedScene; sizes: Map<string, ImageSize>; tinting: Tinting }> {
   try {
     const model = parseSkp(bytes);
-    const tinting = await prepareTinting(model.materials);
-    return { model, scene: buildInstancedScene(bytes, { imageCodec: tinting.codec }), tinting };
+    const sizes = await measureImages(model.materials);
+    const tinting = await prepareTinting(model.materials, sizes);
+    return { model, sizes, scene: buildInstancedScene(bytes, { imageCodec: tinting.codec }), tinting };
   } catch (error) {
+    if (reasonOf(error)) throw error;
     throw unreadableGeometry(error);
   }
 }

@@ -6,6 +6,7 @@ import { sniffImageMime, type InstancedScene, type SkpModel } from "openskp";
 import { z } from "zod";
 import { shownName } from "../extract.ts";
 import type { ModelMaterial, Skipped } from "./format.ts";
+import { MAX_OPEN_BYTES, MAX_PIXELS, type ImageSize } from "./image-sizes.ts";
 import type { Tinting } from "./tint.ts";
 
 /** What is used of the materials the reader made for its meshes: one per material, side and tint. Those without a name are no paint. */
@@ -25,25 +26,10 @@ type MeshMaterial = z.infer<typeof meshMaterialsSchema>[number];
 export type Paint = { material: number; bothSides: boolean };
 type Image = { data: Uint8Array; name: string };
 
-export function readMaterials(model: SkpModel, scene: InstancedScene): { materials: ModelMaterial[]; images: (Image | null)[]; paints: Paint[]; skipped: Skipped[] } {
+/** `sizes` are those of the materials' images, by the material's name (image-sizes.ts). */
+export function readMaterials(model: SkpModel, scene: InstancedScene, sizes: Map<string, ImageSize>): { materials: ModelMaterial[]; images: (Image | null)[]; paints: Paint[]; skipped: Skipped[] } {
   const meshMaterials = meshMaterialsSchema.parse(scene.gltfMaterials);
-  const textured = new Map(meshMaterials.flatMap((material) => (material.name && material.pbrMetallicRoughness.baseColorTexture ? [[material.name, material] as const] : [])));
-  let untinted = 0;
-  let unreadable = 0;
-
-  const images = model.materials.map(({ name, texture, colorized }): Image | null => {
-    if (!texture) return null;
-    if (!texture.data || !sniffImageMime(texture.data)) {
-      unreadable++;
-      return null;
-    }
-    const onFaces = textured.get(name);
-    const prepared = onFaces?.pbrMetallicRoughness.baseColorTexture;
-    // A material that is on no face was not prepared by the reader: its image is taken as the file has it.
-    const data = (prepared && scene.textures[prepared.index]?.data) ?? texture.data;
-    if (onFaces ? onFaces.extras?.sketchup?.colorized : colorized) untinted++;
-    return { data, name: imageName(texture.filename) };
-  });
+  const { images, skipped } = chooseImages(model, scene, meshMaterials, sizes);
   const materials = model.materials.map(({ name, color, transparency }): ModelMaterial => ({
     name: shownName(name), color: [color.r, color.g, color.b], opacity: (color.a / 255) * transparency, image: null,
   }));
@@ -64,11 +50,48 @@ export function readMaterials(model: SkpModel, scene: InstancedScene): { materia
     return number;
   };
   return {
-    materials, images,
+    materials, images: model.materials.map(({ name }) => images.get(name) ?? null), skipped,
     paints: meshMaterials.map((material) => ({ material: numberOf(material), bothSides: material.doubleSided })),
+  };
+}
+
+/** The image of each material that gets one, by the material's name: those on faces first, as far as the limits go. */
+function chooseImages(model: SkpModel, scene: InstancedScene, meshMaterials: MeshMaterial[], sizes: Map<string, ImageSize>): { images: Map<string, Image>; skipped: Skipped[] } {
+  const textured = new Map(meshMaterials.flatMap((material) => (material.name && material.pbrMetallicRoughness.baseColorTexture ? [[material.name, material] as const] : [])));
+  const images = new Map<string, Image>();
+  /** Materials can share an image, which is then handed on once. */
+  const handedOn = new Set<Uint8Array>();
+  let openBytes = 0;
+  const count = { unreadable: 0, tooLarge: 0, untinted: 0 };
+  const onFacesFirst = [...model.materials].sort((a, b) => Number(textured.has(b.name)) - Number(textured.has(a.name)));
+  for (const { name, texture, colorized } of onFacesFirst) {
+    if (!texture) continue;
+    const size = sizes.get(name);
+    if (!size || !texture.data) {
+      count.unreadable++;
+      continue;
+    }
+    const onFaces = textured.get(name);
+    const prepared = onFaces?.pbrMetallicRoughness.baseColorTexture;
+    // A material that is on no face was not prepared by the reader: its image is taken as the file has it.
+    const data = (prepared && scene.textures[prepared.index]?.data) ?? texture.data;
+    if (!handedOn.has(data)) {
+      if (size.pixels > MAX_PIXELS || openBytes + size.openBytes > MAX_OPEN_BYTES) {
+        count.tooLarge++;
+        continue;
+      }
+      openBytes += size.openBytes;
+      handedOn.add(data);
+    }
+    if (onFaces ? onFaces.extras?.sketchup?.colorized : colorized) count.untinted++;
+    images.set(name, { data, name: imageName(texture.filename) });
+  }
+  return {
+    images,
     skipped: [
-      { what: "Texture images", count: unreadable, why: "They are missing from the file or neither JPEG nor PNG. Their materials have their average colour instead." },
-      { what: "Tints of textures", count: untinted, why: "The image could not be given the colour it has in SketchUp, so it is shown as it is in the file." },
+      { what: "Texture images", count: count.unreadable, why: "They are missing from the file, damaged, or neither JPEG nor PNG. Their materials have their average colour instead." },
+      { what: "Large texture images", count: count.tooLarge, why: "They have more than 8192 x 8192 pixels, or all images together have more than can be opened here. Their materials have their average colour instead." },
+      { what: "Tints of textures", count: count.untinted, why: "The image could not be given the colour it has in SketchUp, so it is shown as it is in the file." },
     ],
   };
 }

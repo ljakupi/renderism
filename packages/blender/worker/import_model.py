@@ -1,7 +1,7 @@
 """Builds the model of a SketchUp file in the open scene.
 
 Run by the app through the worker's `exec` (src/skp-import.ts), which saves the scene when this ends well
-and puts it back when it does not. `FOLDER` is set in front of this script: the folder in the project with
+and puts it back when it does not. `hide_tags` is the worker's. `FOLDER` is set in front of this script: the folder in the project with
 the model as packages/skp/src/model/format.ts describes it. Writes `result.json` there: the names the
 cameras got, and how many images could not be read.
 """
@@ -46,6 +46,7 @@ def load_image(entry):
         else:
             image.name = entry["name"]
             image.pack()
+            image.buffers_free()  # its pixels, opened to know its size, would stay in memory
             image.filepath_raw = "//" + entry["file"]  # the folder it came from is removed after the import
         images[entry["file"]] = image
     return images[entry["file"]]
@@ -120,13 +121,13 @@ collections = {}
 def collection_of(tag):
     if tag not in collections:
         collections[tag] = bpy.data.collections.new(tag)
+        collections[tag]["tag"] = tag  # known by this to `hide_tags`
         scene.collection.children.link(collections[tag])
     return collections[tag]
 
 
 for tag in model["tags"]:
-    # Not `hide_viewport`: Blender does not keep the places of objects that are hidden there.
-    collection_of(tag["name"]).hide_render = tag["hidden"]
+    collection_of(tag["name"])  # also one with nothing on it
 
 
 def same(a, b):
@@ -164,6 +165,10 @@ for entry in model["objects"]:
         obj.data.transform(rest)
     objects.append(obj)
     rests.append(rest)
+
+
+# Only for pictures, not for Blender's own view: it does not keep the places of objects hidden there.
+hide_tags({tag["name"] for tag in model["tags"] if tag["hidden"]})
 
 
 # ------------------------------------------------------------------ cameras
