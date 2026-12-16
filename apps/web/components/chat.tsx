@@ -5,6 +5,7 @@ import { memo, useEffect, useRef, useState, type FormEvent, type KeyboardEvent }
 import Markdown from "react-markdown";
 import type { Approval, ChatMessage } from "@renderism/core";
 import { api, displayPath, fileUrl, thumbUrl } from "@/lib/client";
+import { placeAfterScroll, type Place } from "@/lib/follow-end";
 import { useLive } from "@/lib/live";
 import { toolFailureReason } from "@/lib/phases";
 import { replyCostLine } from "@/lib/spending";
@@ -44,6 +45,9 @@ export type ChatAbout = { view: string; version: number; render: string };
  */
 const UNDRAWN_OUT_OF_SIGHT = "-mx-1 -mt-1 mb-2 px-1 py-1 last:-mb-1 [contain-intrinsic-size:auto_60px] [content-visibility:auto]";
 
+/** How far the transcript is scrolled, and how far it can be. */
+const scrolled = (el: HTMLElement) => ({ top: el.scrollTop, end: el.scrollHeight - el.clientHeight });
+
 type ChatProps = { about: ChatAbout | null; onOpenImage: (relPath: string) => void };
 
 export const Chat = memo(function Chat({ about, onOpenImage }: ChatProps) {
@@ -59,24 +63,27 @@ export const Chat = memo(function Chat({ about, onOpenImage }: ChatProps) {
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
+  const place = useRef<Place>({ following: true, top: 0, end: 0 });
   const intro = INTROS[startMode ?? "none"] ?? INTROS.none!;
   // While a tool runs, its own row shows the spinner; the line below it then says what the
   // running job is doing (or nothing), not the tool's name a second time.
   const toolRunning = messages.some((m) => m.kind === "tool" && m.data.status === "running");
 
-  // Follow new content unless the user has scrolled up to read. Watching the content's
-  // size also covers images that finish loading after their row was added.
+  // Follow new content unless the user has scrolled up to read. Watching the content's size also
+  // covers images that finish loading after their row was added; watching the column's own size
+  // covers the message box growing under it.
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = scroller.current;
     if (!el || !content.current) return;
     const follow = () => {
-      if (pinned.current) el.scrollTop = el.scrollHeight;
+      if (place.current.following) el.scrollTop = el.scrollHeight;
+      place.current = { ...place.current, ...scrolled(el) };
     };
     follow();
     const observer = new ResizeObserver(follow);
     observer.observe(content.current);
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
@@ -89,7 +96,7 @@ export const Chat = memo(function Chat({ about, onOpenImage }: ChatProps) {
       await api(`/api/projects/${projectId}/chat`, { method: "POST", json: { text: value, ...(chip ? { about: { render: chip.render } } : {}) } });
       setDraft("");
       setRemovedFor(null);
-      pinned.current = true;
+      place.current = { ...place.current, following: true };
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -123,8 +130,7 @@ export const Chat = memo(function Chat({ about, onOpenImage }: ChatProps) {
       <div
         ref={scroller}
         onScroll={(e) => {
-          const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+          place.current = placeAfterScroll(place.current, scrolled(e.currentTarget));
         }}
         className="min-h-0 flex-1 overflow-y-auto"
       >
