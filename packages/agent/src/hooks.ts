@@ -2,6 +2,7 @@ import { appendFileSync } from "node:fs";
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { checkBudget, ensureProjectDirs, getArtifactByPath, resolveInProject, turnSpending } from "@renderism/core";
 import { renderEstimateUsd } from "@renderism/core/estimates";
+import { sunTurnRefusal, type SunTurn } from "./sun-turn.ts";
 import { qualified } from "./tools.ts";
 import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
 
@@ -66,6 +67,15 @@ export function onlyViewGuard(projectId: string, view: OnlyView): HookCallback {
   };
 }
 
+/** PreToolUse: in a turn of the sun control, refuse what its button did not say (`sunTurnRefusal`). */
+export function sunTurnGuard(projectId: string, turn: SunTurn): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse") return {};
+    const reason = sunTurnRefusal(projectId, turn, input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>);
+    return reason ? deny(reason) : {};
+  };
+}
+
 /** Why a tool call is refused in a turn about one view, or undefined when it may run. */
 function onlyViewRefusal(projectId: string, toolName: string, toolInput: Record<string, unknown>, { source, name: viewName }: OnlyView): string | undefined {
   if (toolName === qualified("render_view") && toolInput.source !== source) {
@@ -105,8 +115,8 @@ export function toolAudit(projectId: string): HookCallback {
   };
 }
 
-export function projectHooks(projectId: string, limit: TurnLimit, onlyView?: OnlyView): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
-  const guards = [budgetGuard(projectId), turnCapGuard(projectId, limit), ...(onlyView ? [onlyViewGuard(projectId, onlyView)] : [])];
+export function projectHooks(projectId: string, limit: TurnLimit, only?: OnlyView | SunTurn): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+  const guards = [budgetGuard(projectId), turnCapGuard(projectId, limit), ...(only ? ["task" in only ? sunTurnGuard(projectId, only) : onlyViewGuard(projectId, only)] : [])];
   return {
     // A failing budget check must block the call, not wave it through.
     PreToolUse: [{ hooks: guards, onFailure: "block" }],

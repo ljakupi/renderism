@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Logo, Mark, Wordmark } from "@/components/logo";
-import { Badge, Button, Input } from "@/components/ui";
+import { Badge, Button, Input, Select } from "@/components/ui";
 import { ShellPicture } from "./shell";
 
 export const metadata: Metadata = { title: "Brand · Renderism" };
@@ -159,6 +159,7 @@ export default function BrandPage() {
               <Badge>Draft</Badge><Badge tone="accent">Rendering</Badge><Badge tone="good">Approved</Badge><Badge tone="warn">Needs changes</Badge><Badge tone="bad">Failed</Badge>
             </div>
             <Input placeholder="Name this view" aria-label="Name this view" />
+            <Select aria-label="Views to render"><option>All views</option></Select>
           </div>
           <div className="drafting-grid flex items-start gap-4 rounded-xl border border-line p-5">
             <ul className="flex flex-col gap-1.5 rounded-2xl border border-line bg-surface p-1.5 shadow-float">

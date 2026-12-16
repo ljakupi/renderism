@@ -43,6 +43,9 @@ export const isImageName = (name: string) => /\.(png|jpe?g|webp|avif|gif)$/i.tes
 /** A number with its noun: "1 view", "3 views". */
 export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** "Street side", "Street side and From above", "Street side, From above and Garden". */
+export const inWords = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
+
 export const money = (usd: number) => (usd > 0 && usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`);
 
 export function fileSize(bytes: number) {

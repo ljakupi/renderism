@@ -1,5 +1,6 @@
 import type { RequestedChange } from "@renderism/core";
 import { changesText, guideText } from "./requested-changes.ts";
+import { sunText } from "./sun.ts";
 
 /** What the render prompt is assembled from. All text is written by the agent except RULES. */
 export type RenderRequest = {
@@ -15,6 +16,10 @@ export type RenderRequest = {
   samples: string[];
   /** What the user asked to add, remove or change in this view, from the list they confirmed. A guide that shows where follows the source. */
   changes?: readonly RequestedChange[];
+  /** The project's sun as this view states it (`sunInView`); none while the light is only what the look says. */
+  sun?: string;
+  /** Whether a reference crop comes from a picture that is no render, such as an upload, whose light is not this sun's. */
+  samplesInOtherLight?: boolean;
   /** Set when this render corrects an earlier attempt, which is then passed as an image. */
   fixProblems?: string;
   /** Set when the camera moved in the attempt before this one: what became of the picture (`framingChange`). */
@@ -48,6 +53,7 @@ export function buildRenderText(r: RenderRequest) {
     r.viewNotes && `THIS VIEW\n${r.viewNotes}`,
     changes && changesText(changes),
     r.look && `THE LOOK\n${r.look}`,
+    r.sun && sunText(r.sun),
     r.cameraMoved && `THE FRAMING\nThis request was answered once already with a moved camera: compared with IMAGE 1, ${r.cameraMoved}. That is an error. Use the camera of IMAGE 1 exactly, without zooming, cropping or reframing: whatever touches an edge of the frame in IMAGE 1 touches the same edge at the same point in the output.`,
     "IMAGE 1 follows.",
   ].filter(Boolean).join("\n\n");
@@ -55,11 +61,11 @@ export function buildRenderText(r: RenderRequest) {
   const guide = changes && guideText(changes);
 
   const style = r.styleReferences
-    ? `The next ${r.styleReferences === 1 ? "image is a STYLE REFERENCE showing a DIFFERENT building" : `${r.styleReferences} images are STYLE REFERENCES showing DIFFERENT buildings`}. Take only the photographic look from ${r.styleReferences === 1 ? "it" : "them"}: quality and direction of light, sky, colour grading, mood, and how real and detailed the materials feel. Never copy architecture, windows, objects, people, framing or aspect ratio from a style reference. The output keeps the framing and aspect ratio of IMAGE 1.`
+    ? `The next ${r.styleReferences === 1 ? "image is a STYLE REFERENCE showing a DIFFERENT building" : `${r.styleReferences} images are STYLE REFERENCES showing DIFFERENT buildings`}. Take only the photographic look from ${r.styleReferences === 1 ? "it" : "them"}: ${r.sun ? "" : "quality and direction of light, sky, "}colour grading, mood, and how real and detailed the materials feel.${r.sun ? " Not the light: the direction of the light, its softness and the sky are those of THE SUN." : ""} Never copy architecture, windows, objects, people, framing or aspect ratio from a style reference. The output keeps the framing and aspect ratio of IMAGE 1.`
     : undefined;
 
   const samples = r.samples.length
-    ? `The next ${r.samples.length} image${r.samples.length === 1 ? " is a REFERENCE CROP" : "s are REFERENCE CROPS"} cut from approved photographs of this same building and site, taken from other cameras, in this order: ${r.samples.map((s, i) => `(${i + 1}) ${s}`).join("; ")}. Each shows a material or an object that IMAGE 1 also shows. It is the same physical thing, so in the output it must look the same: the same material, colour, surface pattern and joints (or the same absence of joints), the same tree species and crown, the same car, the same light. A crop only says what a thing looks like. Its position, size, outline and viewing angle come from IMAGE 1 alone: never copy the camera or framing of a crop, and never add an element because a crop shows it.`
+    ? `The next ${r.samples.length} image${r.samples.length === 1 ? " is a REFERENCE CROP" : "s are REFERENCE CROPS"} cut from approved photographs of this same building and site, taken from other cameras${r.samplesInOtherLight ? " or under another sun" : ""}, in this order: ${r.samples.map((s, i) => `(${i + 1}) ${s}`).join("; ")}. Each shows a material or an object that IMAGE 1 also shows. It is the same physical thing, so in the output it must look the same: the same material, colour, surface pattern and joints (or the same absence of joints), the same tree species and crown, the same car${r.samplesInOtherLight ? "" : ", the same light"}.${r.samplesInOtherLight ? " The light in a crop, with its shadows, highlights and colour cast, is that of another sun: leave it out, and light the thing as THE SUN says." : ""} A crop only says what a thing looks like. Its position, size, outline and viewing angle come from IMAGE 1 alone: never copy the camera or framing of a crop, and never add an element because a crop shows it.`
     : undefined;
 
   const fix = r.fixProblems

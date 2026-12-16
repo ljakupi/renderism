@@ -14,6 +14,7 @@ import { PRICE_4K } from "./renders";
 import { FourKQuestion, ReviewActions, useApproval } from "./review-actions";
 import { Button, cx, ErrorNote, Spinner } from "./ui";
 import { RejectedNote, VersionNotes } from "./version-notes";
+import { VersionSun } from "./version-sun";
 import { VersionsStrip } from "./versions-strip";
 import { ViewFrame, type Picture, type ZoomControls } from "./view-frame";
 
@@ -164,9 +165,15 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
               ask={approval.approved && render === chosen ? null : entry.name}
             />
           )}
-          {/* The decision is on the chosen version, so it is offered while that version is shown. */}
-          {render && render === chosen && <ReviewActions projectId={projectId} listId={entry.listId} state={state} approval={approval} />}
+          {/* The decision is on the chosen version, so it is offered while that version is shown. Beside the
+              others its place stays free: where the buttons wrap, the picture would move by a line. */}
+          {render && chosen && (
+            <div key={render === chosen ? "offered" : "place"} className={cx("contents", render !== chosen && "invisible")}>
+              <ReviewActions projectId={projectId} listId={entry.listId} state={state} approval={approval} />
+            </div>
+          )}
         </div>
+        {render && <VersionSun render={render} versions={renders} />}
         {fourK.error && <div className="basis-full"><ErrorNote>{fourK.error}</ErrorNote></div>}
       </div>
 

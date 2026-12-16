@@ -6,6 +6,7 @@ import { emitEvent } from "./events.ts";
 import { newId, now } from "./ids.ts";
 import { ensureProjectDirs, projectDir } from "./paths.ts";
 import { STAGES, START_MODES, type Stage, type StartMode } from "./stages.ts";
+import { sidesFromRow, sunFromRow } from "./sun-schema.ts";
 import type { Project } from "./types.ts";
 
 export { STAGES, START_MODES, type Stage, type StartMode };
@@ -34,17 +35,22 @@ export class StartRefused extends Error {}
 export function createProject(input: z.input<typeof projectInput>): Project {
   const values = projectInput.parse(input);
   const t = now();
-  const project = { id: newId(), ...values, stage: "upload", budgetUsd: DEFAULT_BUDGET_USD, startMode: "existing", briefScene: "", briefLook: "", briefViews: "", createdAt: t, updatedAt: t };
+  const project = { id: newId(), ...values, stage: "upload", budgetUsd: DEFAULT_BUDGET_USD, startMode: "existing", briefScene: "", briefLook: "", briefViews: "", sides: null, sun: null, createdAt: t, updatedAt: t };
   db().insert(schema.projects).values(project).run();
   ensureProjectDirs(project.id);
   return project;
 }
 
-export const listProjects = (): Project[] =>
-  db().select().from(schema.projects).orderBy(desc(schema.projects.updatedAt)).all();
+type ProjectRow = typeof schema.projects.$inferSelect;
+const fromRow = (row: ProjectRow): Project => ({ ...row, sides: sidesFromRow(row.sides), sun: sunFromRow(row.sun) });
 
-export const getProject = (id: string): Project | undefined =>
-  db().select().from(schema.projects).where(eq(schema.projects.id, id)).get();
+export const listProjects = (): Project[] =>
+  db().select().from(schema.projects).orderBy(desc(schema.projects.updatedAt)).all().map(fromRow);
+
+export function getProject(id: string): Project | undefined {
+  const row = db().select().from(schema.projects).where(eq(schema.projects.id, id)).get();
+  return row && fromRow(row);
+}
 
 export function requireProject(id: string): Project {
   const project = getProject(id);
@@ -57,6 +63,11 @@ export function updateProject(id: string, patch: z.input<typeof projectPatch>): 
   if (values.startMode === "scratch" && requireProject(id).startMode !== "scratch") {
     throw new StartRefused("Starting from scratch is coming later. Start from a design you already have: add images of its views.");
   }
+  return storeProject(id, values);
+}
+
+/** Write checked values to a project's row, and tell open pages. */
+export function storeProject(id: string, values: Partial<ProjectRow>): Project {
   db().update(schema.projects).set({ ...values, updatedAt: now() }).where(eq(schema.projects.id, id)).run();
   const project = requireProject(id);
   emitEvent(id, { type: "project.updated", project });

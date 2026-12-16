@@ -5,7 +5,7 @@ import type { InputFile, View } from "@renderism/core";
 import { estimateFrom } from "@renderism/core/estimates";
 import { MAX_VIEW_MARKS, type MarkInput, type Point, type Shape } from "@renderism/core/drawn-changes";
 import { navigate } from "@/lib/address";
-import { api, count, fileUrl, isTypingOrInDialog } from "@/lib/client";
+import { api, count, fileUrl, inWords, isTypingOrInDialog } from "@/lib/client";
 import { useLive } from "@/lib/live";
 import { moveMark } from "@/lib/marks";
 import { estimateRange } from "@/lib/spending";
@@ -150,9 +150,6 @@ export function DrawCanvas({ projectId, view, place, tool, controls, onCanUndo, 
     </div>
   );
 }
-
-/** "Street side", "Street side and From above", "Street side, From above and Garden". */
-const inWords = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
 
 /**
  * After a mark changed: the views whose render was made without that change, and asking the

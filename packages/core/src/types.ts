@@ -1,9 +1,10 @@
 import type { schema } from "./db/client.ts";
 import type { Mark, RequestedChanges } from "./drawn-changes.ts";
 import type { RequestHistory } from "./estimates.ts";
+import type { BuildingSides, StoredSun } from "./sun.ts";
 import type { View } from "./views.ts";
 
-export type Project = typeof schema.projects.$inferSelect;
+export type Project = Omit<typeof schema.projects.$inferSelect, "sun" | "sides"> & { sun: StoredSun | null; sides: BuildingSides | null };
 export type InputFile = typeof schema.inputs.$inferSelect;
 export type Approval = typeof schema.approvals.$inferSelect;
 
