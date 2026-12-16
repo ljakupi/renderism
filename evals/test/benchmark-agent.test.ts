@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { NOW, STUB_WIDTH, approx, imageInfo, isolate, ownerFolder, readRun, repoRoot, sharp, solid, stubImageModel, tempDir } from "./helpers.ts";
+import { NOW, STUB_WIDTH, approx, imageInfo, isolate, ownerFolder, readIndex, readRun, repoRoot, sharp, solid, stubImageModel, tempDir } from "./helpers.ts";
 
 isolate("renderism-benchmark-agent-");
 const local = tempDir("renderism-evals-local-");
@@ -30,14 +30,14 @@ const strings = (value: unknown): string[] =>
   typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
 
 /** A stand-in agent turn that chooses one flat render per snapshot of the project. */
-async function chooseARenderPerView(projectId: string) {
+async function chooseARenderPerView(projectId: string, meta: Record<string, unknown> = {}) {
   core.ensureProjectDirs(projectId);
   for (const input of core.listInputs(projectId).filter((i) => i.kind === "snapshot")) {
     const source = await imageInfo(core.resolveInProject(projectId, input.relPath));
     const height = Math.round((STUB_WIDTH * source.height) / source.width);
     const relPath = `renders/${input.id.slice(0, 8)}.png`;
     await sharp({ create: { width: STUB_WIDTH, height, channels: 3, background: "#00a000" } }).png().toFile(core.resolveInProject(projectId, relPath));
-    core.addArtifact({ projectId, kind: "render", relPath, meta: { source: input.relPath, size: render.WORKING_SIZE, width: STUB_WIDTH, height, structure: 0.7, seconds: 20, final: true } });
+    core.addArtifact({ projectId, kind: "render", relPath, meta: { source: input.relPath, size: render.WORKING_SIZE, width: STUB_WIDTH, height, structure: 0.7, seconds: 20, final: true, ...meta } });
   }
 }
 
@@ -52,6 +52,18 @@ test("--agent: the agent's project has every view of the fixture, and only the c
   const runJson = readRun(dir);
   assert.deepEqual(runJson.views.map((v: { id: string }) => v.id), ["owner-street"]);
   assert.equal(runJson.views[0].renders.length, 1);
+});
+
+// Issue #112: the agent's notes on what a check found are kept one by one in meta.notes, beside the caveats.
+test("--agent: every note of the agent on its chosen render is recorded, the caveats and the notes on what the check found", async () => {
+  const notes = ["The round window is missing.", "The railing has one bar more."];
+  const runAgent = (projectId: string) => chooseARenderPerView(projectId, { caveats: "The sky is invented.", notes: notes.map((note, i) => ({ finding: `finding-${i}`, note })) });
+  const { dir } = await run(["--agent", "--views", "owner-street", "--yes"], { runAgent });
+  const recorded = strings(readRun(dir).views[0].renders).join("\n");
+  for (const text of ["The sky is invented.", ...notes]) {
+    assert.ok(recorded.includes(text), `run.json: ${text}`);
+    assert.ok(readIndex(dir).includes(text), `index.html: ${text}`);
+  }
 });
 
 test("cost estimate: an agent run counts every view of the fixture, at about $1.20 per two views", async () => {

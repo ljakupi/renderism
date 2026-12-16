@@ -18,15 +18,20 @@ export const CHECK_USD = 0.14;
 type Block = { type: string; text?: string; source?: { data?: string } };
 type Body = { model: string; system?: string | Block[]; messages: { content: string | Block[] }[]; tools?: { name: string }[] };
 const blocks = (content: string | Block[] | undefined): Block[] => (typeof content === "string" ? [{ type: "text", text: content }] : content ?? []);
+function unlessAborted(until: Promise<unknown>, signal: AbortSignal | null | undefined): Promise<unknown> {
+  signal?.throwIfAborted();
+  return Promise.race([until, new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }))]);
+}
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /**
  * From this call on, every check is answered with these differences; or, given another `answer`, with
  * that in place of { findings }; or refused with the HTTP `status`. With `usage: null` the answer does
  * not say what it used; with `cutOff` it stopped at its length limit, in the middle of the findings.
- * Returns the requests, as they come in.
+ * With `until` each answer waits for that promise; like the real service's connection, a waiting call
+ * breaks off when the signal it was made with is aborted. Returns the requests, as they come in.
  */
-export function answerChecks(findings: Reported[], { answer = { findings }, usage = USAGE, status = 200, cutOff = false }: { answer?: unknown; usage?: typeof USAGE | null; status?: number; cutOff?: boolean } = {}): CheckRequest[] {
+export function answerChecks(findings: Reported[], { answer = { findings }, usage = USAGE, status = 200, cutOff = false, until }: { answer?: unknown; until?: Promise<unknown>; usage?: typeof USAGE | null; status?: number; cutOff?: boolean } = {}): CheckRequest[] {
   process.env.ANTHROPIC_API_KEY = "fake-key-for-tests-only";
   const requests: CheckRequest[] = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -39,6 +44,7 @@ export function answerChecks(findings: Reported[], { answer = { findings }, usag
       text: sent.flatMap((block) => (block.type === "text" ? [block.text ?? ""] : [])).join("\n"),
       images: sent.flatMap((block) => (block.type === "image" ? [Buffer.from(block.source?.data ?? "", "base64")] : [])),
     });
+    if (until) await unlessAborted(until, init?.signal ?? (input instanceof Request ? input.signal : undefined));
     if (status !== 200) return json(status, { type: "error", error: { type: "invalid_request_error", message: "the request was refused" } });
     const tool = body.tools?.[0];
     const text = JSON.stringify(answer);

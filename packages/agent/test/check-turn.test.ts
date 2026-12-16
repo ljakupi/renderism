@@ -15,6 +15,7 @@ process.env.RENDERISM_DATA_DIR = dir;
 for (const key of ["RENDERISM_STUB_AGENT", "RENDERISM_STUB_IMAGE_MODEL"]) delete process.env[key];
 process.env.ANTHROPIC_API_KEY = "unit-test-placeholder-the-sdk-is-replaced";
 const core = await import("@renderism/core");
+const { registerRenderJobs } = await import("@renderism/render");
 const { startAgentTurn } = await import("../src/index.ts");
 const realFetch = globalThis.fetch;
 after(() => {
@@ -133,6 +134,32 @@ test("when a check reaches the turn's cap, a second paid step asked for in the s
   });
   assert.deepEqual(errors(id), []);
   assert.equal(requests.length, 1, "paid calls to the checker");
+  assert.match(String(closing(id)?.data.note), /spending cap/);
+});
+
+test("when a check reaches the turn's cap, a render asked for in the same reply is not made", async () => {
+  const id = project();
+  const source = String(core.getArtifactByPath(id, RENDER)!.meta.source);
+  answerChecks([], { usage: CHECK_OF_30_CENTS });
+  let pictures = 0;
+  let refused: { ran: boolean; text: string } | undefined;
+  await runTurn(id, async function* ({ guardedCall }) {
+    // The turn registered the app's own client when it started.
+    registerRenderJobs({ generate: async () => { pictures++; return { png: picture, seconds: 1, usage: null }; } });
+    yield replyStarts("reply-1", 0.1);
+    yield replyEnds(2.7);
+    const input = { source, view_notes: "", style_references: [], samples: [], label: "" };
+    yield calls({ id: "call-1", name: "check_render", input: { render: RENDER } }, { id: "call-2", name: "render_view", input });
+    const checked = await guardedCall("check_render", { render: RENDER });
+    refused = await guardedCall("render_view", input);
+    yield returned("call-1", checked.text);
+    yield returned("call-2", refused.text);
+  });
+  assert.deepEqual(errors(id), []);
+  assert.equal(pictures, 0, "calls to the image model");
+  assert.equal(refused?.ran, false);
+  assert.match(refused!.text, /cap/);
+  assert.equal(core.listJobsOfType(id, "render.view").length, 0, "no render is queued");
   assert.match(String(closing(id)?.data.note), /spending cap/);
 });
 

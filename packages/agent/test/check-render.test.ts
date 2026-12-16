@@ -16,8 +16,11 @@
 //   A render whose camera moved is refused until it has been made again, that is: the rejected attempt,
 //     and one for which no second attempt was made. The second attempt is checked, lined up.
 //   set_final_render { render, caveats, notes?: { finding: id, note }[] } needs a checked render and a
-//     note for each of its important findings. The notes join the caveats in the render's
-//     meta.caveats, which the app shows. A corrected render answers for itself, by its own check.
+//     note for each of its important findings. A corrected render answers for itself, by its own check.
+//     On the render, meta.caveats is the assistant's caveats alone, and meta.notes the notes, apart:
+//     { finding, note }[], in the order given, without blank ones. Choosing the render again replaces
+//     both. Everything that shows a render's notes reads them with renderNotes(render): string[] of
+//     @renderism/core/chosen-render (packages/core/test/render-notes.test.ts).
 //   The user's own choice (setFinalRender, "Use this version") is not bound by the check.
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -457,7 +460,7 @@ test("an important finding that is neither corrected nor noted is refused, and t
   assert.equal(meta(id, render).caveats, undefined);
 });
 
-test("a checked render whose important findings are all noted is accepted, and the notes are on the render with the caveats", async () => {
+test("a checked render whose important findings are all noted is accepted, and the notes are on the render one by one, beside the caveats", async () => {
   answerChecks([important(1, 1), important(2, 2)]);
   const { id, render } = await project();
   await check(id, render);
@@ -468,7 +471,26 @@ test("a checked render whose important findings are all noted is accepted, and t
   });
   assert.equal(result.failed, false, result.text);
   assert.equal(meta(id, render).final, true);
-  for (const part of ["The sky is invented.", "The round window is missing.", "The railing has one bar more."]) assert.ok(String(meta(id, render).caveats).includes(part), part);
+  assert.equal(meta(id, render).caveats, "The sky is invented.");
+  assert.deepEqual(meta(id, render).notes, [{ finding: first.id, note: "The round window is missing." }, { finding: second.id, note: "The railing has one bar more." }]);
+
+  const again = await call(id, "set_final_render", { render, notes: [{ finding: second.id, note: "One bar too many. " }, { finding: first.id, note: "No round window." }] });
+  assert.equal(again.failed, false, again.text);
+  assert.equal(meta(id, render).caveats, "");
+  assert.deepEqual(meta(id, render).notes, [{ finding: second.id, note: "One bar too many." }, { finding: first.id, note: "No round window." }], "choosing it again replaces them");
+
+  setFinalRender(id, render);
+  assert.equal((meta(id, render).notes as unknown[]).length, 2, "the user's own choice of the version keeps them");
+});
+
+test("a blank note on a minor finding is left out of the render's notes", async () => {
+  answerChecks([important(1, 1), minor]);
+  const { id, render } = await project();
+  await check(id, render);
+  const [first, second] = findings(id, render)! as [Finding, Finding];
+  const result = await call(id, "set_final_render", { render, notes: [{ finding: second.id, note: "  " }, { finding: first.id, note: "The round window is missing." }] });
+  assert.equal(result.failed, false, result.text);
+  assert.deepEqual(meta(id, render).notes, [{ finding: first.id, note: "The round window is missing." }]);
 });
 
 test("a note on a finding that the render does not have is refused, with that id and the render's own ones, and nothing is chosen", async () => {
