@@ -7,9 +7,10 @@
 // `meta.source` = the model file's relPath. Its relPath is a JSON file with what extractSkp returned
 // (see materials.test.ts), in which every file is named by its path inside the project, so the app can
 // serve it. Everything is in a project subfolder of its own (PROJECT_SUBDIRS).
-// When it fails the job has the plain reason, and there is no artifact.
+// When it fails the job has the plain reason, and there is no artifact. A reading that failed or was
+// stopped (cancelJob) leaves nothing of what it extracted in the project.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -112,4 +113,56 @@ test("only a SketchUp file is read, whatever the case of its extension: any othe
   for (const filename of ["house.ifc", "street.jpg", "house.skp.txt"]) assert.equal(startSkpMaterials(add(id, smallSkp(), filename)), null, filename);
   assert.deepEqual(core.listJobs(id), []);
   assert.equal((await run(add(id, smallSkp(), "HOUSE.SKP"))).status, "succeeded");
+});
+
+/** Every file and folder in the project. */
+const contentsOf = (projectId: string) => readdirSync(core.projectDir(projectId), { recursive: true, encoding: "utf8" }).sort();
+/** A model with `count` textures, the last of them as given. */
+const textured = (count: number, last: { checksum?: number } = {}) =>
+  skpFile(Array.from({ length: count }, (_, i) => [
+    materialEntry(`m${i}`, { name: `M${i}`, texture: { path: "./wall.jpg", xScale: 10, yScale: 10 } }),
+    { name: `materials/m${i}/wall.jpg`, data: `image ${i}`, ...(i === count - 1 ? last : {}) },
+  ]).flat());
+
+test("a file that was removed from the project before the job ran: the job fails with a plain reason and registers nothing", async () => {
+  const { registerSkpJobs, startSkpMaterials } = await import("../src/index.ts");
+  registerSkpJobs();
+  const id = project();
+  const before = contentsOf(id);
+  const input = add(id, smallSkp());
+  const queued = startSkpMaterials(input);
+  assert.equal(queued?.status, "queued");
+  core.deleteInput(input.id);
+  const job = await core.waitForJob(queued!.id);
+  assert.equal(job.status, "failed");
+  assert.match(job.reason ?? "", /^[A-Z].{14,}[.!]$/s, "the reason is a sentence");
+  assert.notEqual(job.reason, core.GENERAL_REASON);
+  assert.doesNotMatch(job.reason ?? "", /ENOENT|inputs\/|\.skp\b/, "in plain words");
+  assert.doesNotMatch(job.reason ?? "", DAMAGED, "the file was not damaged");
+  assert.deepEqual(core.listArtifacts(id), []);
+  assert.deepEqual(contentsOf(id), before);
+});
+
+test("a reading that fails after images were extracted leaves none of them in the project", async () => {
+  const id = project();
+  const input = add(id, textured(5, { checksum: 1 }));
+  const before = contentsOf(id);
+  assert.equal((await run(input)).status, "failed");
+  assert.deepEqual(contentsOf(id), before);
+});
+
+test("a reading that is stopped while it extracts images leaves none of them in the project, and registers nothing", async () => {
+  const { registerSkpJobs, startSkpMaterials } = await import("../src/index.ts");
+  registerSkpJobs();
+  const id = project();
+  const input = add(id, textured(150));
+  const before = contentsOf(id);
+  const queued = startSkpMaterials(input)!;
+  const images = () => contentsOf(id).filter((name) => !before.includes(name) && name.endsWith(".jpg")).length;
+  while (images() === 0 && core.getJob(queued.id)!.finishedAt === null) await new Promise((done) => setTimeout(done, 1));
+  assert.ok(images() > 0, "it was extracting when it was stopped");
+  core.cancelJob(queued.id);
+  assert.equal((await core.waitForJob(queued.id)).status, "canceled");
+  assert.deepEqual(contentsOf(id), before);
+  assert.deepEqual(core.listArtifacts(id), []);
 });

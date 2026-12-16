@@ -24,7 +24,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { DAMAGED, filesUnder, FIXTURE, materialEntry, NOT_SKETCHUP, OLDER_FORMAT, skpFile, skpHeader, smallSkp, zip, type Entry } from "./support/skp-files.ts";
+import { DAMAGED, filesUnder, FIXTURE, materialEntry, materialXml, NOT_SKETCHUP, OLDER_FORMAT, skpFile, skpHeader, smallSkp, zip, type Entry } from "./support/skp-files.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-skp-"));
 process.env.RENDERISM_DATA_DIR = join(dir, "data");
@@ -281,4 +281,67 @@ test("a texture that unpacks to more than it claims is refused, and is not writt
 
 test("without limits given, a file that claims to unpack to 40 GB is refused", async () => {
   assert.ok(await refused(smallSkp(...Array.from({ length: 10 }, (_, i): Entry => ({ name: `thumbnails/${i}.png`, data: "x", deflate: true, claims: 0xfffffff0 })))));
+});
+
+test("an entry whose checksum does not match its content is refused as damaged: a texture, and the description of a material", async () => {
+  const oak = materialEntry("Oak", { name: "Oak", texture: { path: "./oak.jpg", xScale: 10, yScale: 10 } });
+  const image: Entry = { name: "materials/Oak/oak.jpg", data: "image of oak" };
+  assert.equal((await read(skpFile([oak, image]))).contents.materials.length, 1);
+  assert.match(await refused(skpFile([oak, { ...image, checksum: 1 }])), DAMAGED, "the texture");
+  assert.match(await refused(skpFile([{ ...oak, checksum: 1 }, image])), DAMAGED, "the material");
+});
+
+// --- The description of a material ------------------------------------------------------------------
+
+const OAK = materialXml({ name: "Oak", rgb: [150, 111, 51], texture: { path: "./oak.jpg", xScale: 10, yScale: 20 }, pbr: { roughness: 0.4 } });
+/** A file with one material, described by `xml`. */
+const describedBy = (xml: string) => skpFile([{ name: "materials/Oak/material.xml", data: xml, deflate: true }, { name: "materials/Oak/oak.jpg", data: "image of oak" }]);
+/** The description of the oak with one part of it replaced. */
+function changed(from: string, to: string): string {
+  assert.ok(OAK.includes(from), from);
+  return OAK.replace(from, to);
+}
+const padded = (bytes: number) => changed("  </mat:material>", `${" ".repeat(bytes)}  </mat:material>`);
+
+test("a material.xml that is far too large (32 MB) is refused; one of 1 MB is read", async () => {
+  const MB = 1024 * 1024;
+  assert.equal((await read(describedBy(padded(MB)))).contents.materials.length, 1);
+  assert.ok(await refused(describedBy(padded(32 * MB))));
+});
+
+test("a material.xml with a missing or invalid value is refused as damaged, not read as some other material", async () => {
+  for (const [what, xml] of [
+    ["nothing in it", ""],
+    ["not a material", "<other/>"],
+    ["no name", changed(' name="Oak"', "")],
+    ["no red", changed(' colorRed="150"', "")],
+    ["a red that is not a number", changed('colorRed="150"', 'colorRed="red"')],
+    ["a red above 255", changed('colorRed="150"', 'colorRed="256"')],
+    ["a red below 0", changed('colorRed="150"', 'colorRed="-1"')],
+    ["a texture size that is not a number", changed('xScale="10"', 'xScale="wide"')],
+    ["a roughness that is not a number", changed("<mat:roughnessFactor>0.4<", "<mat:roughnessFactor>rough<")],
+  ] as const) {
+    assert.match(await refused(describedBy(xml)), DAMAGED, what);
+  }
+});
+
+test("a material.xml with an empty value is refused as damaged: empty is not 0", async () => {
+  for (const [what, xml] of [
+    ["an empty red", changed('colorRed="150"', 'colorRed=""')],
+    ["an empty transparency that is switched on", changed('trans="0" useTrans="0"', 'trans="" useTrans="1"')],
+    ["an empty roughness that is switched on", changed("<mat:roughnessFactor>0.4<", "<mat:roughnessFactor><")],
+  ] as const) {
+    assert.match(await refused(describedBy(xml)), DAMAGED, what);
+  }
+});
+
+test("a comment or a CDATA block that holds elements of the same names does not change the material", async () => {
+  const other = materialXml({ name: "Wrong", rgb: [1, 2, 3], texture: { path: "./wrong.jpg", xScale: 99, yScale: 99 }, pbr: { metalness: 0.9, roughness: 0.9, normalScale: 0.9, occlusionStrength: 0.9 } }).replace(/^<\?xml.*\n/, "");
+  const plain = (await read(describedBy(OAK))).contents;
+  assert.deepEqual(plain.materials.map(({ name, pbr }) => ({ name, pbr })), [{ name: "Oak", pbr: { roughness: 0.4 } }]);
+  for (const [what, block] of [["comment", `<!-- <![CDATA[ ${other} -->`], ["CDATA block", `<mat:note><![CDATA[ <!-- ${other} ]]></mat:note>`]] as const) {
+    for (const before of ["  <mat:material ", "    <mat:texture ", "    <mat:pbrMR "]) {
+      assert.deepEqual((await read(describedBy(changed(before, `${block}\n${before}`)))).contents, plain, `${what} before ${before.trim()}`);
+    }
+  }
 });

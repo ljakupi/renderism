@@ -16,6 +16,8 @@ export type Entry = {
   deflate?: boolean;
   /** The unpacked size the archive claims, when it is not the real one. */
   claims?: number;
+  /** The checksum the archive has for it, when it is not the real one. */
+  checksum?: number;
 };
 
 const utf16 = (text: string) => Buffer.concat([Buffer.from([0xff, 0xfe, 0xff, text.length]), Buffer.from(text, "utf16le")]);
@@ -36,7 +38,7 @@ export function zip(entries: Entry[]): Buffer {
     shared.writeUInt16LE(0x0800, 0);
     shared.writeUInt16LE(entry.deflate ? 8 : 0, 2);
     shared.writeUInt16LE(0x21, 6);
-    shared.writeUInt32LE(crc32(data), 8);
+    shared.writeUInt32LE(entry.checksum ?? crc32(data), 8);
     shared.writeUInt32LE(packed.length, 12);
     shared.writeUInt32LE(entry.claims ?? data.length, 16);
     shared.writeUInt16LE(name.length, 20);
