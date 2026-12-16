@@ -3,6 +3,7 @@
 import { CircleAlert, Images } from "lucide-react";
 import { memo, useEffect, useId, useState } from "react";
 import type { Artifact, InputFile, Job } from "@renderism/core";
+import { renderNotes } from "@renderism/core/chosen-render";
 import { isImageName, thumbUrl, webOf } from "@/lib/client";
 import { useLive } from "@/lib/live";
 import { cameraNote, rejectedAttempts, secondsLeft, statedSeconds, timeLeft, type ReviewState } from "@/lib/render-states";
@@ -33,7 +34,7 @@ const numberOf = (value: unknown) => (typeof value === "number" && value > 0 ? v
 
 /** The small note on a render's corner: the agent's notes first, then a framing that changed, then a doubtful automatic check. */
 function noteOf(render: Artifact): string | null {
-  if (render.meta.caveats) return "See notes";
+  if (renderNotes(render).length) return "See notes";
   if (cameraNote(render)) return "Check framing";
   const structure = structureOf(render);
   return structure !== undefined && structure < DOUBTFUL ? "Check geometry" : null;

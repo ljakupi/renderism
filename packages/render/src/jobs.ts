@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
   addArtifact, addCost, checkBudget, chosenRender, clearViewReview, ensureProjectDirs, FailureWithReason, getArtifactByPath, imageUsageCost, listArtifacts, listArtifactsOfKind, newId, reasonOf,
-  registerJobHandler, requireProject, resolveInProject, runJob, showsBilledTokens, updateArtifactMeta, type Artifact, type Job,
+  registerJobHandler, requireProject, resolveInProject, runJob, showsBilledTokens, updateArtifactMeta, type Artifact, type FindingNote, type Job,
 } from "@renderism/core";
 import { renderEstimateUsd } from "@renderism/core/estimates";
 import { z } from "zod";
@@ -296,9 +296,10 @@ async function makeDeliveryVersion(projectId: string, relPath: string): Promise<
 
 /**
  * Mark one render as the chosen version of its view (and unmark the others of that view).
- * `caveats`, when given, records what still differs from the source, in words the user can read.
+ * `caveats`, when given, records what still differs from the source, in words the user can read, and `notes`
+ * what the assistant says on single findings of its check. Without them, what was recorded before stays.
  */
-export function setFinalRender(projectId: string, relPath: string, caveats?: string) {
+export function setFinalRender(projectId: string, relPath: string, caveats?: string, notes?: readonly FindingNote[]) {
   const chosen = getArtifactByPath(projectId, relPath);
   if (!chosen || chosen.kind !== "render") throw new Error(`${relPath} is not a render of this project`);
   const versions = listArtifactsOfKind(projectId, "render").filter((other) => other.meta.source === chosen.meta.source);
@@ -306,7 +307,7 @@ export function setFinalRender(projectId: string, relPath: string, caveats?: str
   for (const other of versions) {
     if (other.meta.final && other.id !== chosen.id) updateArtifactMeta(other.id, { final: false });
   }
-  const updated = updateArtifactMeta(chosen.id, { final: true, ...(caveats === undefined ? {} : { caveats: caveats.trim() }) });
+  const updated = updateArtifactMeta(chosen.id, { final: true, ...(caveats === undefined ? {} : { caveats: caveats.trim() }), ...(notes === undefined ? {} : { notes }) });
   // The user's decision was about the version chosen before; another one is to review again.
   if (before?.id !== chosen.id && typeof chosen.meta.source === "string") clearViewReview(projectId, chosen.meta.source);
   return updated;
