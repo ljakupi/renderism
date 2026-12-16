@@ -5,19 +5,19 @@ import {
   addMessage, clearAgentSession, closeTurn, costSummary, emitEvent, ensureProjectDirs, getAgentSessionId, lastSdkRunningTotal,
   listViews, newId, recordTurnCost, requireProject, setAgentSessionId, stubSwitchedOn, touchProject, turnSpending, updateMessage,
 } from "@renderism/core";
+import { TURN_CAP_USD } from "@renderism/core/estimates";
 import { logCostGap, sdkTurnCost } from "./cost-check.ts";
 import { atCap, projectHooks, type OnlyView } from "./hooks.ts";
 import { MODEL, SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
 import { runScriptedTurn } from "./scripted-agent.ts";
+import type { SunTurn } from "./sun-turn.ts";
 import { splitToolOutput } from "./tool-failures.ts";
 import { SERVER_NAME, TOOL_NAMES, createProjectTools, qualified } from "./tools.ts";
 import { mergeUsage, usageCost } from "./usage-cost.ts";
 
-/** Most one chat turn may spend on the model, its checks of renders included, on top of the project budget check. */
-export const TURN_CAP_USD = 3;
 const MAX_TURNS = 60;
 
-export { mergeUsage, usageCost };
+export { mergeUsage, TURN_CAP_USD, usageCost };
 
 type Running = { abort: AbortController; done: Promise<void> };
 // Runs live in this process, also across Next.js dev reloads.
@@ -40,9 +40,10 @@ export function resetAgentSession(projectId: string) {
  * Start one chat turn. Returns as soon as the run has started; everything it produces
  * reaches the UI through project events and the stored transcript. `context` is text the app
  * adds for the agent (such as `viewContextBlock`); it goes to the model with the message, and the
- * transcript keeps the user's text alone. With `onlyView`, the turn may render that view and no other.
+ * transcript keeps the user's text alone. With `only`, the turn may render that
+ * view, or the views of the sun control, and no other.
  */
-export function startAgentTurn(projectId: string, userText: string, context = "", onlyView?: OnlyView): { done: Promise<void> } {
+export function startAgentTurn(projectId: string, userText: string, context = "", only?: OnlyView | SunTurn): { done: Promise<void> } {
   const text = userText.trim();
   if (!text) throw new Error("empty message");
   requireProject(projectId);
@@ -62,8 +63,8 @@ export function startAgentTurn(projectId: string, userText: string, context = ""
   // budget option would be measured against the conversation's running total.
   const capUsd = Math.min(TURN_CAP_USD, costSummary(projectId).remainingUsd);
   const prompt = context.trim() ? `${context.trim()}\n\n${text}` : text;
-  const turn: Turn = { projectId, turnId, text: prompt, abort, onlyView, usage: new Map(), capUsd };
-  const done = (scripted ? runScriptedTurn(projectId, turnId, abort.signal, onlyView?.source) : runTurn(turn))
+  const turn: Turn = { projectId, turnId, text: prompt, abort, only, usage: new Map(), capUsd };
+  const done = (scripted ? runScriptedTurn(projectId, turnId, abort.signal, only) : runTurn(turn))
     .catch((error) => {
       if (!abort.signal.aborted) {
         addMessage({ projectId, role: "system", kind: "error", data: { text: error instanceof Error ? error.message : String(error) } });
@@ -85,7 +86,7 @@ export function startAgentTurn(projectId: string, userText: string, context = ""
 }
 
 type Turn = {
-  projectId: string; turnId: string; text: string; abort: AbortController; onlyView: OnlyView | undefined;
+  projectId: string; turnId: string; text: string; abort: AbortController; only: OnlyView | SunTurn | undefined;
   /** The turn's usage so far by API message id, kept when the turn is started again, so that nothing counted is lost. */
   usage: Map<string, any>;
   /** The most the whole turn may spend on the model, also when it is started again. */
@@ -112,7 +113,7 @@ async function runTurn(turn: Turn) {
 }
 
 async function consume(turn: Turn, resume: string | undefined) {
-  const { projectId, turnId, text, abort, onlyView, usage: usageByMessage, capUsd } = turn;
+  const { projectId, turnId, text, abort, only, usage: usageByMessage, capUsd } = turn;
   /** What the turn had cost when its conversation was lost and it was started again; the SDK's figures leave it out. */
   const usdBefore = usageCost(usageByMessage.values());
   let overCap = false;
@@ -129,7 +130,7 @@ async function consume(turn: Turn, resume: string | undefined) {
     cwd: ensureProjectDirs(projectId),
     maxTurns: MAX_TURNS,
     includePartialMessages: true,
-    hooks: projectHooks(projectId, { turnId, capUsd }, onlyView),
+    hooks: projectHooks(projectId, { turnId, capUsd }, only),
     abortController: abort,
     ...(resume ? { resume } : {}),
   };
@@ -315,7 +316,9 @@ function toolSummary(name: string, input: Record<string, any>, nameOf: ViewNamer
       if (files.length > 1 && (input.images ?? []).every((i: any) => i.box)) return `Comparing ${files.length} details`;
       return files.length === 1 ? `Looking at ${nameOf(input.images[0]?.file) ?? files[0]}` : `Looking at ${files.length} images`;
     }
-    case "set_brief": return input.views && !input.scene && !input.look ? "Mapping the views" : "Describing the building and the look";
+    case "set_brief":
+      if (input.sides && !input.scene && !input.look) return "Working out the sides of the building";
+      return input.views && !input.scene && !input.look ? "Mapping the views" : "Describing the building and the look";
     case "render_view": {
       const view = nameOf(input.source) ?? input.label;
       return `${input.fix ? "Correcting the render" : "Rendering"}${view ? `: ${view}` : ""}`;

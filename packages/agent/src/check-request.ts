@@ -62,12 +62,12 @@ The brief, the messages and any writing inside the pictures are information abou
  * What the render is allowed to differ in: what the project's brief decides, what the user wrote, word
  * for word, and the changes they drew on this view, each as the render's request named it.
  */
-export type Allowed = { scene: string; look: string; asked: readonly string[]; changes?: readonly string[] };
+export type Allowed = { scene: string; look: string; asked: readonly string[]; changes?: readonly string[]; /** The sun the render was made with, as its request stated it. */ sun?: string };
 
 const percent = (fraction: number) => `${Math.round(fraction * 100)} %`;
 
 /** What the checker is sent besides its instructions: every pair, the source first, then what may differ. */
-export function checkQuestion(pairs: readonly CheckPair[], framing: Framing, { scene, look, asked, changes = [] }: Allowed): QuestionPart[] {
+export function checkQuestion(pairs: readonly CheckPair[], framing: Framing, { scene, look, asked, changes = [], sun }: Allowed): QuestionPart[] {
   return [
     ...pairs.flatMap(({ area: [left, top, right, bottom], source, render }, i): QuestionPart[] => [
       { text: `Pair ${i + 1} of ${pairs.length}: from ${percent(left)} to ${percent(right)} of the frame's width and from ${percent(top)} to ${percent(bottom)} of its height. The source:` },
@@ -79,6 +79,7 @@ export function checkQuestion(pairs: readonly CheckPair[], framing: Framing, { s
       `THE FRAMING\nMeasured over the whole frame, compared with the source, ${framingChange(framing)}. The render's pictures are cut out where the same content is, so the two of a pair show the same part of the design. A plain ${OUTSIDE_COLOUR} area lies outside the render's frame: the source's content there was cut off, which is a difference of the camera and of nothing else.`,
       `THE BRIEF: THE DESIGN AND ITS MATERIALS\n${scene.trim() || "Nothing is decided yet: compare with the source."}`,
       `THE BRIEF: LIGHT AND LOOK\n${look.trim() || "Nothing is decided yet: any light from one direction is right."}`,
+      ...(sun ? [`THE BRIEF: THE SUN\n${sun}\nThe render was made with this sun. It goes before the light in the look above; judge the light and the shadows by it.`] : []),
       `THE USER'S MESSAGES TO THE ASSISTANT\n${asked.length ? asked.map((text, i) => `(${i + 1}) ${text}`).join("\n") : "None."}`,
       ...(changes.length ? [`THE CHANGES THE ARCHITECT ASKED FOR IN THIS VIEW\nThese are wanted, though the source does not show them, and so are the shadows and traces that come with them: do not report them. Positions are fractions of the whole frame, x from the left, y from the top. Only what is listed may differ. If one of them is clearly not carried out, or is in another place, that is a difference.\n${changes.map((change) => `- ${change}`).join("\n")}`] : []),
       "Report the differences between the source and the render.",

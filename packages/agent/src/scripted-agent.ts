@@ -1,5 +1,7 @@
-import { addMessage, closeTurn, emitEvent, isImageInput, listInputs, listMarks, listViews, MAX_CHANGE_WORDS, requestedChanges, updateMessage } from "@renderism/core";
+import { addMessage, closeTurn, emitEvent, isImageInput, listInputs, listMarks, listViews, MAX_CHANGE_WORDS, requestedChanges, requireProject, turn as turned, updateMessage, type BuildingSides, type View } from "@renderism/core";
 import { z } from "zod";
+import type { OnlyView } from "./hooks.ts";
+import type { SunTurn } from "./sun-turn.ts";
 import { splitToolOutput } from "./tool-failures.ts";
 import { projectTools } from "./tools.ts";
 
@@ -19,15 +21,23 @@ const BRIEF = {
  * project's own tool calls, recorded in the transcript as the real agent's are. It writes the
  * brief (and before that, with marks on the views, makes the list of changes from them and waits for the user's yes), then renders each included view of the shot list once, in its order. No model is asked anything. It is refused while
  * any real key is set, so its renders can only come from the image model's stand-in. With
- * `onlyView` (a view's image) it renders that view alone and keeps the shared brief as it is, as a
- * "needs changes" turn must. `turnId` is the user's message that started the turn.
+ * `only` it renders that view, or the views chosen at the sun control, and keeps the shared brief as it
+ * is; asked for the sides of the building it saves those and renders nothing. `turnId` is the user's message that started the turn.
  */
-export async function runScriptedTurn(projectId: string, turnId: string, signal: AbortSignal, onlyView?: string): Promise<void> {
+export async function runScriptedTurn(projectId: string, turnId: string, signal: AbortSignal, only?: OnlyView | SunTurn): Promise<void> {
   const tools = projectTools(projectId, signal, turnId);
   const images = listInputs(projectId).filter(isImageInput);
   // The views the user kept in the shot list, in its order; a view left out is not rendered.
   const filenames = new Map(images.map((input) => [input.relPath, input.filename]));
-  const views = listViews(projectId).filter((view) => view.included && filenames.has(view.relPath) && (onlyView === undefined || view.relPath === onlyView));
+  const included = listViews(projectId).filter((view) => view.included && filenames.has(view.relPath));
+  if (only && "task" in only && only.task === "sides") {
+    const status = await recordToolCall(projectId, "set_brief", "Working out the sides of the building", () => callTool(tools.set_brief, { ...NO_TEXT, sides: sidesFor(projectId, included), sun: undefined }), signal);
+    if (status === "done") addMessage({ projectId, role: "assistant", kind: "text", data: { text: "I worked out the sides of the building. You can set the sun in Render now." } });
+    closeTurn(projectId, turnId, signal.aborted ? { note: "Stopped." } : { turns: 1 });
+    return;
+  }
+  const chosen = only && new Set("task" in only ? (only.task === "render" ? only.views.map(({ source }) => source) : []) : [only.source]);
+  const views = included.filter((view) => !chosen || chosen.has(view.relPath));
   const styleReferences = images.filter((input) => input.kind === "reference").slice(0, MAX_STYLE_REFERENCES).map((input) => input.relPath);
 
   if (!views.length) {
@@ -47,8 +57,8 @@ export async function runScriptedTurn(projectId: string, turnId: string, signal:
     return;
   }
 
-  const brief = onlyView === undefined
-    ? await recordToolCall(projectId, "set_brief", "Describing the building and the look", () => callTool(tools.set_brief, BRIEF), signal)
+  const brief = only === undefined
+    ? await recordToolCall(projectId, "set_brief", "Describing the building and the look", () => callTool(tools.set_brief, { ...BRIEF, sides: sidesFor(projectId, views), sun: undefined }), signal)
     : "kept";
   const notRendered: string[] = [];
   for (const view of views) {
@@ -66,6 +76,21 @@ export async function runScriptedTurn(projectId: string, turnId: string, signal:
   }
   addMessage({ projectId, role: "assistant", kind: "text", data: { text: closingMessage(views.length, notRendered, brief) } });
   closeTurn(projectId, turnId, { turns: views.length + 1 });
+}
+
+const NO_TEXT = { views: undefined, scene: undefined, look: undefined };
+/** Made up, as the stand-in sees no picture: a building with four sides. */
+const SIDES = [{ name: "street side", faces: 0 }, { name: "driveway side", faces: 90 }, { name: "garden side", faces: 180 }, { name: "neighbour side", faces: 270 }];
+
+/** The sides of the building with a camera for every view: those known, and for a view without one a camera at the next side. */
+function sidesFor(projectId: string, views: readonly View[]): BuildingSides {
+  const known = requireProject(projectId).sides ?? { sides: SIDES, cameras: [], north: null };
+  const added = views.filter((view) => !known.cameras.some((camera) => camera.view === view.relPath)).map((view, i) => {
+    const side = known.sides[(known.cameras.length + i) % known.sides.length];
+    return side ? [{ view: view.relPath, looks: view.group === "interior" ? side.faces : turned(side.faces + 180), shows: [side.name] }] : [];
+  });
+  const files = new Set(listViews(projectId).map(({ relPath }) => relPath));
+  return { ...known, cameras: [...known.cameras.filter((camera) => files.has(camera.view)), ...added.flat()] };
 }
 
 /** Whether rendering can start: there are no marks, or the list of them is confirmed, if need be by asking. Each mark is one change. */

@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
-import { editViews, emitEvent, listViews, MARK_SHAPES, MAX_CHANGE_WORDS, resolveInProject, updateProject, VIEW_GROUPS, viewName } from "@renderism/core";
+import { buildingSidesInput, editViews, emitEvent, listViews, MARK_SHAPES, MAX_CHANGE_WORDS, resolveInProject, sunInput, updateProject, VIEW_GROUPS, viewName } from "@renderism/core";
 import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, framingChange, renderView, type Box, type RenderResult } from "@renderism/render";
 import { z } from "zod";
 import { checkRender, chooseCheckedRender, findingLine, type Finding } from "./check-render.ts";
 import { askUser, proposeChanges } from "./requested-changes.ts";
+import { saveSun } from "./sun.ts";
 import { failure } from "./tool-failures.ts";
 import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
 
@@ -150,19 +151,22 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
 
   const setBrief = tool(
     "set_brief",
-    "Save the project's render brief, which the user sees in the app. `views`: the view map (where each camera stands, and every element that more than one view shows, with where it is in each frame). `scene`: the building and its site, element by element, with one definite appearance each. `look`: the photographic style. `scene` and `look` are added to every render prompt, which is what keeps the views consistent; `views` is your own reference for writing view notes and choosing reference crops. Pass only the parts you want to replace; the others are kept.",
+    "Save the project's render brief, which the user sees in the app. `views`: the view map (where each camera stands, and every element that more than one view shows, with where it is in each frame). `scene`: the building and its site, element by element, with one definite appearance each. `look`: the photographic style. `sides`: the same map as data, the sides of the building and the cameras, which the user sets the sun against. `sun`: your choice of the one sun of the project, against those sides; the app states it in every request in the terms of that view. Once the user has set the sun it stays theirs. `scene` and `look` are added to every render prompt, which is what keeps the views consistent; `views` is your own reference for writing view notes and choosing reference crops. Pass only the parts you want to replace; the others are kept.",
     {
       views: z.string().max(6000).optional().describe("The view map: one line per camera, then one line per shared element"),
       scene: z.string().max(6000).optional().describe("The building, its site and everything on it, element by element"),
-      look: z.string().max(4000).optional().describe("The photographic look shared by all renders"),
+      look: z.string().max(4000).optional().describe("The photographic look shared by all renders. Where the sun stands is not part of it: that is `sun`"),
+      sides: buildingSidesInput.optional().describe("Angles in degrees, 0 up to 360, clockwise as seen from above, all from one zero of your choice: take the main side as 0. `sides`: each side's short name as the user would say it ('street side') and where it `faces`, outwards from the building. For one apartment, its own sides. `cameras`: for every view, its file, the direction the camera `looks` (at a side that faces 0 it looks 180; standing inside and looking out of it, 0), and the sides it `shows`: outside, those in the picture; inside, those whose windows are in the picture. `north`: only when the user has said where north is; leave it out otherwise."),
+      sun: sunInput.optional().describe("`direction`: where the sun stands, from the same zero as `sides` (a sun straight before the side that faces 0 is 0). `height`: degrees above the horizon, 0 to 90 (evening 10, summer noon 60). `light`: clear, soft (haze, softer shadows) or overcast"),
     },
-    async ({ views, scene, look }) => {
+    async ({ views, scene, look, sides, sun }) => {
       try {
-        if (views === undefined && scene === undefined && look === undefined) throw new Error("pass views, scene, look or any combination");
+        if (views === undefined && scene === undefined && look === undefined && !sides && !sun) throw new Error("pass views, scene, look, sides, sun or any combination");
+        const told = saveSun(projectId, { sides, sun });
         const project = updateProject(projectId, {
           ...(views === undefined ? {} : { briefViews: views }), ...(scene === undefined ? {} : { briefScene: scene }), ...(look === undefined ? {} : { briefLook: look }),
         });
-        return { content: [text(`Brief saved (view map ${project.briefViews.length} characters, scene ${project.briefScene.length}, look ${project.briefLook.length}).`)] };
+        return { content: [text(`Brief saved (view map ${project.briefViews.length} characters, scene ${project.briefScene.length}, look ${project.briefLook.length}).${told ? ` ${told}` : ""}`)] };
       } catch (error) {
         return failure(error);
       }

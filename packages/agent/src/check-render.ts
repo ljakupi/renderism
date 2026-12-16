@@ -1,6 +1,6 @@
 // The check of a render against its source (issue #112), and the choice of a render that depends on it.
 import {
-  addCost, FailureWithReason, getArtifactByPath, listApprovals, listArtifactsOfKind, listMessages, newId, requireProject, storedChanges, updateArtifactMeta, type Artifact, type FindingNote,
+  addCost, FailureWithReason, getArtifactByPath, listApprovals, listArtifactsOfKind, listMessages, newId, renderSun, requireProject, storedChanges, sunInView, updateArtifactMeta, viewOfSource, type Artifact, type FindingNote,
 } from "@renderism/core";
 import { checkCamera, checkPairs, framingChange, imagePath, setFinalRender, storedCameraReport, type Framing } from "@renderism/render";
 import { z } from "zod";
@@ -105,10 +105,12 @@ async function makeCheck(projectId: string, render: Artifact, { signal, turnId }
     );
   }
 
-  const { briefScene: scene, briefLook: look } = requireProject(projectId);
+  const { briefScene: scene, briefLook: look, sides } = requireProject(projectId);
   // As the render was made, not as they are asked for now: the marks may have changed since.
   const changes = changeLines(storedChanges.parse(render.meta.changes ?? []));
-  const findings = await findDifferences({ ...files, framing: camera, allowed: { scene, look, asked: userWords(projectId), changes } }, {
+  const made = renderSun(render);
+  const sun = made && sides ? sunInView(made, sides, { relPath: view, group: viewOfSource(projectId, view)?.group ?? null }) : undefined;
+  const findings = await findDifferences({ ...files, framing: camera, allowed: { scene, look, asked: userWords(projectId), changes, sun } }, {
     signal,
     onBilled: (usd) => addCost(projectId, {
       provider: "anthropic", kind: "check", view, turnId, amountUsd: usd ?? CHECK_ESTIMATE_USD, meta: { model: MODEL, render: render.relPath, ...(usd === null ? { estimated: true } : {}) },
