@@ -169,6 +169,8 @@ test("use this version: choosing a version of one view leaves the other views' d
 
 test('use this version: the agent choosing another version (set_final_render) sets an approved view back to "to review"', async () => {
   const { projectId, view, streetVersions } = await project();
+  // The assistant may only choose a render that was checked against its source (issue #112); this one was, without findings.
+  core.updateArtifactMeta(streetVersions[0]!.id, { check: { findings: [] } });
   shot.setViewReview(view("Street side").id, { review: "approved" });
   scriptNextTurn([{
     type: "assistant",
@@ -176,7 +178,7 @@ test('use this version: the agent choosing another version (set_final_render) se
     session_id: "stub",
     message: {
       id: "msg-set-final", role: "assistant", usage: { input_tokens: 0, output_tokens: 0 },
-      content: [{ type: "tool_use", id: "tool-set-final", name: "mcp__renderism__set_final_render", input: { render: streetVersions[0]!.relPath, caveats: "" } }],
+      content: [{ type: "tool_use", id: "tool-set-final", name: "mcp__renderism__set_final_render", input: { render: streetVersions[0]!.relPath, caveats: "", notes: [] } }],
     },
   }], { runTools: true });
   const response = await postChat(projectId, { text: "Use the first version of the street side." });

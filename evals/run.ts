@@ -38,7 +38,7 @@ export type RunDeps = {
 export type RunResult = { dir?: string; run?: RunRecord };
 
 /** Asks on the terminal. Input that ends without an answer (closed, or not a terminal with nothing to read) is a no. */
-async function askOnStdin(question: string): Promise<boolean> {
+export async function askOnStdin(question: string): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const closed = new Promise<string>((resolve) => rl.once("close", () => resolve("")));
   try {

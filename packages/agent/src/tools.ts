@@ -2,13 +2,15 @@ import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
 import { addMessage, createApproval, editViews, emitEvent, listViews, resolveInProject, updateProject, VIEW_GROUPS, viewName, waitForApproval } from "@renderism/core";
-import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, framingChange, renderView, setFinalRender, type Box, type RenderResult } from "@renderism/render";
+import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, framingChange, renderView, type Box, type RenderResult } from "@renderism/render";
 import { z } from "zod";
+import { checkRender, chooseCheckedRender, findingLine, type Finding } from "./check-render.ts";
 import { failure } from "./tool-failures.ts";
+import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
 
 export const SERVER_NAME = "renderism";
 export const TOOL_NAMES = [
-  "look_at", "set_brief", "set_shot_list", "render_view", "set_final_render",
+  "look_at", "set_brief", "set_shot_list", "render_view", "check_render", "set_final_render",
   "scene_info", "blender_exec", "blender_preview", "request_approval", "report_progress",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -30,7 +32,17 @@ function cameraLines({ camera, rejectedAttempt, retryNotMade }: RenderResult): s
   const fault = rejectedAttempt
     ? `The camera moved twice. ${first}; in this second attempt the camera moved again (${inTheSource(camera)}). Both were charged.`
     : `The camera moved: ${inTheSource(camera)}. The automatic second attempt was not made, because ${retryNotMade === "stopped" ? "the user stopped the turn" : "it does not fit the project's budget"}.`;
-  return `\n${fault} The same request is likely to fail again, so change it before you render this view once more: say in view_notes what touches or is cut by each edge of the frame in the source, and do not pass this render in \`fix\`, because the image model would copy its framing. If you keep this render, tell the user how its framing differs.`;
+  return `\n${fault} The same request is likely to fail again, so change it before you render this view once more: say in view_notes what touches or is cut by each edge of the frame in the source, and do not pass this render in \`fix\`, because the image model would copy its framing. ${rejectedAttempt ? "If you keep this render, tell the user how its framing differs." : "This render cannot be checked or chosen: that takes a new one."}`;
+}
+
+/** What check_render returns: every finding, and what has to become of the important ones. */
+function findingsText(findings: Finding[]): string {
+  if (!findings.length) return "The render was compared with its source, area by area: no differences found. It can be chosen, if your own look at it finds none either.";
+  const important = findings.filter((finding) => finding.importance === "important").length;
+  const next = important
+    ? "Enlarge the same part of both with look_at before you act on a finding. Correct the important ones with render_view and `fix` and check the new render; what cannot be corrected within two rounds needs a note in set_final_render."
+    : "None is important, so the render can be chosen; mention a minor one to the user only if they would want to know.";
+  return `The render was compared with its source, area by area: ${findings.length} difference${findings.length > 1 ? "s" : ""}, ${important} of them important.\n${findings.map(findingLine).join("\n")}\n${next}`;
 }
 
 /** An image block Claude can see: at most 1568 px on the long side. */
@@ -187,6 +199,8 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
     },
   );
 
+  // render_view and check_render must not get readOnlyHint: the SDK may run read-only tools side by side,
+  // and the budget and cap guards (hooks.ts) rely on each paid call being charged before the next is let through.
   const renderViewTool = tool(
     "render_view",
     `Make a photoreal render of one view with the image model (paid, about $${ESTIMATED_PRICE_USD[WORKING_SIZE].toFixed(2)} and a little more with each reference image, about 20 seconds). Renders are working size, about 1400 px wide: enough to judge and to show, and cheap to repeat. \`source\` is the image whose geometry must be kept: an uploaded view or a scene preview. The saved brief (scene and look) is added automatically, so \`view_notes\` only says what this frame shows and where. When the camera moved in the result, the app rejects it and makes the render once more by itself, which is charged as a second render. Returns the source and the render so you can compare them, plus a structure score.`,
@@ -221,7 +235,7 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
               `Structure match with the source: ${result.structure.score.toFixed(2)} (0.65 or more is typical when the frame is mostly building; views with much planting, neighbouring buildings or empty background often score around 0.5 and can still be right; below 0.45 something has usually moved, been added or been replaced).` +
               cameraLines(result) +
               (result.aspectChanged ? "\nWarning: the render's proportions differ from the source, so the framing changed." : "") +
-              flagged + "\nThe source follows, then the render. Compare them element by element before you accept it.",
+              flagged + "\nThe source follows, then the render. Look at both, then have the render checked with check_render before you accept it.",
             ),
             await seen(imagePath(projectId, args.source)),
             await seen(resolveInProject(projectId, result.webPath)),
@@ -233,16 +247,33 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
     },
   );
 
+  const checkRenderTool = tool(
+    "check_render",
+    `Have a render compared with its source, area by area, by a checker that has not seen your work (paid, about $${CHECK_ESTIMATE_USD.toFixed(2)}). The app enlarges the same parts of both, and the checker looks for anything added, missing, moved, miscounted, or of another material, with the brief and the user's messages to tell what is wanted. Returns the differences it found, each with an id and whether it is important. Every render has to be checked before set_final_render accepts it. A render is checked once: asking again returns the same findings at no cost.`,
+    { render: z.string().describe("Project-relative path of the render, as render_view returned it") },
+    async ({ render }) => {
+      try {
+        return { content: [text(findingsText(await checkRender(projectId, render, { signal, turnId })))] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   const setFinal = tool(
     "set_final_render",
-    "Mark one render as the chosen version of its view, with any remaining deviations as `caveats`. The gallery shows it first, with the caveats; other attempts of the same view stay available as versions.",
+    "Mark one render as the chosen version of its view, with any remaining deviations as `caveats`. The render must have been checked with check_render, and each important finding of that check that is still in the render needs an entry in `notes`. The gallery shows the render first, with the caveats and the notes; other attempts of the same view stay available as versions.",
     {
       render: z.string().describe("Project-relative path of the render"),
-      caveats: z.string().max(600).default("").describe("What still differs from the source or was invented in a way the user should know, in one or two plain sentences for the user. Empty if nothing."),
+      caveats: z.string().max(600).default("").describe("What else the user should know: what was invented, or differs in a way the check did not find, in one or two plain sentences for the user. Empty if nothing. Do not repeat the notes here."),
+      notes: z.array(z.object({
+        finding: z.string().describe("The finding's id, as check_render gave it"),
+        note: z.string().max(300).describe("What still differs, in one plain sentence for the user, e.g. 'The railing on the upper floor has fewer bars than in your model.'"),
+      })).max(50).default([]).describe("One note for each important finding that was not corrected; the user reads them on the render"),
     },
-    async ({ render, caveats }) => {
+    async ({ render, caveats, notes }) => {
       try {
-        setFinalRender(projectId, render, caveats);
+        chooseCheckedRender(projectId, render, caveats, notes);
         return { content: [text(`${render} is now the chosen render of its view.`)] };
       } catch (error) {
         return failure(error);
@@ -277,7 +308,7 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
   );
 
   return {
-    look_at: lookAt, set_brief: setBrief, set_shot_list: setShotList, render_view: renderViewTool, set_final_render: setFinal,
+    look_at: lookAt, set_brief: setBrief, set_shot_list: setShotList, render_view: renderViewTool, check_render: checkRenderTool, set_final_render: setFinal,
     scene_info: sceneInfoTool, blender_exec: blenderExec, blender_preview: blenderPreview,
     request_approval: requestApproval, report_progress: reportProgress,
   } satisfies Record<ToolName, { name: string }>;
@@ -288,7 +319,7 @@ export function createProjectTools(projectId: string, signal: AbortSignal, turnI
   return createSdkMcpServer({
     name: SERVER_NAME,
     version: "0.1.0",
-    alwaysLoad: true, // ten tools: keep them in the prompt instead of behind tool search
+    alwaysLoad: true, // eleven tools: keep them in the prompt instead of behind tool search
     tools: Object.values(projectTools(projectId, signal, turnId)),
   });
 }

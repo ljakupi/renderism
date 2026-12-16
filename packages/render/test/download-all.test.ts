@@ -257,6 +257,23 @@ test("notes file: lists every view in the zip by its name in the list, in shot-l
   assert.ok(notes.indexOf(caveats[2]!) < at[1]!, "garden side's notes come with garden side, before the next view");
 });
 
+// Issue #112: the assistant's notes on what a check found are kept one by one in meta.notes, beside the caveats.
+test("notes file: holds every note on what the check of the chosen render found, with the caveats and without", async () => {
+  const { projectId, rendered } = await project(["Street side", "From above"], { caveats: ["The sky is invented.", ""] });
+  const note = (relPath: string, ...notes: string[]) =>
+    core.updateArtifactMeta(core.getArtifactByPath(projectId, relPath)!.id, { notes: notes.map((text, i) => ({ finding: `finding-${i}`, note: text })) });
+  note(rendered[0]!.chosen, "The round window is missing.", "The railing has one bar more.");
+  note(rendered[1]!.chosen, "The stairs are of stone.");
+
+  const notes = notesOf(await zipOf(projectId, { size: "working" }));
+
+  const second = notes.indexOf("From above");
+  for (const text of ["The sky is invented.", "The round window is missing.", "The railing has one bar more."]) {
+    assert.ok(notes.includes(text) && notes.indexOf(text) < second, `street side has "${text}":\n${notes}`);
+  }
+  assert.ok(notes.indexOf("The stairs are of stone.") > second, `from above has its note:\n${notes}`);
+});
+
 test("notes file: the notes are those of the chosen version, not of another version of the view", async () => {
   const { projectId, rendered } = await project(["Street side"], { versions: 2 });
   const [first, second] = rendered[0]!.versions as [string, string];

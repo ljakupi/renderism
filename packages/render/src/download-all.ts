@@ -3,7 +3,7 @@
 // its chosen render. 4K versions are made here only after the user said yes to their number and
 // price, through deliveryVersion, which charges each once.
 import { existsSync } from "node:fs";
-import { checkBudget, chosenRender, listArtifactsOfKind, listViews, requireProject, resolveInProject, type Artifact, type View } from "@renderism/core";
+import { checkBudget, chosenRender, listArtifactsOfKind, listViews, renderNotes, requireProject, resolveInProject, type Artifact, type View } from "@renderism/core";
 import { downloadName, extensionOf } from "./file-names.ts";
 import { deliveryVersion, storedDeliveryVersion } from "./jobs.ts";
 import { DELIVERY_SIZE, ESTIMATED_PRICE_USD } from "./nano-banana.ts";
@@ -150,8 +150,8 @@ function entryName(entry: Entry, index: number, width: number, relPath: string, 
 function notesText(entries: readonly Entry[], names: readonly string[]): string {
   const lines = ["Notes on each render: what still differs from the design, as the assistant noted it.", ""];
   entries.forEach((entry, i) => {
-    const caveats = typeof entry.render.meta.caveats === "string" ? entry.render.meta.caveats.trim() : "";
-    lines.push(`${i + 1}. ${entry.view.name} (version ${entry.version}, ${names[i] ?? ""})`, caveats ? caveats.replace(/^/gm, "   ") : "   No notes.", "");
+    const notes = renderNotes(entry.render).map((note) => note.replace(/^/gm, "   "));
+    lines.push(`${i + 1}. ${entry.view.name} (version ${entry.version}, ${names[i] ?? ""})`, ...(notes.length ? notes : ["   No notes."]), "");
   });
   return lines.join("\n");
 }

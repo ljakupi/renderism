@@ -1,7 +1,7 @@
 // Agent mode: the whole agent flow on a seeded fixture, and the renders the agent chose.
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { db, listArtifacts, listInputs, listMessages, resolveApproval, resolveInProject, schema, subscribe } from "@renderism/core";
+import { db, listArtifacts, listInputs, listMessages, renderNotes, resolveApproval, resolveInProject, schema, subscribe } from "@renderism/core";
 import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/render";
 import { z } from "zod";
 import type { BenchmarkView } from "./benchmark.ts";
@@ -23,7 +23,6 @@ const renderMeta = z.object({
   size: z.string(),
   structure: z.number(),
   seconds: z.number().default(0),
-  caveats: z.string().optional(),
   requestFile: z.string().optional(),
 });
 
@@ -71,9 +70,10 @@ async function chosenRender(projectId: string, source: string, file: string, rep
   if (meta.size !== WORKING_SIZE) throw new Error(`the agent's render ${artifact.relPath} is ${meta.size}, not ${WORKING_SIZE}`);
   const copy = await writeBrowserCopy(resolveInProject(projectId, artifact.relPath), dir, file);
   const request = storedRequest(projectId, meta.requestFile);
+  const notes = renderNotes(artifact);
   return {
     ...copy, repeat, structure: meta.structure, seconds: meta.seconds, estimatedCostUsd: ESTIMATED_PRICE_USD[WORKING_SIZE],
-    ...(request ? { request } : {}), ...(meta.caveats ? { notes: meta.caveats } : {}),
+    ...(request ? { request } : {}), ...(notes.length ? { notes: notes.join("\n") } : {}),
   };
 }
 

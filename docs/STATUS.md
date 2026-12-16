@@ -572,5 +572,25 @@ Known limits:
 - A turn cut off by a restart keeps its cost in the overview, but has no closing line in the chat.
 - That the assistant follows the instruction not to state costs has not been checked on a real turn.
 
+## Every render is checked against its source (#112, 2026-12-16)
+
+What exists:
+- **The areas** (`packages/render/src/check-areas.ts`): the app divides a view into four to six overlapping areas, whatever its shape, and cuts each out of the source and out of the render, 1024 px on the long side. The scale and shift that #22 measured say where the render has the same content, so a reframed render is lined up first. What the render does not reach is filled with cyan, which the checker is told.
+- **The checker** (`packages/agent/src/check-request.ts`, `check-render.ts`, `ask-model.ts`): one call of the assistant's model that gets the pairs, ten kinds of difference worded for any design, the brief's scene and look, the framing as measured, and the user's messages and approval notes word for word. It does not get the assistant's replies, view notes or view map. It returns differences with their area, kind, what both show, how sure it is and how much it matters; they are stored on the render (`meta.check`). `askModel` knows nothing about checks, so #17 can use it. #114 can hand over its list of requested changes through `Allowed` in `check-request.ts`.
+- **The tool `check_render`**, for the assistant. A render is checked once; asking again returns the stored findings at no cost. A render whose camera moved is refused until it has been made again; the second attempt of #22 is checked.
+- **Choosing a render**: `set_final_render` refuses a render that was not checked, and one with an important finding that has no note. The notes are kept on the render beside its caveats (`meta.notes`, one for each finding); the app, "Download all" and the benchmark show both, each note as an item of its own (`renderNotes` in core). In One view the panel beside the render has a limited height and scrolls, so many notes do not shrink the render. The user's own "Use this version" is not bound by this.
+- **Cost**: a check has its own ledger row (kind `check`, with its view and its request), is refused when it does not fit the budget, and counts towards the $3 cap of a turn: once the cap is reached no further paid step of the same reply starts, and the turn is paused. In a turn about one view ("Needs changes") a check of another view's render is refused, like a render of it. In the spending overview it is the assistant's work and is part of its view's total. An answer that cannot be used is charged all the same.
+- **Test cases by script** (`evals/check-cases.ts`): takes views of at least three designs, changes one thing in each copy (remove, add, move, recolour, another number), checks them and scores the findings, the design that was kept back apart. It states the cost and asks first. The designs go into `evals/local/check-cases.json`; the form is at the top of the script.
+
+Measured, free: unit tests with the model replaced. A marked point falls within 2 % of the frame's width in both crops for renders 15 % larger and 15 % smaller, shifted. Cutting the six pairs of a 1480 px view takes about half a second. Their twelve pictures are about 12,400 tokens, $0.05.
+
+Known limits:
+- **No real check has been made.** How many differences the checker finds, how often it is wrong, what it costs (estimated at $0.15; the part for its answer is a guess) and how long it takes are not known. This needs the paid run of `evals/check-cases.ts`, with three designs of which one is an interior, and fresh runs that the owner looks at.
+- The effort of the call is the model's default, medium, until that run says otherwise.
+- A finding is placed by its area, about a third of the frame wide, not by a box around the thing.
+- The areas are lined up by one scale and one shift. Above about 1.5 times the size #22 can measure the scale wrongly, and a camera that turned is not lined up at all.
+- The fixed estimate per view ($0.60) was not raised for the check; it has never been measured, and is replaced by real requests once there are five.
+- "Stop" and the turn's cap start no new check, but one that was already sent is finished, charged to its turn and stored; asked for again meanwhile, also in a later turn, the same check is shared. A check without an answer after 4 minutes 45 seconds is given up and charged at its estimate, marked as estimated, because the service may have billed it. A restart of the app in the middle of a check still loses its answer and its ledger row.
+
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.

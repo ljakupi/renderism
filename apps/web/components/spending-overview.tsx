@@ -179,7 +179,7 @@ function Views({ overview }: { overview: SpendingOverview }) {
         ))}
         {withoutViewUsd > 0 && (
           <tr className="border-t border-line">
-            <Name colSpan={2} note="The assistant's work, and images made before their view was recorded">Not tied to one view</Name>
+            <Name colSpan={2} note="The assistant's work on the whole project, and images made before their view was recorded">Not tied to one view</Name>
             <Figure strong>{money(withoutViewUsd)}</Figure>
           </tr>
         )}

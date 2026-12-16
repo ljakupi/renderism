@@ -20,7 +20,7 @@ export type RenderRecord = {
   structure: number;
   seconds: number;
   estimatedCostUsd: number;
-  /** Agent mode: the request the chosen render was made from (stored when it was made), and what the agent wrote about it. */
+  /** Agent mode: the request the chosen render was made from (stored when it was made), and what the agent wrote about it, one note to a line. */
   request?: string;
   notes?: string;
 };
@@ -103,7 +103,7 @@ function viewSection(view: ViewRecord, sources: Map<string, { width: number; hei
   const sourceSize = sources.get(view.source) ?? { width: 0, height: 0 };
   const renders = view.renders.map((render, i) => {
     const caption = [`Render ${i + 1}`, `structure ${render.structure.toFixed(2)}`, `${render.seconds} s`, usd(render.estimatedCostUsd)].join(" · ");
-    return `<figure>${image(render.file, render, `${view.id}, render ${i + 1}`, lazy)}<figcaption class="figures">${escapeHtml(caption)}${render.notes ? `<br>${escapeHtml(render.notes)}` : ""}</figcaption></figure>`;
+    return `<figure>${image(render.file, render, `${view.id}, render ${i + 1}`, lazy)}<figcaption class="figures">${escapeHtml(caption)}${render.notes ? `<br>${escapeHtml(render.notes).replaceAll("\n", "<br>")}` : ""}</figcaption></figure>`;
   });
   const empty = dry ? "Dry run: nothing was rendered." : view.missing ?? "No render.";
   const requests = view.request ? [view.request] : view.renders.flatMap((r) => (r.request ? [r.request] : []));

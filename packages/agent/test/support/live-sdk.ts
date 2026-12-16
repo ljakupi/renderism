@@ -17,7 +17,9 @@ registerHooks({
 const inputTokens = (usd: number) => Math.round((usd * 1e6) / 4);
 const outputTokens = (usd: number) => Math.round((usd * 1e6) / 20);
 
-type Options = { resume?: string; abortController: AbortController; mcpServers: Record<string, { tools: { name: string; handler: (input: unknown, extra: unknown) => Promise<{ isError?: boolean }> }[] }> };
+type Hook = (input: unknown, id: string, options: { signal: AbortSignal }) => Promise<{ hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }>;
+type Options = { resume?: string; abortController: AbortController; hooks?: { PreToolUse?: { hooks: Hook[] }[] }; mcpServers: Record<string, { tools: { name: string; handler: (input: unknown, extra: unknown) => Promise<Result> }[] }> };
+type Result = { isError?: boolean; content?: { type: string; text?: string }[] };
 const base = { parent_tool_use_id: null };
 /** A reply begins: its input is counted. */
 export const replyStarts = (id: string, inputUsd: number) =>
@@ -34,7 +36,11 @@ export const turnEnds = (sdkTotalUsd: number, subtype = "success", isError = sub
 /** What the SDK (0.3.341) throws after an error result. */
 export const errorResult = (text: string) => new Error(`Claude Code returned an error result: ${text}`);
 
-export type Turn = { callTool: (name: string, input: unknown) => Promise<{ isError?: boolean }> };
+export type Turn = {
+  callTool: (name: string, input: unknown) => Promise<{ isError?: boolean }>;
+  /** As callTool, but guarded as the SDK does it: not once the turn is aborted, and not when a PreToolUse hook refuses it. */
+  guardedCall: (name: string, input: unknown) => Promise<{ ran: boolean; text: string }>;
+};
 export type Script = (turn: Turn) => AsyncGenerator<unknown>;
 const scripts: Script[] = [];
 export const scriptTurn = (script: Script) => void scripts.push(script);
@@ -46,7 +52,17 @@ export async function* query({ options }: { options: Options }) {
   yield { type: "system", subtype: "init", session_id: options.resume ?? `conversation-${process.pid}-${++count}` };
   const tools = Object.values(options.mcpServers).flatMap((server) => server.tools);
   const callTool: Turn["callTool"] = (name, input) => tools.find((candidate) => candidate.name === name)!.handler(input, {});
-  for await (const message of script({ callTool })) {
+  const guardedCall: Turn["guardedCall"] = async (name, input) => {
+    const { signal } = options.abortController;
+    for (const hook of (options.hooks?.PreToolUse ?? []).flatMap((matcher) => matcher.hooks)) {
+      const { hookSpecificOutput: said } = await hook({ hook_event_name: "PreToolUse", tool_name: `mcp__renderism__${name}`, tool_input: input, tool_use_id: "call", session_id: "s", transcript_path: "", cwd: "" }, "call", { signal });
+      if (said?.permissionDecision === "deny") return { ran: false, text: said.permissionDecisionReason ?? "" };
+    }
+    if (signal.aborted) return { ran: false, text: "The turn was aborted." };
+    const result = await (callTool(name, input) as Promise<Result>);
+    return { ran: !result.isError, text: (result.content ?? []).map((part) => part.text ?? "").join("\n") };
+  };
+  for await (const message of script({ callTool, guardedCall })) {
     yield message;
     if (options.abortController.signal.aborted) throw new Error("The operation was aborted");
   }
