@@ -16,7 +16,9 @@
 //     of a confirmed fault and note it with set_final_render. While that is all that was found it does not name render_view.
 //   Of an element that differs in colour and in brightness, the line itself asks to compare again in the same light
 //     (both parts in the sun or both in shade), before anything in the answer speaks of render_view. The line
-//     of one that differs in colour alone does not.
+//     of one that differs in colour alone does not. The answer also says, on one line, what to do where there are no such
+//     parts (a wall wholly in the sun in one render and wholly in shade in the other): judge it by looking, leave it
+//     as it is where shade explains it, and tell and note a doubt that remains. The instructions say the same.
 //   Refused, with the render, element or side at fault in the message: a file that is not a render of the
 //     project, an element seen in fewer than two renders or twice in one, a side that is not among the saved ones. While the
 //     project has no saved sides, any name will do: regions with the same one are of the same side.
@@ -64,6 +66,14 @@ const STREET = "renders/aaaaaaaa.png", ABOVE = "renders/bbbbbbbb.png";
 const [STREET_WALL, ABOVE_WALL] = [FRONT_WALL["street-side.jpg"], FRONT_WALL["from-above.jpg"]];
 /** Asks to compare once more with both parts in the sun or both in shade. */
 const IN_THE_SAME_LIGHT = /\b(compare|measure)\b[^.\n]*\bagain\b[^.\n]*\b(same light|in (the )?(sun|shade))\b/i;
+/** One line says what to do where no parts are in the same light. */
+const saysWithoutSuchParts = (text: string) => text.split("\n").some((line) => [
+  /\b(no|nowhere|without)\b[^.,;:]{0,40}\b(parts?|place|patch|area|boxes)\b|\b(not|cannot|neither|never|no)\b[^.]{0,60}\bsame light\b|\b(wholly|entirely|completely)\b[^.]{0,30}\bin (the )?(sun|shade)\b/i,
+  /\blook/i,
+  /\bshade\b[^.]*\bexplain|\bexplain\w*\b[^.]*\bshade\b/i,
+  /\b(leave|left|keep|stays?)\b|\b(nothing|not|no|never)\b[^.]*\brender(ed)?\b/i,
+  /\b(doubt|unsure|not sure|uncertain)\b/i,
+].every((said) => said.test(line)));
 /** A part of both views that is the same plain white in every render made here. */
 const SKY = [0.8, 0.02, 0.95, 0.2];
 
@@ -140,6 +150,12 @@ test("an element in another colour and another brightness is a mismatch, and its
     const [asked, corrected] = [text.search(IN_THE_SAME_LIGHT), text.indexOf("render_view")];
     assert.ok(corrected === -1 || asked < corrected, text);
   }
+});
+
+test("for another colour and another brightness the answer also says what to do where no parts are in the same light", async () => {
+  const { id } = await project(BEIGE, lit(COOL_GREY, 0.6), 20);
+  const { text } = await lineOf(id, [frontWall("street side")], "front wall");
+  assert.ok(saysWithoutSuchParts(text), text);
 });
 
 test("a wall that is only darker in one render is told as a difference in light, not as a mismatch", async () => {
@@ -390,6 +406,10 @@ test("the instructions say what becomes of a difference in light: look whether i
 
 test("the instructions ask to compare again in the same light when colour and brightness both differ", () => {
   assert.match(comparison(), IN_THE_SAME_LIGHT);
+});
+
+test("the instructions say what to do where no parts are in the same light: look, leave what shade explains, and tell and note a doubt", () => {
+  assert.ok(saysWithoutSuchParts(comparison()), "no line of the comparison says it");
 });
 
 test("the instructions for the comparison say what becomes of renders that were made in another light", () => {

@@ -14,6 +14,11 @@
 //     "Yet" counts over calls and turns: an element was compared when it, or a part of it, was in an answered call.
 //     It is so for the renders that stand for their views (chosenRender): once another render stands for a
 //     view, what was compared with the one before is named again, until it is compared with the new one.
+//     A newer render of the view that has been compared stands for it as well, before it is chosen, because views are
+//     compared first and chosen after. An older version that is compared again does not take the place of a newer chosen one.
+//     Renders of a view that was deleted have no say; those made from something else than an uploaded view, such as a preview
+//     of the model, count like any other.
+//     Left open: whether a newer render that was neither chosen nor compared stands for its view.
 //     Two versions of one view are not a comparison between views, so that call leaves the element named. Renders of a view
 //     the user left out of the shot list have no say: a new one does not bring an element back on the line.
 //   A project without a list (its brief was saved before there was one) takes any name, as before, and is
@@ -173,6 +178,80 @@ test("a render of a view the user left out of the shot list does not keep an ele
   assert.deepEqual(missingLines(await compared(id, ["Deck"])), []);
   include(true);
   assert.deepEqual(missing(await compared(id, ["Deck"])), ["Outdoor lounge set"]);
+});
+
+/** A newer render of a view that is not chosen yet: made after every render there is. */
+async function tryAgain(projectId: string, source: string, relPath: string) {
+  await new Promise((resolve) => setTimeout(resolve, 5)); // renders are put in order by the millisecond they were made
+  writeFileSync(core.resolveInProject(projectId, relPath), picture);
+  core.addArtifact({ projectId, kind: "render", relPath, meta: { source } });
+}
+/** Compare elements between these renders, and return what is named as not compared yet. */
+async function missingAfter(projectId: string, names: string[], renders: string[]) {
+  const elements = names.map((element) => ({ element, seen: renders.map((render) => ({ render, box: [0.1, 0.1, 0.5, 0.5] })) }));
+  const { failed, text } = await call(projectId, "compare_elements", { elements });
+  assert.equal(failed, false, text);
+  return missing(text);
+}
+
+test("after views are rendered again, what was compared between the renders before and not between the new ones is named, though the new ones are not chosen yet", async () => {
+  const { id, front, iso } = await project(["Wall", "Deck", "Roof"]);
+  assert.deepEqual(await missingAfter(id, ["Wall", "Deck", "Roof"], [FRONT, ISO]), []);
+  await tryAgain(id, front, FRONT_AGAIN);
+  await tryAgain(id, iso, ISO_AGAIN);
+  assert.deepEqual((await missingAfter(id, ["Wall"], [FRONT_AGAIN, ISO_AGAIN])).sort(), ["Deck", "Roof"]);
+  assert.deepEqual(await missingAfter(id, ["Deck", "Roof"], [FRONT_AGAIN, ISO_AGAIN]), []);
+});
+
+test("after one view is rendered again, what was not compared with its new render is named, though that is not chosen yet", async () => {
+  const { id, iso } = await project(["Wall", "Deck"]);
+  assert.deepEqual(await missingAfter(id, ["Wall", "Deck"], [FRONT, ISO]), []);
+  await tryAgain(id, iso, ISO_AGAIN);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT, ISO_AGAIN]), ["Deck"]);
+  assert.deepEqual(await missingAfter(id, ["Deck"], [FRONT, ISO_AGAIN]), []);
+});
+
+test("what was compared between new renders is not named, though older ones that were never compared are still the chosen ones", async () => {
+  const { id, front, iso } = await project(["Wall", "Deck"]);
+  await tryAgain(id, front, FRONT_AGAIN);
+  await tryAgain(id, iso, ISO_AGAIN);
+  assert.deepEqual(await missingAfter(id, ["Wall", "Deck"], [FRONT_AGAIN, ISO_AGAIN]), []);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT_AGAIN, ISO_AGAIN]), [], "nor when one of them is compared again");
+  setFinalRender(id, FRONT_AGAIN);
+  setFinalRender(id, ISO_AGAIN);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT_AGAIN, ISO_AGAIN]), [], "nor once they are chosen");
+});
+
+test("an older version of a view that is compared again does not take the place of the newer chosen one", async () => {
+  const { id, iso } = await project(["Wall", "Deck"]);
+  await tryAgain(id, iso, ISO_AGAIN);
+  setFinalRender(id, ISO_AGAIN);
+  assert.deepEqual(await missingAfter(id, ["Wall", "Deck"], [FRONT, ISO]), ["Wall", "Deck"]);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT, ISO_AGAIN]), ["Deck"]);
+  assert.deepEqual(await missingAfter(id, ["Wall", "Deck"], [FRONT, ISO]), ["Deck"], "the new one was compared by the wall only");
+});
+
+/** A third picture that shows the wall, compared with the others, and then given a new chosen render that is not. */
+async function withThird(source: (projectId: string) => string) {
+  const { id } = await project(["Wall"]);
+  const third = source(id);
+  choose(id, third, GARDEN);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT, ISO, GARDEN]), []);
+  await tryAgain(id, third, GARDEN_AGAIN);
+  setFinalRender(id, GARDEN_AGAIN);
+  return { id, third };
+}
+
+test("a view that was deleted does not keep an element among those not compared", async () => {
+  const { id, third } = await withThird((projectId) => core.saveInput(projectId, { filename: "garden.png", mime: "image/png", bytes: picture, kind: "snapshot", size: { width: 200, height: 100 } }).relPath);
+  core.deleteInput(core.listInputs(id).find(({ relPath }) => relPath === third)!.id);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT, ISO]), []);
+});
+
+test("a render made from a preview of the model counts like that of an uploaded view: its new version has to be compared too", async () => {
+  const { id } = await withThird(() => "previews/0a1b2c3d.png");
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT, ISO]), ["Wall"]);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT, ISO, GARDEN_AGAIN]), []);
 });
 
 test("a project whose brief was saved before there was a list keeps working: any name is compared, and the answer says how to save the list", async () => {
