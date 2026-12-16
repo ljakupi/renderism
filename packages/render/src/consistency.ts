@@ -7,14 +7,17 @@ import type { Pixels } from "./pixels.ts";
 /** Where one element is seen: the view's name, the picture's path, the part that shows the element, and for an outer wall the side of the building it belongs to. */
 export type ElementRegion = { view: string; image: string; box: Box; side?: string };
 /**
- * - colour: another hue or saturation, whatever the light on it. Always a mismatch.
- * - lightness: only lighter or darker, as in sun and shade. A mismatch only when far beyond that.
- * - sunlight: one side of the building, sunlit in one picture and in shade in another. Always a mismatch.
+ * Only another colour is a mismatch. A difference in light is a hint to look at: an overhang puts sun and shade on one
+ * side of a building, so a part of it cannot tell whether the light of a whole render is wrong.
+ * - colour: another hue or saturation, whatever the light on it.
+ * - lightness: only lighter or darker; `departs` is empty unless that is far beyond sun and shade.
+ * - sunlight: one side of the building, sunlit in one picture and in shade in another; `departs` holds those that
+ *   disagree with the sun, and is empty while the sun says nothing of that side.
  */
 export type ElementDifference = {
   kind: "colour" | "lightness" | "sunlight";
   mismatch: boolean;
-  /** The names of the views that depart; empty when the difference is no mismatch. */
+  /** The names of the views that depart, as far as that is known. */
   departs: string[];
 };
 export type ElementComparison = { matches: boolean; differences: ElementDifference[] };
@@ -24,8 +27,8 @@ type SunAndSides = { sun: Sun | null; sides: BuildingSides | null };
 // Colours are compared in OKLab, where less light on a surface scales the lightness and both colour axes
 // alike: divided by the lightness, the axes are the same for a wall in sun and in shade (the `tint`).
 // The numbers below were tuned on the front wall of the sample building's two views
-// (evals/fixtures/sample-building), recoloured and darkened; the figures are from there. No photographic
-// render was among them: when the owner's examples exist (evals/local/calibration/), check the numbers on those.
+// (evals/fixtures/sample-building), recoloured and darkened; the figures are from there. When the owner's
+// photographic examples exist (evals/local/calibration/), check the numbers on those.
 
 /**
  * How far apart two tints may be. The beige wall and the nearest grey that is another colour are 0.029
@@ -134,62 +137,58 @@ function farFromMost(regions: readonly Measured[], against: SunAndSides): Measur
   return unlikeMost([...without(regions, doubtful), ...doubtful], withinShade);
 }
 
-/** The regions of one side that are right, the one to judge all others by first; none while most others speak against the whole side. */
-function rightOnes(ofOneSide: readonly Measured[], all: readonly Measured[], against: SunAndSides): Measured[] {
-  const sunlit = isSunlit(ofOneSide[0]?.region.side, against);
-  const standing = sunlit ? ofOneSide : without(ofOneSide, farFromMost(all, against));
-  if (sunlit === undefined) return without(standing, unlikeMost(standing, inSameLight));
-  const right = [...standing].sort(lightestFirst).at(sunlit ? 0 : -1);
-  return right ? [right, ...ofOneSide.filter((region) => region !== right && inSameLight(right, region))] : [];
-}
-
 /**
- * The regions in the wrong light: beside another one of their side, or far beyond sun and shade. A side in the sun
- * is judged first, by its lightest region; then a side in shade, by its darkest, unless that is far too dark for most
- * others; then one of which the sun says nothing, by most of its regions. What departs has no say in what follows.
+ * The regions whose light is unlike that of the others: in other light than the right one of their side, or far
+ * beyond sun and shade. The sun says which one is right: of a side it shines on, judged first, the lightest; of a
+ * side in shade the darkest, unless that is far too dark for most others. What is named has no say in what follows.
  */
-function wrongInLight(measured: readonly Measured[], against: SunAndSides): { onOneSide: Measured[]; tooFar: Measured[] } {
+function unlikeInLight(measured: readonly Measured[], against: SunAndSides): { onOneSide: Measured[]; tooFar: Measured[] } {
   const onOneSide: Measured[] = [], tooFar: Measured[] = [];
   let left = [...measured];
-  const order = (region: Measured) => [true, false, undefined].indexOf(isSunlit(region.region.side, against));
-  for (const region of [...measured].sort((one, two) => order(one) - order(two) || lightestFirst(one, two))) {
-    if (!left.includes(region)) continue;
-    const ofOneSide = left.filter((other) => other === region || oneSide(region, other));
-    const alone = ofOneSide.length === 1;
-    if (alone && !isSunlit(region.region.side, against)) continue;
-    const right = rightOnes(ofOneSide, left, against), judge = right[0];
-    if (!judge) continue;
-    const wrong = without(ofOneSide, right);
-    // Alone on its side, the sun only confirms that a region is not too light.
-    const far = without(left, ofOneSide).filter((other) => !withinShade(judge, other) && (!alone || other.lightness < judge.lightness));
-    onOneSide.push(...wrong);
-    tooFar.push(...far);
-    left = without(left, [...wrong, ...far]);
+  for (const sunlit of [true, false]) {
+    for (const region of [...measured].sort(lightestFirst)) {
+      if (!left.includes(region) || isSunlit(region.region.side, against) !== sunlit) continue;
+      const ofOneSide = left.filter((other) => other === region || oneSide(region, other));
+      const alone = ofOneSide.length === 1;
+      if (alone && !sunlit) continue;
+      const standing = sunlit ? ofOneSide : without(ofOneSide, farFromMost(left, against));
+      const right = standing.sort(lightestFirst).at(sunlit ? 0 : -1);
+      if (!right) continue;
+      const wrong = ofOneSide.filter((other) => !inSameLight(right, other));
+      // Alone on its side, the sun only confirms that a region is not too light.
+      const far = without(left, ofOneSide).filter((other) => !withinShade(right, other) && (!alone || other.lightness < right.lightness));
+      onOneSide.push(...wrong);
+      tooFar.push(...far);
+      left = without(left, [...wrong, ...far]);
+    }
   }
-  tooFar.push(...unlikeMost(left, withinShade));
+  // On one side of which the sun says nothing, nobody can say which region has the wrong light.
+  tooFar.push(...unlikeMost(left, withinShade).filter((region) => measured.some((other) => !oneSide(region, other) && !withinShade(region, other))));
   return { onOneSide, tooFar };
 }
 
 const pairs = (regions: readonly Measured[]) => regions.flatMap((one, i) => regions.slice(i + 1).map((two) => [one, two] as const));
-const mismatch = (kind: ElementDifference["kind"], departing: readonly Measured[]): ElementDifference[] =>
-  departing.length ? [{ kind, mismatch: true, departs: [...new Set(departing.map(({ region }) => region.view))] }] : [];
 
 /**
  * Compare one element across the renders that show it, at least two. The accepted render is given first: of
  * two that differ, the second departs. All have to be made in the same light. With their sun and the
- * sides of the building, the sun says which view of a side has the wrong light.
+ * sides of the building, the sun says which view of a side does not fit it.
  */
 export async function compareElement(regions: readonly ElementRegion[], against: SunAndSides = { sun: null, sides: null }): Promise<ElementComparison> {
   if (regions.length < 2) throw new Error("An element is compared between at least two renders: give another one that shows it.");
   const measured = await Promise.all(regions.map(measure));
 
-  const { onOneSide, tooFar } = wrongInLight(measured, against);
-  const onlyLight = pairs(without(measured, onOneSide)).some(([one, two]) => !oneSide(one, two) && !inSameLight(one, two));
+  const differInLight = pairs(measured).filter(([one, two]) => !inSameLight(one, two));
+  const { onOneSide, tooFar } = unlikeInLight(measured, against);
+  const namesOf = (some: readonly Measured[]) => [...new Set(measured.filter((region) => some.includes(region)).map(({ region }) => region.view))];
 
-  const differences: ElementDifference[] = [
-    ...mismatch("colour", unlikeMost(measured, sameColour)),
-    ...mismatch("sunlight", measured.filter((region) => onOneSide.includes(region))),
-    ...(tooFar.length ? mismatch("lightness", measured.filter((region) => tooFar.includes(region))) : onlyLight ? [{ kind: "lightness" as const, mismatch: false, departs: [] }] : []),
-  ];
-  return { matches: differences.every((difference) => !difference.mismatch), differences };
+  const differences: ElementDifference[] = [];
+  const otherColour = unlikeMost(measured, sameColour);
+  if (otherColour.length) differences.push({ kind: "colour", mismatch: true, departs: namesOf(otherColour) });
+  if (differInLight.some(([one, two]) => oneSide(one, two))) differences.push({ kind: "sunlight", mismatch: false, departs: namesOf(onOneSide) });
+  // What differs from a region already named on its own side is told there.
+  if (tooFar.length || differInLight.some(([one, two]) => !oneSide(one, two) && !onOneSide.includes(one) && !onOneSide.includes(two))) {
+    differences.push({ kind: "lightness", mismatch: false, departs: namesOf(tooFar) });
+  }
+  return { matches: !otherColour.length, differences };
 }
