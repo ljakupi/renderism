@@ -2,6 +2,9 @@
 // view. The contract is in support/sun.ts. Also, in @renderism/core/estimates:
 //   newSunEstimate(history, views): RequestEstimate   the price before the click: the app's estimate for
 //     rendering one view (estimateFrom for 1, the assistant's work and the image together), times the views.
+//   findSidesLimit(history, views): number   the most that finding the sides of the building may cost, in
+//     whole cents: the upper end of the estimate for as many views, and never more than TURN_CAP_USD. The
+//     button states it and the turn is paused at it (apps/web/test/sun-limit.test.ts).
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -169,6 +172,44 @@ test("the sun is named by the side it comes from, or by both between two, and by
   assert.match(api.sunName(sun(90), withNorth), /(?<!-)\bwest\b/i);
 });
 
+const ALL_ROUND = Array.from({ length: 72 }, (_, i) => i * 5);
+/** How far `to` lies clockwise of `from`, 0 to 360. */
+const clockwise = (from: number, to: number) => (to - from + 360) % 360;
+const apart = (a: number, b: number) => Math.min(clockwise(a, b), clockwise(b, a));
+for (const [what, ...faces] of [
+  ["one side", 0], ["one side that faces another way", 250], ["two opposite sides", 0, 180], ["two opposite sides, turned", 90, 270],
+  ["two sides close together", 0, 40], ["two sides close together, across zero", 340, 20], ["three sides", 0, 90, 180],
+] as [string, ...number[]][]) {
+  const known: BuildingSides = { sides: faces.map((facing, i) => ({ name: `${["street", "garden", "courtyard"][i]} side`, faces: facing })), cameras: [], north: null };
+  const facesOf = (name: string) => known.sides.find((side) => side.name === name)!.faces;
+  const named = (text: string) => known.sides.filter((side) => text.includes(side.name));
+
+  test(`with ${what} known, suns more than an eighth of a turn apart have different names, all around the circle`, () => {
+    const names = ALL_ROUND.map((direction) => ({ direction, name: api.sunName(sun(direction), known) }));
+    const shared = names.flatMap((a) => names.filter((b) => a.direction < b.direction && apart(a.direction, b.direction) > 45 && a.name === b.name).map((b) => `${a.direction} and ${b.direction}: ${a.name}`));
+    assert.deepEqual(shared, []);
+  });
+
+  test(`with ${what} known, the name says rightly where the sun stands from the sides it names, all around the circle`, () => {
+    const wrong = ALL_ROUND.filter((direction) => {
+      const name = api.sunName(sun(direction), known);
+      const turns = [...name.matchAll(/(?:(\d+)° )?\b(anticlockwise|clockwise) (?:of|from) the (\w+ side)/g)];
+      if (turns.length) {
+        return !turns.every(([, degrees, way, side]) => {
+          const round = way === "clockwise" ? clockwise(facesOf(side!), direction) : clockwise(direction, facesOf(side!));
+          return round > 0 && round <= 180 && (degrees === undefined || Math.abs(round - Number(degrees)) <= 5);
+        });
+      }
+      const sides = named(name);
+      if (/\bopposite\b/.test(name)) return !(sides.length === 1 && apart(sides[0]!.faces, direction) > 150);
+      if (sides.length === 1) return apart(sides[0]!.faces, direction) > 45;
+      const [a, b] = sides;
+      return !(a && b && apart(a.faces, b.faces) < 180 && apart(a.faces, direction) + apart(b.faces, direction) === apart(a.faces, b.faces));
+    });
+    assert.deepEqual(wrong.map((direction) => `${direction}: ${api.sunName(sun(direction), known)}`), []);
+  });
+}
+
 // --- Versions with another sun -----------------------------------------------------------------------
 
 test("the app knows which views were rendered with another sun: by each view's chosen render, without those left out or not rendered", () => {
@@ -201,4 +242,14 @@ test("the estimate is the number of views times the app's current estimate per r
       assert.equal(total.basis, one.basis);
     }
   }
+});
+
+test("what finding the sides may cost is one figure in whole cents: the upper end for as many views, never more than a turn may spend", () => {
+  const { findSidesLimit, TURN_CAP_USD } = estimates as unknown as typeof estimates & { findSidesLimit: (history: object, views: number) => number };
+  const limit = (highUsd: number) => findSidesLimit({ 1: { lowUsd: 0.1, usd: 0.2, highUsd, basis: "history" } }, 1);
+  assert.equal(findSidesLimit({}, 1), 1.2);
+  assert.equal(limit(0.53), 0.53);
+  const uneven = limit(0.52494);
+  assert.ok(Math.abs(uneven * 100 - Math.round(uneven * 100)) < 1e-9 && Math.abs(uneven - 0.52494) < 0.01, `the page writes it in cents, so it is in cents: ${uneven}`);
+  assert.deepEqual([limit(9), findSidesLimit({}, 12)], [TURN_CAP_USD, TURN_CAP_USD]);
 });

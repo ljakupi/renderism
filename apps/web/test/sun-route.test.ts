@@ -9,18 +9,23 @@
 //     202: an assistant's turn that renders these views with the stored sun, and no other view: the task
 //     names them, and a render_view call for another view is refused in that turn. The browser test's
 //     stand-in agent renders each of them once.
-//     A check of another view's render is refused as well, and so is a change to the scene, the look or the sun.
+//     A check of another view's render and choosing one are refused as well, and so are a change to the sun,
+//     to a scene or a look that is written, and to the shot list. A scene or a look that is still empty may
+//     be written, and nothing is rendered while there is no scene (the description of the building): the
+//     stand-in agent writes it first. The list of changes the user drew is asked about only while there are
+//     marks without a confirmed list.
 //     4xx { error } and no turn: no view chosen, a view that is not in this project or is left out, no sun set.
 //   POST /api/projects/<id>/chat { text, findSides: true }
 //     202: an assistant's turn that works out the sides of the building. It renders and checks nothing,
 //     and saves the sides, the view map and the sun only.
 import "./support/route-loader.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { mark, marksOf } from "../../../packages/core/test/support/marks.ts";
 import { sidesOf, sun, sunOf, type StoredSun } from "../../../packages/core/test/support/sun.ts";
 import { answerChecks } from "../../../packages/agent/test/support/checker-service.ts";
 import { agentCalls, scriptNextTurn } from "./support/route-loader.ts";
@@ -40,6 +45,7 @@ const stateRoute = await import("../app/api/projects/[id]/state/route.ts");
 const { projectState } = await import("../lib/state.ts");
 const { reduce } = await import("../lib/store.ts");
 const api = sunOf(core);
+const marks = marksOf(core);
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });
@@ -47,8 +53,10 @@ after(() => {
 
 const bytes: Buffer = await sharp({ create: { width: 1480, height: 740, channels: 3, background: "#b8a999" } }).jpeg().toBuffer();
 const png: Buffer = await sharp(bytes).resize(1426, 713, { fit: "fill" }).png().toBuffer();
-function project({ known = true } = {}) {
+/** Three views. `known`: the sides of the building are; `described`: the brief says what the building is made of. */
+function project({ known = true, described = true } = {}) {
   const { id } = core.createProject({ title: "Sun" });
+  if (described) core.updateProject(id, { briefScene: "Pale lime plaster." });
   for (const filename of ["main-entrance.jpg", "terrace.jpg", "driveway.jpg"]) core.saveInput(id, { filename, mime: "image/jpeg", bytes, kind: "snapshot", size: { width: 1480, height: 740 } });
   const [front, back, corner] = core.listViews(id);
   if (known) api.setSides(id, sidesOf(front!.relPath, back!.relPath, corner!.relPath));
@@ -332,3 +340,125 @@ test("while the assistant works the sun cannot be moved: refused with a sentence
   assert.deepEqual(core.listArtifactsOfKind(made.id, "render").map((artifact) => (artifact.meta.sun as { direction: number }).direction), [45, 45]);
   assert.equal((await put(made.id, sun(200))).status, 200, "once it has finished the sun can be moved");
 });
+
+// --- A project without a brief -----------------------------------------------------------------------------
+
+test("the start button's turn renders nothing while the building is not described, and the assistant may write the parts of the brief that are empty, once", async () => {
+  const made = project({ described: false });
+  api.setSun(made.id, sun(45));
+  const renderFront: [string, object] = ["render_view", renderInput(made.front.relPath)];
+  nextTurnCalls([
+    renderFront, ["set_brief", { look: "Quiet and warm." }], renderFront,
+    ["set_brief", { scene: "Pale lime plaster." }], renderFront,
+    ["set_brief", { scene: "Another building." }], ["set_brief", { look: "Another look." }],
+  ]);
+  const response = await start(made.id, [made.front.id]);
+  assert.equal(response.status, 202, await response.text());
+  await turnEnded(made.id);
+  assert.deepEqual(endings(made.id, "render_view"), ["error", "error", "done"], "only once the building is described");
+  assert.deepEqual([renderedFiles(made.id), paidRows(made.id)], [[made.front.relPath], 1]);
+  assert.deepEqual(endings(made.id, "set_brief"), ["done", "done", "error", "error"]);
+  const { briefScene, briefLook } = briefOf(made.id);
+  assert.deepEqual([briefScene, briefLook], ["Pale lime plaster.", "Quiet and warm."]);
+});
+
+test("with a described building and no look, the start button's turn lets the assistant write the look and keeps the scene", async () => {
+  const made = project();
+  api.setSun(made.id, sun(45));
+  nextTurnCalls([["set_brief", { scene: "Another building." }], ["set_brief", { look: "Quiet and warm." }]]);
+  await start(made.id, [made.front.id]);
+  await turnEnded(made.id);
+  assert.deepEqual(endings(made.id, "set_brief"), ["error", "done"]);
+  const { briefScene, briefLook } = briefOf(made.id);
+  assert.deepEqual([briefScene, briefLook], ["Pale lime plaster.", "Quiet and warm."]);
+});
+
+test("the start button's task tells the assistant when the brief has to be written first", async () => {
+  const taskOf = async (brief: object) => {
+    const made = project({ described: false });
+    core.updateProject(made.id, brief);
+    api.setSun(made.id, sun(45));
+    await start(made.id, [made.front.id]);
+    await turnEnded(made.id);
+    return (agentCalls().at(-1)!.prompt.split("</project_state>")[1] ?? "").replaceAll(made.front.relPath, "the view");
+  };
+  const [written, empty] = [await taskOf(BRIEF), await taskOf({})];
+  assert.notEqual(empty, written);
+  assert.match(empty, /\bscene\b/);
+});
+
+for (const [what, scene] of [["without a brief", ""], ["with a described building", "Pale lime plaster."]] as const) {
+  test(`the stand-in agent, in a project ${what}: the sides, then the sun, then one render of each view with the building described`, async () => {
+    process.env.ANTHROPIC_API_KEY = "";
+    process.env.RENDERISM_STUB_AGENT = "1";
+    process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
+    try {
+      const made = project({ known: false, described: false });
+      core.updateProject(made.id, { briefScene: scene });
+      await findSides(made.id);
+      await turnEnded(made.id);
+      assert.equal((await put(made.id, sun(45))).status, 200);
+      const all = [made.front, made.back, made.corner];
+      const response = await start(made.id, all.map((view) => view.id));
+      assert.equal(response.status, 202, await response.text());
+      await turnEnded(made.id);
+      assert.deepEqual(renderedFiles(made.id).sort(), all.map((view) => view.relPath).sort());
+      const { briefScene } = briefOf(made.id);
+      if (scene) assert.equal(briefScene, scene, "what is written stays");
+      assert.ok(briefScene.length > 0, "the building is described");
+      for (const { relPath } of core.listArtifactsOfKind(made.id, "render")) {
+        assert.ok(readFileSync(core.resolveInProject(made.id, render.requestFilePath(relPath)), "utf8").includes(briefScene), "and every request has it");
+      }
+    } finally {
+      process.env.ANTHROPIC_API_KEY = PLACEHOLDER;
+      delete process.env.RENDERISM_STUB_AGENT;
+      delete process.env.RENDERISM_STUB_IMAGE_MODEL;
+    }
+  });
+}
+
+// --- The other tools in the start button's turn ---------------------------------------------------------------
+
+test("the start button's turn chooses a version of the chosen views only, and leaves the shot list as it is", async () => {
+  const made = project();
+  stubbedImages();
+  const older: string[] = [];
+  for (const view of [made.front, made.back]) {
+    const { relPath } = await render.renderView(made.id, { source: view.relPath });
+    core.updateArtifactMeta(core.getArtifactByPath(made.id, relPath)!.id, { check: { findings: [] } });
+    older.push(relPath);
+  }
+  api.setSun(made.id, sun(45));
+  const [front, back] = older;
+  nextTurnCalls([
+    ["set_final_render", { render: back, caveats: "", notes: [] }], ["set_final_render", { render: front, caveats: "", notes: [] }],
+    ["set_shot_list", { views: [{ view: made.front.relPath, name: "Another name" }] }],
+  ]);
+  await start(made.id, [made.front.id]);
+  await turnEnded(made.id);
+  assert.deepEqual([endings(made.id, "set_final_render"), endings(made.id, "set_shot_list")], [["error", "done"], ["error"]]);
+  assert.deepEqual([front, back].map((relPath) => core.getArtifactByPath(made.id, relPath!)!.meta.final), [true, false]);
+  assert.equal(core.getView(made.front.id)!.name, made.front.name);
+});
+
+for (const confirmed of [false, true]) {
+  test(`the start button's turn ${confirmed ? "does not ask again about changes the user has confirmed" : "asks about the changes the user drew while they are not confirmed, then renders"}`, async () => {
+    const made = project();
+    api.setSun(made.id, sun(45));
+    marks.setViewMarks(made.front.id, [mark("path", "line", [[0.3, 0.9], [0.5, 0.6]])]);
+    if (confirmed) marks.confirmRequestedChanges(marks.setRequestedChanges(made.id, [{ marks: ["path"], what: "a stone path" }]).id);
+    const before = marks.requestedChanges(made.id);
+    nextTurnCalls([["set_requested_changes", { changes: [{ marks: ["path"], what: "a gravel path", also_in: [] }] }], ["render_view", renderInput(made.front.relPath)]]);
+    await start(made.id, [made.front.id]);
+    const pending = () => core.listApprovals(made.id).find((approval) => approval.status === "pending");
+    while (agent.isAgentRunning(made.id) && !pending()) await new Promise((done) => setTimeout(done, 10));
+    const asked = pending();
+    if (asked) core.resolveApproval(asked.id, "approved");
+    await turnEnded(made.id);
+    assert.equal(asked !== undefined, !confirmed);
+    const list = marks.requestedChanges(made.id)!;
+    if (confirmed) assert.deepEqual(list, before);
+    assert.deepEqual([list.confirmed, list.changes[0]!.what], [true, confirmed ? "a stone path" : "a gravel path"]);
+    assert.deepEqual(endings(made.id, "render_view"), ["done"]);
+  });
+}

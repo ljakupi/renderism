@@ -16,11 +16,17 @@
 //     one); `by` is "user" unless the assistant chose it. Needs project.sides.
 //     Sides written anew may count from another zero: the sun keeps its place on the building, told by the
 //     sides or the views both have in common. Having neither is refused while there is a sun. `north` left
-//     out keeps what is known of it.
+//     out keeps what is known of it when they have something in common, and is null when they have not.
+//     A camera that is sent replaces the one its view had. The camera of a view that is left out is kept,
+//     counted from the same zero as the rest, while the view is in the project and every side it shows is
+//     among the sides; otherwise it goes.
 //     Both refuse what is not valid, with a sentence and nothing stored, and tell open pages (project.updated).
 //   sunName(sun, sides): string             the sun against the building, as the user reads it: how high,
-//     the light, the side it comes from, or both sides when it stands midway between two. Compass names
-//     only when `north` is known.
+//     the light, the side it comes from, or both sides when it stands midway between two that are less than
+//     half a turn apart. Elsewhere, as with few sides known, it is placed "clockwise of" or "anticlockwise
+//     of" a side, as seen from above, with the degrees before it ("about 50° clockwise of the street side"),
+//     or "opposite" one. Suns more than 45 degrees apart have different names. Compass names only when
+//     `north` is known.
 //   sunInView(sun, sides, view): string     the sun as the request of that view states it. It holds
 //     sunName(sun, sides), the same in every view, and then for this camera:
 //       where the light comes from: "left", "right", "behind the camera", "towards the camera" (against

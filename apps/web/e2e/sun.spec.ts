@@ -6,9 +6,13 @@
 // combobox) "Views to render" with "All views" and each included view by its name, and a button
 // "Render ..." that states the price. What is changed is saved by itself.
 import type { APIRequestContext, Page } from "@playwright/test";
-import { estimateFrom } from "@renderism/core/estimates";
+import * as estimates from "@renderism/core/estimates";
 import { HIGHEST_SUN, SUN_STEP } from "../lib/sun.ts";
 import { expect, seedProject, test, waitForRenders } from "./support/harness.ts";
+
+const { estimateFrom } = estimates;
+// Read when it is needed, so that the other tests load while it is missing.
+const limitOf = (history: Parameters<typeof estimateFrom>[0], views: number) => (estimates as unknown as { findSidesLimit: (history: object, views: number) => number }).findSidesLimit(history, views);
 
 type Sun = { direction: number; height: number; light: string; by?: string };
 type State = {
@@ -101,4 +105,26 @@ test("sun: the keys stop at both ends of the height", async ({ page, request }) 
     for (const key of [end, beyond, back]) await height.press(key);
     await expect.poll(stored).toBe(expected);
   }
+});
+
+test("sun: in a project without renders, the sides are found at the stated price, and then the sun can be set and the views rendered", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Sun first", views: ["street-side.jpg", "from-above.jpg"] });
+  await openSun(page, project.url);
+  const { requestHistory } = await stateOf(request, project.id);
+  const find = region(page).getByRole("button", { name: /sides/i });
+  await expect(find).toContainText(`$${limitOf(requestHistory, 2).toFixed(2)}`);
+  const direction = region(page).getByRole("slider", { name: /direction/i });
+  // Pressed again until the page answers, as on a cold dev server.
+  await expect(async () => {
+    if (await find.isVisible()) await find.click({ timeout: 2_000 });
+    await expect(direction).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
+  expect((await stateOf(request, project.id)).artifacts, "finding the sides renders nothing").toEqual([]);
+
+  await expect(async () => {
+    await direction.press("ArrowRight");
+    expect((await stateOf(request, project.id)).project.sun?.by).toBe("user");
+  }).toPass({ timeout: 60_000 });
+  await startButton(page).click();
+  await waitForRenders(request, project.id, 2);
 });

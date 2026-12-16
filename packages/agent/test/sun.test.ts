@@ -191,6 +191,56 @@ test("sides that share no name and no view with the ones before are refused whil
   assert.deepEqual(storedIn(core, free.id).sides!.sides, strange.sides);
 });
 
+for (const [from, write] of [["the same zero", (sides: BuildingSides) => sides], ["another zero", turnedRound]] as const) {
+  test(`a camera added from ${from} leaves the cameras of the other views as they were`, async () => {
+    const made = project();
+    api.setSides(made.id, { ...made.sides, cameras: made.sides.cameras.slice(0, 2) });
+    api.setSun(made.id, sun(45));
+    const { sides, cameras } = write(made.sides);
+    const { failed, text } = await call(made.id, "set_brief", { sides: { sides, cameras: cameras.slice(2) } });
+    assert.equal(failed, false, text);
+    const now = storedIn(core, made.id);
+    assert.deepEqual(now.sides!.cameras.map((camera) => camera.view).sort(), made.sides.cameras.map((camera) => camera.view).sort());
+    for (const each of [made.front, made.back, made.corner]) assert.equal(api.sunInView(now.sun!, now.sides!, each), api.sunInView(sun(45), made.sides, each));
+  });
+}
+
+test("a camera that is sent replaces the one its view had, and the others stay", async () => {
+  const made = project();
+  api.setSides(made.id, made.sides);
+  const corrected = { view: made.front.relPath, looks: 270, shows: ["car park side"] };
+  const { failed, text } = await call(made.id, "set_brief", { sides: { sides: made.sides.sides, cameras: [corrected] } });
+  assert.equal(failed, false, text);
+  const byView = (cameras: { view: string }[]) => [...cameras].sort((a, b) => (a.view < b.view ? -1 : 1));
+  assert.deepEqual(byView(storedIn(core, made.id).sides!.cameras), byView([corrected, ...made.sides.cameras.slice(1)]));
+});
+
+test("a camera that was left out goes when a side it shows is gone, or its view is no longer in the project", async () => {
+  const made = project();
+  api.setSides(made.id, made.sides);
+  const sides = made.sides.sides.filter((side) => side.name !== "neighbour side"); // seen at the corner
+  const write = () => call(made.id, "set_brief", { sides: { sides, cameras: [] } });
+  const first = await write();
+  assert.equal(first.failed, false, first.text);
+  const views = () => storedIn(core, made.id).sides!.cameras.map((camera) => camera.view).sort();
+  assert.deepEqual(views(), [made.front.relPath, made.back.relPath].sort());
+  core.deleteInput(made.back.inputId!);
+  const second = await write();
+  assert.equal(second.failed, false, second.text);
+  assert.deepEqual(views(), [made.front.relPath]);
+});
+
+test("north is unknown again once the sides have nothing in common with the ones it was said for, until it is given anew", async () => {
+  const strange = { sides: [{ name: "river side", faces: 0 }, { name: "hill side", faces: 180 }], cameras: [] };
+  for (const [given, stored] of [[{}, null], [{ north: 90 }, 90]] as const) {
+    const made = project();
+    api.setSides(made.id, { ...made.sides, north: 180 });
+    const { failed, text } = await call(made.id, "set_brief", { sides: { ...strange, ...given } });
+    assert.equal(failed, false, text);
+    assert.deepEqual(storedIn(core, made.id).sides, { ...strange, north: stored });
+  }
+});
+
 test("the project state tells the assistant the sun, who chose it, and which views were rendered with another", async () => {
   imageModel();
   const made = project();
