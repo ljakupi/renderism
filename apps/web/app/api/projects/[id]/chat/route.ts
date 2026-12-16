@@ -11,9 +11,9 @@ const message = z.object({
   about: z.object({ render: z.string().min(1).max(200) }).nullish(),
   /** "Needs changes" on a view: the message is the note, and the turn renders that view only. */
   needsChanges: z.object({ view: z.string().min(1).max(64) }).nullish(),
-  /** The start button of the sun control: these views are rendered with the sun as it is set, and no others. */
+  /** The start button of the sun control: these views are rendered with the sun and its light as they are set, and no others. */
   newSun: z.object({ views: z.array(z.string().min(1).max(64)).min(1, "Choose at least one view to render.").max(200) }).nullish(),
-  /** The sun control of a project whose sides are not known: the assistant works them out and renders nothing. */
+  /** The sun card of a project whose sides or sun are not known: the assistant works them out and renders nothing. */
   findSides: z.literal(true).nullish(),
 });
 
@@ -41,7 +41,7 @@ function viewToRender(projectId: string, viewId: string): View {
 
 /** The views to render with the sun as it is set; refused while there is none. */
 function viewsForSun(project: Project, viewIds: readonly string[]): SunTurn {
-  if (!project.sun) throw new HttpError(409, "No sun is set yet. Set the sun first, then start the renders.");
+  if (!project.sun) throw new HttpError(409, "No sun is known yet. Let the assistant read it from your views first, then start the renders.");
   return { task: "render", views: [...new Set(viewIds)].map((id) => viewToRender(project.id, id)).map(({ relPath, name }) => ({ source: relPath, name })) };
 }
 

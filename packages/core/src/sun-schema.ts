@@ -6,10 +6,18 @@ const DIRECTION = "A direction is given in degrees, from 0 up to but not includi
 const angle = z.number({ error: DIRECTION }).min(0, DIRECTION).lt(360, DIRECTION);
 const HEIGHT = "The height of the sun is given in degrees above the horizon, from 0 to 90.";
 
+const WHY = "The sun needs its explanation (`why`): say in one or two plain sentences what in the views shows where it stands.";
+/** The longest explanation of a sun, in characters: it stands in the card in Render. */
+const MAX_WHY = 300;
+
+export const sunLight = z.enum(SUN_LIGHTS, { error: "The light is clear, soft or overcast." });
+
+/** The sun as the assistant hands it in: read from the views, with its explanation. */
 export const sunInput = z.object({
   direction: angle,
   height: z.number({ error: HEIGHT }).min(0, HEIGHT).max(90, HEIGHT),
-  light: z.enum(SUN_LIGHTS, { error: "The light is clear, soft or overcast." }),
+  light: sunLight,
+  why: z.string({ error: WHY }).trim().min(1, WHY).max(MAX_WHY, `The explanation of the sun can be at most ${MAX_WHY} characters long: one or two plain sentences.`),
 }, { error: "That sun could not be read, so it was not saved." });
 
 /** The longest name of a side, in characters: it stands in every request and beside the diagram. */
@@ -28,7 +36,7 @@ export const buildingSides = z.object({
 /** As `setSides` takes them: `north` left out keeps what is known of it. */
 export const buildingSidesInput = buildingSides.extend({ north: angle.nullable().optional() });
 
-const storedSun = sunInput.extend({ by: z.enum(["user", "assistant"]) });
+const storedSun = sunInput.extend({ lightBy: z.enum(["user", "assistant"]) });
 
 /** The sun and the sides as a project's row holds them, as JSON. */
 export const sunFromRow = (value: string | null): StoredSun | null => (value === null ? null : storedSun.parse(JSON.parse(value)));

@@ -2,12 +2,12 @@
 // how they read is in sun.ts.
 import { FailureWithReason } from "./failures.ts";
 import { requireProject, storeProject } from "./projects.ts";
-import { buildingSidesInput, sunInput } from "./sun-schema.ts";
-import { sameName, sunName, withZeroTurned, zeroTurned, type BuildingSides, type Camera, type StoredSun, type Sun } from "./sun.ts";
+import { buildingSidesInput, sunInput, sunLight } from "./sun-schema.ts";
+import { sameName, sunName, withZeroTurned, zeroTurned, type BuildingSides, type Camera, type StoredSun, type SunLight, type SunRead } from "./sun.ts";
 import type { Project } from "./types.ts";
 import { listViews } from "./views.ts";
 
-/** A sun that was refused, with the reason in a sentence. */
+/** A sun or a light that was refused, with the reason in a sentence. */
 export class SunRefused extends Error {}
 
 /** Sides that cannot be used: the assistant reads what is wrong with them, the user what to do. */
@@ -67,12 +67,26 @@ function camerasToKeep(projectId: string, before: BuildingSides, now: BuildingSi
   });
 }
 
-/** Store the one sun of the project, set against the sides of its building. Renders nothing and costs nothing. */
-export function setSun(projectId: string, input: Sun, by: StoredSun["by"] = "user"): Project {
-  if (!requireProject(projectId).sides) {
-    throw new SunRefused("The sides of the building are not known yet, so there is nothing to set the sun against. Ask the assistant to work them out first.");
-  }
+/**
+ * Store the one sun of the project as the assistant read it from the views, set against the sides of the
+ * building. A light the user has chosen stays. Renders nothing and costs nothing.
+ */
+export function setSun(projectId: string, input: SunRead): Project {
+  const { sides, sun } = requireProject(projectId);
+  if (!sides) throw new SunRefused("The sides of the building are not known yet, so there is nothing to set the sun against. Save them first.");
   const parsed = sunInput.safeParse(input);
   if (!parsed.success) throw new SunRefused(parsed.error.issues[0]?.message ?? "That sun is not valid, so it was not saved.");
-  return storeProject(projectId, { sun: JSON.stringify({ ...parsed.data, by }) });
+  const usersLight = sun?.lightBy === "user" ? sun.light : undefined;
+  const stored: StoredSun = { ...parsed.data, light: usersLight ?? parsed.data.light, lightBy: usersLight ? "user" : "assistant" };
+  return storeProject(projectId, { sun: JSON.stringify(stored) });
+}
+
+/** Store the light the user chose for the whole project; where the sun stands stays. Renders nothing and costs nothing. */
+export function setLight(projectId: string, light: SunLight): Project {
+  const { sun } = requireProject(projectId);
+  if (!sun) throw new SunRefused("No sun is known yet, so there is no light to choose. Let the assistant read it from the views first.");
+  const parsed = sunLight.safeParse(light);
+  if (!parsed.success) throw new SunRefused(parsed.error.issues[0]?.message ?? "That light is not valid, so it was not saved.");
+  const stored: StoredSun = { ...sun, light: parsed.data, lightBy: "user" };
+  return storeProject(projectId, { sun: JSON.stringify(stored) });
 }

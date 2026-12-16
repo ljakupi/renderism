@@ -13,7 +13,10 @@ export type SunLight = (typeof SUN_LIGHTS)[number];
  * from above, from the same zero as the sides of the building; `height` in degrees above the horizon.
  */
 export type Sun = { direction: number; height: number; light: SunLight };
-export type StoredSun = Sun & { by: "user" | "assistant" };
+/** The sun as the assistant read it from the views; `why`: what it saw there, in a sentence or two for the user. */
+export type SunRead = Sun & { why: string };
+/** `lightBy`: who chose the light, the assistant until the user does. */
+export type StoredSun = SunRead & { lightBy: "user" | "assistant" };
 /** The sun a render was made with, and its name at that time (`meta.sun`). */
 export type RenderSun = Sun & { name: string };
 

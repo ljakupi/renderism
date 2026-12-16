@@ -18,7 +18,7 @@ export type RenderRequest = {
   changes?: readonly RequestedChange[];
   /** The project's sun as this view states it (`sunInView`); none while the light is only what the look says. */
   sun?: string;
-  /** Whether a reference crop comes from a picture with another light than this sun's. */
+  /** Whether a reference crop comes from a picture that is no render, such as an upload, whose light is not this sun's. */
   samplesInOtherLight?: boolean;
   /** Set when this render corrects an earlier attempt, which is then passed as an image. */
   fixProblems?: string;

@@ -151,13 +151,13 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
 
   const setBrief = tool(
     "set_brief",
-    "Save the project's render brief, which the user sees in the app. `views`: the view map (where each camera stands, and every element that more than one view shows, with where it is in each frame). `scene`: the building and its site, element by element, with one definite appearance each. `look`: the photographic style. `sides`: the same map as data, the sides of the building and the cameras, which the user sets the sun against. `sun`: your choice of the one sun of the project, against those sides; the app states it in every request in the terms of that view. Once the user has set the sun it stays theirs. `scene` and `look` are added to every render prompt, which is what keeps the views consistent; `views` is your own reference for writing view notes and choosing reference crops. Pass only the parts you want to replace; the others are kept.",
+    "Save the project's render brief, which the user sees in the app. `views`: the view map (where each camera stands, and every element that more than one view shows, with where it is in each frame). `scene`: the building and its site, element by element, with one definite appearance each. `look`: the photographic style. `sides`: the same map as data, the sides of the building and the cameras, which the sun is set against. `sun`: the one sun of the project as you read it from the views, against those sides, with `why`; the app states it in every request in the terms of that view, and the user sees it with your explanation. Once the user has chosen the light, the light stays theirs. `scene` and `look` are added to every render prompt, which is what keeps the views consistent; `views` is your own reference for writing view notes and choosing reference crops. Pass only the parts you want to replace; the others are kept.",
     {
       views: z.string().max(6000).optional().describe("The view map: one line per camera, then one line per shared element"),
       scene: z.string().max(6000).optional().describe("The building, its site and everything on it, element by element"),
       look: z.string().max(4000).optional().describe("The photographic look shared by all renders. Where the sun stands is not part of it: that is `sun`"),
       sides: buildingSidesInput.optional().describe("Angles in degrees, 0 up to 360, clockwise as seen from above, all from one zero of your choice: take the main side as 0. `sides`: each side's short name as the user would say it ('street side') and where it `faces`, outwards from the building. For one apartment, its own sides. `cameras`: for every view, its file, the direction the camera `looks` (at a side that faces 0 it looks 180; standing inside and looking out of it, 0), and the sides it `shows`: outside, those in the picture; inside, those whose windows are in the picture. A view you leave out keeps the camera it has. `north`: only when the user has said where north is; leave it out otherwise."),
-      sun: sunInput.optional().describe("`direction`: where the sun stands, from the same zero as `sides` (a sun straight before the side that faces 0 is 0). `height`: degrees above the horizon, 0 to 90 (evening 10, summer noon 60). `light`: clear, soft (haze, softer shadows) or overcast"),
+      sun: sunInput.optional().describe("`direction`: where the sun stands, from the same zero as `sides` (a sun straight before the side that faces 0 is 0). `height`: degrees above the horizon, 0 to 90 (evening 10, summer noon 60). `light`: clear, soft (haze, softer shadows) or overcast. `why`: for the user, one or two plain sentences, about 150 characters and never more than 300, on what you saw that shows where the sun stands, such as where a shadow falls or which face is lightest; say so when the views do not show it and what you went by instead"),
     },
     async ({ views, scene, look, sides, sun }) => {
       try {
@@ -237,12 +237,12 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
       view_notes: z.string().max(4000).describe("What is where in this frame, by position: ground surfaces by area, which stretches of wall are solid and which are glazed, how many windows per floor, anything easy to get wrong"),
       style_references: z.array(z.string()).max(4).default([]).describe("Style reference images (other buildings) to pass for the look"),
       samples: z.array(z.object({
-        from: z.string().describe("An accepted render of this building from another view"),
+        from: z.string().describe("An accepted render of this building from another view, made with the sun and light as they are now"),
         box,
         what: z.string().max(300).describe("What the crop shows, by its name in the view map, and where that element is in THIS frame, e.g. 'neighbouring building's wall: plain smooth concrete, no joints; in this frame it is the long wall along the top left edge, seen from above' or 'facade render'"),
       })).max(10).default([]).describe("Reference crops from accepted renders of other views: one per material or object that this view shares with them"),
       fix: z.object({
-        render: z.string().describe("The earlier attempt to correct"),
+        render: z.string().describe("The earlier attempt to correct, made with the sun and light as they are now"),
         problems: z.string().max(3000).describe("Each error as: where in the frame, what it should be (as in the source, or as in the accepted render of another view), what the attempt shows instead"),
       }).optional(),
       label: z.string().max(80).default("").describe("Short name of the view, shown to the user"),

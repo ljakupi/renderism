@@ -12,7 +12,7 @@ import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, NoImageReturned, WORKI
 import { buildRenderText, recordRequest } from "./prompt.ts";
 import { checkRenderSource } from "./render-source.ts";
 import { confirmedChanges, drawGuide } from "./requested-changes.ts";
-import { anotherSun, checkSameSun, sunOfView } from "./sun.ts";
+import { checkSameLight, includesOtherPicture, sunOfView } from "./sun.ts";
 
 const box = z.tuple([z.number(), z.number(), z.number(), z.number()]);
 export const renderViewPayload = z.object({
@@ -136,8 +136,8 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     // Checked here, where every render is made, so no caller can render a view the user left out.
     checkRenderSource(projectId, payload.source);
     const changes = confirmedChanges(projectId, payload.source);
-    checkSameSun(projectId, payload.fix?.render);
-    // Read once: the second attempt and the record state this sun, also when the user moves it meanwhile.
+    checkSameLight(projectId, payload);
+    // Read once: the second attempt and the record state this sun, also when its light is changed meanwhile.
     const sun = sunOfView(project, payload.source);
     ensureProjectDirs(projectId);
     const sourcePath = imagePath(projectId, payload.source);
@@ -146,7 +146,7 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     const request = {
       scene: project.briefScene, look: project.briefLook, viewNotes: payload.viewNotes,
       styleReferences: payload.styleReferences.length, samples: payload.samples.map((s) => s.what), changes, fixProblems: payload.fix?.problems,
-      sun: sun?.inView, samplesInOtherLight: sun && anotherSun(projectId, payload.samples.map(({ from }) => from), sun.recorded),
+      sun: sun?.inView, samplesInOtherLight: sun && includesOtherPicture(payload.samples.map(({ from }) => from)),
     };
     const text = buildRenderText(request);
     const view = await readable(encodeImage(sourcePath, { maxEdge: 1920, quality: 95 }));
@@ -261,14 +261,14 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
 }
 
 /**
- * Render one view. A source that may not be rendered, a project whose marks are not in a confirmed list, and a correction
- * of a render made with another sun are refused before a job is recorded, so no failed render shows.
+ * Render one view. A source that may not be rendered, a project whose marks are not in a confirmed list, and a crop or
+ * a correction from a render made in another light are refused before a job is recorded, so no failed render shows.
  * Once `stop` is aborted no further paid call is started; one in flight runs to its end, is charged and its picture kept.
  */
 export async function renderView(projectId: string, payload: z.input<typeof renderViewPayload>, stop?: AbortSignal): Promise<RenderResult> {
   checkRenderSource(projectId, payload.source);
   confirmedChanges(projectId, payload.source);
-  checkSameSun(projectId, payload.fix?.render);
+  checkSameLight(projectId, payload);
   return (await runJob<RenderResult>({ projectId, type: "render.view", payload, stop })).result;
 }
 

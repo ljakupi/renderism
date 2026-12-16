@@ -35,8 +35,6 @@ export const Input = ({ className, ...props }: InputHTMLAttributes<HTMLInputElem
 export const Textarea = ({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) => <textarea {...props} className={cx(field, "py-2 leading-relaxed", className)} />;
 
 export const Select = ({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) => <select {...props} className={cx(field, "h-9 px-2", className)} />;
-/** A value between two ends, in the browser's own slider with the blueprint colour. */
-export const Range = ({ className, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) => <input {...props} type="range" className={cx("block h-5 w-full cursor-pointer accent-accent", className)} />;
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (

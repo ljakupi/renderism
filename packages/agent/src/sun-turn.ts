@@ -1,11 +1,11 @@
-// The turns the sun control starts (issue #115): rendering the chosen views with the sun as it is set, and
-// working out the sides of the building so that it can be set.
+// The turns the sun control starts (issue #115): rendering the chosen views with the sun and its light as they are set,
+// and working out the sides of the building and the sun of a project that has none yet.
 import { getArtifactByPath, listMarks, requestedChanges, requireProject, type Project } from "@renderism/core";
 import { asText } from "./block-text.ts";
 import type { OnlyView } from "./hooks.ts";
 import { qualified, type ToolName } from "./tools.ts";
 
-/** A turn started at the sun control: these views rendered with the sun as it is now, or only the sides worked out, so that it can be set, for `limitUsd` at most. */
+/** A turn started at the sun control: these views rendered with the sun as it is now, or only the sides and the sun worked out, for `limitUsd` at most. */
 export type SunTurn = { task: "render"; views: OnlyView[] } | { task: "sides"; limitUsd: number };
 
 /** The parts of the brief every render prompt holds that nobody has written yet. */
@@ -16,14 +16,14 @@ export const emptyParts = ({ briefScene, briefLook }: Pick<Project, "briefScene"
 export function sunTurnBlock(turn: SunTurn, brief: Pick<Project, "briefScene" | "briefLook">): string {
   if (turn.task === "sides") {
     return `<sun_control>
-The user wants to set the sun, and the sides of the building are not saved yet. Look at the views, work out the sides and the cameras and save them with set_brief (\`sides\`), together with the \`sun\` that the look in the brief describes. Keep the rest of the brief, the names and order of the views and the chosen renders as they are. Nothing is rendered or checked in this turn. Then tell the user in a sentence or two which sides you found, and that they can set the sun in Render.
+The sides of the building and the sun are not saved yet, or not both. Look at every view, work out the sides and the cameras, read the sun from the views as the system prompt says, and save them with set_brief: \`sides\`, and \`sun\` with its \`why\`. Always save both. Keep the rest of the brief, the names and order of the views and the chosen renders as they are. Nothing is rendered or checked in this turn. Then tell the user in a sentence or two which sides you found, where the sun stands and what shows it, and that they can choose the light in Render.
 </sun_control>`;
   }
   const empty = emptyParts(brief).map((part) => `\`${part}\``).join(" and ");
   return `<sun_control>
 views to render: ${turn.views.map(({ name, source }) => `${asText(name)} (${source})`).join(", ")}
-Render each of these views again with the sun as <project_state> gives it, and no other view. The user has seen the estimate and started this, so do not ask for approval first. The app states the sun in every request; do not describe the light in view_notes.
-${empty ? `The brief has no ${empty} yet. Look at all views and write ${empty} with set_brief first, as for any project, so that every view gets the same building and look; render_view renders nothing while there is no \`scene\`. Once written, it stays for the rest of this turn.\n` : ""}Render each view from its source, not with \`fix\` on a render made with another sun. So that the materials stay as they are, pass crops of the accepted renders in \`samples\`, of this view's own render too. Check and choose each new render as always. Keep what is written of the scene and the look as it is; only a camera that is not saved yet is added with set_brief first.
+Render each of these views again with the sun as <project_state> gives it, and no other view. The user has seen the estimate and started this, so do not ask for approval first. The app states the sun and its light in every request; do not describe the light in view_notes.
+${empty ? `The brief has no ${empty} yet. Look at all views and write ${empty} with set_brief first, as for any project, so that every view gets the same building and look; render_view renders nothing while there is no \`scene\`. Once written, it stays for the rest of this turn.\n` : ""}A render made with another sun or light brings its old light back, so the app refuses crops and \`fix\` from one. Unless an accepted render already has this sun, render one of these views first from its source, without crops from renders and without \`fix\`, with the materials written out in view_notes as the brief has them. Once it is right, take the crops for the other views from that render. Check and choose each new render as always. Keep what is written of the scene and the look as it is; only a camera that is not saved yet is added with set_brief first.
 </sun_control>`;
 }
 
@@ -49,7 +49,7 @@ const awaitsChanges = (projectId: string) => listMarks(projectId).length > 0 && 
 export function sunTurnRefusal(projectId: string, turn: SunTurn, toolName: string, toolInput: Record<string, unknown>): string | undefined {
   const only = turn.task === "render"
     ? `In this turn the user had these views rendered with the sun they set, and no others: ${turn.views.map(({ name, source }) => `"${name}" (${source})`).join(", ")}.`
-    : "In this turn the sides of the building are worked out and saved with set_brief, and nothing else is changed, rendered or checked.";
+    : "In this turn the sides of the building and the sun are worked out and saved with set_brief, and nothing else is changed, rendered or checked.";
   const tool = TOOLS[turn.task].find((name) => qualified(name) === toolName);
   if (!tool) return `${only} So this tool is not used now. Finish the task without it; if you think it is needed, say so to the user, who can ask for it in a new message.`;
 
