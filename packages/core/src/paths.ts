@@ -17,7 +17,7 @@ export const dataDir = () => process.env.RENDERISM_DATA_DIR ?? resolve(findRoot(
 export const projectsDir = () => resolve(dataDir(), "projects");
 export const runDir = () => ensureDir(resolve(dataDir(), "run"));
 
-export const PROJECT_SUBDIRS = ["inputs", "scene", "previews", "passes", "renders", "panoramas", "videos", "tour", "logs"] as const;
+export const PROJECT_SUBDIRS = ["inputs", "materials", "scene", "previews", "passes", "renders", "panoramas", "videos", "tour", "logs"] as const;
 
 export function projectDir(projectId: string): string {
   if (!/^[a-z0-9-]{8,64}$/.test(projectId)) throw new Error("invalid project id");
@@ -29,6 +29,10 @@ export function ensureProjectDirs(projectId: string): string {
   for (const sub of PROJECT_SUBDIRS) mkdirSync(resolve(dir, sub), { recursive: true });
   return dir;
 }
+
+/** Remove a project's folder. Tried again when a job that is just ending still writes into it. */
+export const removeProjectDir = (projectId: string) =>
+  rmSync(projectDir(projectId), { recursive: true, force: true, maxRetries: 3 });
 
 export function ensureDir(dir: string): string {
   mkdirSync(dir, { recursive: true });

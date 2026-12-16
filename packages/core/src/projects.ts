@@ -1,10 +1,10 @@
-import { rmSync } from "node:fs";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "./db/client.ts";
 import { emitEvent } from "./events.ts";
 import { newId, now } from "./ids.ts";
-import { ensureProjectDirs, projectDir } from "./paths.ts";
+import { cancelProjectJobs } from "./jobs.ts";
+import { ensureProjectDirs, removeProjectDir } from "./paths.ts";
 import { STAGES, START_MODES, type Stage, type StartMode } from "./stages.ts";
 import { sidesFromRow, sunFromRow } from "./sun-schema.ts";
 import type { Project } from "./types.ts";
@@ -77,9 +77,10 @@ export function storeProject(id: string, values: Partial<ProjectRow>): Project {
 export const touchProject = (id: string) =>
   db().update(schema.projects).set({ updatedAt: now() }).where(eq(schema.projects.id, id)).run();
 
-/** Deletes the project's rows and its folder on disk. */
+/** Stops the project's jobs, and deletes its rows and its folder on disk. */
 export function deleteProject(id: string) {
   requireProject(id);
+  cancelProjectJobs(id);
   const d = db();
   d.transaction((tx) => {
     for (const table of [schema.inputs, schema.marks, schema.requestedChanges, schema.views, schema.jobs, schema.artifacts, schema.approvals, schema.costLedger, schema.messages]) {
@@ -88,5 +89,5 @@ export function deleteProject(id: string) {
     tx.delete(schema.agentSessions).where(eq(schema.agentSessions.projectId, id)).run();
     tx.delete(schema.projects).where(eq(schema.projects.id, id)).run();
   });
-  rmSync(projectDir(id), { recursive: true, force: true });
+  removeProjectDir(id);
 }
