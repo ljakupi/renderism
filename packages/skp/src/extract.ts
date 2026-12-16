@@ -99,6 +99,6 @@ function textureEntryName(materialXml: string, path: string): string {
 }
 
 /** SketchUp puts the names of its own library in brackets ("[Oak]", and "[Oak]1" for a copy) and shows them without. */
-const shownName = (name: string) => name.replace(/^\[([^\]]+)\]/, "$1");
+export const shownName = (name: string) => name.replace(/^\[([^\]]+)\]/, "$1");
 const tagName = (name: string) => (name.startsWith(TAG_PREFIX) ? name.slice(TAG_PREFIX.length) : name);
 const safeName = (entryName: string) => posix.basename(entryName).replace(/[^\w.-]+/g, "_").slice(-80);

@@ -181,6 +181,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  openskp>earcut: 3.2.4
+  openskp>fflate: 0.8.4
+  openskp>flatbuffers: 25.9.23
+
 importers:
 
   .: {}
@@ -254,6 +259,9 @@ importers:
       '@renderism/agent':
         specifier: workspace:*
         version: link:../packages/agent
+      '@renderism/blender':
+        specifier: workspace:*
+        version: link:../packages/blender
       '@renderism/core':
         specifier: workspace:*
         version: link:../packages/core
@@ -304,6 +312,9 @@ importers:
       '@renderism/core':
         specifier: workspace:*
         version: link:../core
+      '@renderism/skp':
+        specifier: workspace:*
+        version: link:../skp
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -364,6 +375,12 @@ importers:
       '@renderism/core':
         specifier: workspace:*
         version: link:../core
+      openskp:
+        specifier: 1.8.0
+        version: 1.8.0
+      sharp:
+        specifier: ^0.34.0
+        version: 0.34.5
       yauzl:
         specifier: 3.4.0
         version: 3.4.0
@@ -1511,6 +1528,9 @@ packages:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
     engines: {node: '>= 0.4'}
 
+  earcut@3.2.4:
+    resolution: {integrity: sha512-FHc6yNpnTORB0tM5kmZ03iD2mDuNakDE2lvf4Hw1XkfxtEHIGVi01B/GqUSwx+NcC1WGjidAfpTXzeALtPtfpg==}
+
   ecdsa-sig-formatter@1.0.11:
     resolution: {integrity: sha512-nagl3RYrbNv6kQkeJIpt6NJZy8twLB/2vtz6yN9Z4vRKHN4/QZJIEbqohALSgwKdnksuY3k5Addp5lg8sVoVcQ==}
 
@@ -1585,9 +1605,15 @@ packages:
     resolution: {integrity: sha512-7yAQpD2UMJzLi1Dqv7qFYnPbaPx7ZfFK6PiIxQ4PfkGPyNyl2Ugx+a/umUonmKqjhM4DnfbMvdX6otXq83soQQ==}
     engines: {node: ^12.20 || >= 14.13}
 
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
+
   finalhandler@2.1.1:
     resolution: {integrity: sha512-S8KoZgRZN+a5rNwqTxlZZePjT/4cnm0ROV70LedRHZ0p8u9fRID0hJUZQpkKLzro8LfmC8sx23bY6tVNxv8pQA==}
     engines: {node: '>= 18.0.0'}
+
+  flatbuffers@25.9.23:
+    resolution: {integrity: sha512-MI1qs7Lo4Syw0EOzUl0xjs2lsoeqFku44KpngfIduHBYvzm8h2+7K8YMQh1JtVVVrUvhLpNwqVi4DERegUJhPQ==}
 
   follow-redirects@1.16.3:
     resolution: {integrity: sha512-toOSoqN6d51Wjf1aOFJYcoVv1aND9rj/CwjLU0Vz40oDuSpWDayCeKe4JpL5NL0WdFvoOOCI3BRo69HahjbR1A==}
@@ -2026,6 +2052,11 @@ packages:
 
   once@1.4.0:
     resolution: {integrity: sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==}
+
+  openskp@1.8.0:
+    resolution: {integrity: sha512-ALBGwRR4D0gxjn8ymAjYsRFjWtBzazhThvUaT19UMSGhtEfq1v7EK7JXRAEovEOVkiEkMWDXtocbVHIgQ+Ysmw==}
+    engines: {node: '>=22.12.0'}
+    hasBin: true
 
   p-retry@4.6.2:
     resolution: {integrity: sha512-312Id396EbJdvRONlngUx0NydfrIQ5lsYu0znKVUzVvArzEIt08V1qhtyESbGVd1FGX7UKtiFp5uwKZdM8wIuQ==}
@@ -3086,6 +3117,8 @@ snapshots:
       es-errors: 1.3.0
       gopd: 1.2.0
 
+  earcut@3.2.4: {}
+
   ecdsa-sig-formatter@1.0.11:
     dependencies:
       safe-buffer: 5.2.1
@@ -3180,6 +3213,8 @@ snapshots:
       node-domexception: 1.0.0
       web-streams-polyfill: 3.3.3
 
+  fflate@0.8.4: {}
+
   finalhandler@2.1.1:
     dependencies:
       debug: 4.4.3
@@ -3190,6 +3225,8 @@ snapshots:
       statuses: 2.0.2
     transitivePeerDependencies:
       - supports-color
+
+  flatbuffers@25.9.23: {}
 
   follow-redirects@1.16.3(debug@4.4.3):
     optionalDependencies:
@@ -3753,6 +3790,12 @@ snapshots:
   once@1.4.0:
     dependencies:
       wrappy: 1.0.2
+
+  openskp@1.8.0:
+    dependencies:
+      earcut: 3.2.4
+      fflate: 0.8.4
+      flatbuffers: 25.9.23
 
   p-retry@4.6.2:
     dependencies:

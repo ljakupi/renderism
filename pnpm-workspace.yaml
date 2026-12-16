@@ -9,5 +9,12 @@ allowBuilds:
   protobufjs: false
   sharp: false
 
+# The reader for SketchUp files parses files from outside: it and what it uses stay at the versions that
+# were read before they were added (docs/skp-reader.md, "Installation and pinning").
+overrides:
+  openskp>earcut: 3.2.4
+  openskp>fflate: 0.8.4
+  openskp>flatbuffers: 25.9.23
+
 minimumReleaseAgeExclude:
   - lucide-react@1.91.0
