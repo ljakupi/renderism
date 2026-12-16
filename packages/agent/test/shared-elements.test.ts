@@ -14,6 +14,8 @@
 //     "Yet" counts over calls and turns: an element was compared when it, or a part of it, was in an answered call.
 //     It is so for the renders that stand for their views (chosenRender): once another render stands for a
 //     view, what was compared with the one before is named again, until it is compared with the new one.
+//     Two versions of one view are not a comparison between views, so that call leaves the element named. Renders of a view
+//     the user left out of the shot list have no say: a new one does not bring an element back on the line.
 //   A project without a list (its brief was saved before there was one) takes any name, as before, and is
 //     compared as before. Its answer says that the list is missing: it names set_brief and `shared`, and does not
 //     claim that everything was compared.
@@ -57,6 +59,9 @@ after(() => {
 const picture = await sharp({ create: { width: 200, height: 100, channels: 3, background: "#cbc1b1" } }).png().toBuffer();
 /** The renders of the two views, and the one that takes the place of the second. */
 const [FRONT, ISO, ISO_AGAIN] = ["renders/aaaaaaaa.png", "renders/bbbbbbbb.png", "renders/cccccccc.png"] as const;
+
+/** Another version of the first view, and two of a third one. */
+const [FRONT_AGAIN, GARDEN, GARDEN_AGAIN] = ["renders/dddddddd.png", "renders/eeeeeeee.png", "renders/ffffffff.png"] as const;
 
 /** A render that stands for its view from now on. */
 function choose(projectId: string, source: string, relPath: string) {
@@ -143,6 +148,31 @@ test("once another render stands for a view, what was compared with the one befo
   choose(id, iso, ISO_AGAIN);
   assert.deepEqual(missing(await compared(id, ["Deck"], ISO_AGAIN)), ["Outdoor lounge set"]);
   assert.deepEqual(missingLines(await compared(id, ["Outdoor lounge set"], ISO_AGAIN)), []);
+});
+
+test("comparing two versions of the same view does not count: the element is still named as not compared", async () => {
+  const { id, front } = await project(["Deck", "Outdoor lounge set"]);
+  choose(id, front, FRONT_AGAIN); // FRONT stays as an earlier version of the same view
+  const { failed, text } = await call(id, "compare_elements", { elements: entries(["Deck"], FRONT_AGAIN) });
+  assert.ok(failed || missing(text).includes("Deck"), text);
+  const lounge = [{ element: "Outdoor lounge set", seen: [{ render: FRONT_AGAIN, box: [0.1, 0.1, 0.5, 0.5] }, { render: ISO, box: [0.1, 0.1, 0.5, 0.5] }] }];
+  assert.deepEqual(missing((await call(id, "compare_elements", { elements: lounge })).text), ["Deck"]);
+});
+
+test("a render of a view the user left out of the shot list does not keep an element among those not compared", async () => {
+  const { id } = await project(["Deck", "Outdoor lounge set"]);
+  const garden = core.saveInput(id, { filename: "garden.png", mime: "image/png", bytes: picture, kind: "snapshot", size: { width: 200, height: 100 } }).relPath;
+  choose(id, garden, GARDEN);
+  const lounge = entries(["Outdoor lounge set"]).map((entry) => ({ ...entry, seen: [...entry.seen, { render: GARDEN, box: [0.1, 0.1, 0.5, 0.5] }] }));
+  const { failed, text } = await call(id, "compare_elements", { elements: lounge });
+  assert.equal(failed, false, text);
+  choose(id, garden, GARDEN_AGAIN);
+  const include = (included: boolean) => core.editViews(id, [{ id: core.listViews(id).find((view) => view.relPath === garden)!.id, included }]);
+  assert.deepEqual(missing(await compared(id, ["Deck"])), ["Outdoor lounge set"], "its new render was not compared");
+  include(false);
+  assert.deepEqual(missingLines(await compared(id, ["Deck"])), []);
+  include(true);
+  assert.deepEqual(missing(await compared(id, ["Deck"])), ["Outdoor lounge set"]);
 });
 
 test("a project whose brief was saved before there was a list keeps working: any name is compared, and the answer says how to save the list", async () => {
