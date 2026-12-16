@@ -613,5 +613,26 @@ Known limits:
 - Confirmation goes by content: undoing a change back to exactly what was confirmed makes the list confirmed again. If the assistant only rewords an entry, the views it concerns count as to be rendered again.
 - The budget check before a render does not count the guide image, which costs less than a cent.
 
+## Sun control for uploaded images (#115, 2026-12-16)
+
+What exists:
+- **One sun per project, as data** (`packages/core/src/sun.ts`, `project-sun.ts`): direction, height, and clear, soft or overcast, with who chose it. It is set against the sides of the building, which the assistant saves with `set_brief` beside the view map: where each side faces, and for every view where its camera looks and which sides it shows. Compass names appear only when the user has said where north is. Migration 11 adds the columns `sides` and `sun`; restart a running app to apply it. The structured capture brief (#11) is to use this sun, not a second one.
+- **The angles keep their zero**: when the assistant writes the sides anew from another zero, they are turned to the one there was, so neither the sun nor the suns of earlier renders move.
+- **The control** (`apps/web/components/sun-control.tsx`), in Render above all views: the building from above with the sun on a circle around it (mouse, touch, arrow keys), height, light, and the note on approximate shadows, always in sight. Moving it is saved by itself, renders nothing and is free. A button renders one view or all included ones and states the estimate. While the assistant works the sun cannot be moved, so one run never has two suns.
+- **The assistant's choice** shows in the control until the user sets the sun; after that the assistant cannot change it.
+- **Projects whose sides are not known**, which are all from before: the control says why it cannot be set and offers to have the assistant find the sides. The app refuses renders and checks in that turn.
+- **The request** (`THE SUN`, `packages/render/src/sun.ts`) says what the sun does in that view, that it goes before the look, and that the shadows drawn in the view are not kept. The style references, and crops from a render with another sun, no longer give the light. `RULES` is unchanged, and a project without a sun sends the request it sent before. The check (#112) is told the sun the render was made with.
+- **Versions** record their sun, and One view says it. The control names the views whose chosen render has another sun or none. A render with another sun is not corrected, because a correction keeps its light: the view is rendered from its source.
+
+Measured: free only. Unit tests and one browser spec, with the image model and the assistant stubbed; the control was tried at 1440, 1280 and 900 px with simulated mouse, touch and keys in Chromium.
+
+Known limits:
+- **Not shown with the real image model.** Whether the light comes from the chosen side (15 of 18 renders) needs the paid run and the owner. Nor has a real assistant been seen to work out sides and cameras; a camera saved the wrong way round puts the light on the wrong side of the picture, and the user cannot correct it except through the assistant.
+- Shadows are the image model's guess and can differ between views. Exact ones need a model file (#116).
+- The words know eight directions, so two suns less than about 20 degrees apart can have the same name while the app counts them as different.
+- Inside, the sun comes only through windows the view shows. A room lit by a window behind the camera is said to have no direct sun.
+- `RULES` asks for "soft shadows" in every render, which pulls against a clear sun. Changing it needs a benchmark run.
+- What finding the sides costs was never measured. The button states a ceiling: the estimate for rendering the views, or the turn's cap.
+
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
