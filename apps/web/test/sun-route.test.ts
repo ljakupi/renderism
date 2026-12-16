@@ -3,12 +3,17 @@
 //
 //   PUT /api/projects/<id>/sun   { direction, height, light }
 //     200 { project }: project.sun is this sun, set by the user. Renders nothing, costs nothing.
-//     400 { error } for a sun that is not valid, 409 { error } while the sides of the building are not known.
+//     400 { error } for a sun that is not valid, 409 { error } while the sides of the building are not known,
+//     and while the assistant works on the project: the renders of one run have one sun.
 //   POST /api/projects/<id>/chat { text, newSun: { views: <view ids>[] } }
 //     202: an assistant's turn that renders these views with the stored sun, and no other view: the task
 //     names them, and a render_view call for another view is refused in that turn. The browser test's
 //     stand-in agent renders each of them once.
+//     A check of another view's render is refused as well, and so is a change to the scene, the look or the sun.
 //     4xx { error } and no turn: no view chosen, a view that is not in this project or is left out, no sun set.
+//   POST /api/projects/<id>/chat { text, findSides: true }
+//     202: an assistant's turn that works out the sides of the building. It renders and checks nothing,
+//     and saves the sides, the view map and the sun only.
 import "./support/route-loader.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -17,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { sidesOf, sun, sunOf, type StoredSun } from "../../../packages/core/test/support/sun.ts";
+import { answerChecks } from "../../../packages/agent/test/support/checker-service.ts";
 import { agentCalls, scriptNextTurn } from "./support/route-loader.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-sun-route-"));
@@ -169,4 +175,160 @@ test("renders with a new sun are refused, and no turn starts, for no view, a vie
     assert.equal(agentCalls().length, calls);
     assert.deepEqual(core.listMessages(id), []);
   }
+});
+
+// --- What these turns may do ---------------------------------------------------------------------------
+
+const findSides = (id: string) => POST(requestOf("POST", { text: "Work out the sides of the building.", findSides: true }), { params: Promise.resolve({ id }) });
+const stubbedImages = () => render.registerRenderJobs({ generate: async () => ({ png, seconds: 1, usage: null }) });
+const renderInput = (source: string) => ({ source, view_notes: "", style_references: [], samples: [], label: "" });
+let toolCalls = 0;
+/** Script the next turn's model to call these tools one after the other, each in a reply of its own. */
+function nextTurnCalls(calls: [tool: string, input: object][], beforeTools: () => void | Promise<void> = stubbedImages) {
+  scriptNextTurn(calls.map(([name, input]) => {
+    const n = (toolCalls += 1);
+    const content = [{ type: "tool_use", id: `call-${n}`, name: `mcp__renderism__${name}`, input }];
+    return { type: "assistant", parent_tool_use_id: null, session_id: "stub", message: { id: `reply-${n}`, role: "assistant", usage: { input_tokens: 0, output_tokens: 0 }, content } };
+  }), { runTools: true, beforeTools });
+}
+/** How each call of a tool ended, in order. */
+const endings = (id: string, tool: string) => core.listMessages(id).filter((message) => message.kind === "tool" && message.data.name === tool).map((message) => message.data.status);
+const paidRows = (id: string) => core.db().select().from(core.schema.costLedger).all().filter((row) => row.projectId === id && (row.kind === "render" || row.kind === "check")).length;
+/** Runs with the checker's service answered from the test, and puts back what that replaces. */
+async function withChecker(run: (requests: unknown[]) => Promise<void>) {
+  const { fetch } = globalThis;
+  try {
+    await run(answerChecks([]));
+  } finally {
+    globalThis.fetch = fetch;
+    process.env.ANTHROPIC_API_KEY = PLACEHOLDER;
+  }
+}
+const BRIEF = { briefScene: "Pale lime plaster.", briefLook: "Quiet and warm.", briefViews: "Two cameras." };
+const briefOf = (id: string) => {
+  const { briefScene, briefLook, briefViews } = core.requireProject(id);
+  return { briefScene, briefLook, briefViews };
+};
+
+test("the turn that finds the sides makes no render and no check, and saves the sides, the view map and the sun only", async () => {
+  await withChecker(async (checks) => {
+    const made = project({ known: false });
+    core.updateProject(made.id, BRIEF);
+    stubbedImages();
+    const { relPath } = await render.renderView(made.id, { source: made.front.relPath });
+    const [renders, paid] = [renderedFiles(made.id).length, paidRows(made.id)];
+    const { sides, cameras } = sidesOf(made.front.relPath, made.back.relPath, made.corner.relPath);
+    nextTurnCalls([
+      ["render_view", renderInput(made.back.relPath)], ["check_render", { render: relPath }],
+      ["set_brief", { look: "Another look." }], ["set_brief", { scene: "Another building.", views: "Another map." }],
+      ["set_brief", { sides: { sides, cameras }, views: "The new map.", sun: sun(45) }],
+    ]);
+    const response = await findSides(made.id);
+    assert.equal(response.status, 202, await response.text());
+    await turnEnded(made.id);
+
+    assert.deepEqual([endings(made.id, "render_view"), endings(made.id, "check_render"), endings(made.id, "set_brief")], [["error"], ["error"], ["error", "error", "done"]]);
+    assert.deepEqual([renderedFiles(made.id).length, paidRows(made.id), checks.length], [renders, paid, 0]);
+    assert.deepEqual(briefOf(made.id), { ...BRIEF, briefViews: "The new map." });
+    const now = core.requireProject(made.id) as unknown as { sides: { sides: unknown }; sun: StoredSun };
+    assert.deepEqual([now.sides.sides, now.sun], [sides, { ...sun(45), by: "assistant" }]);
+  });
+});
+
+test("the turn that finds the sides does not choose another version of a view", async () => {
+  const made = project({ known: false });
+  stubbedImages();
+  const { relPath: older } = await render.renderView(made.id, { source: made.front.relPath });
+  const { relPath: newer } = await render.renderView(made.id, { source: made.front.relPath });
+  core.updateArtifactMeta(core.getArtifactByPath(made.id, older)!.id, { check: { findings: [] } });
+  render.setFinalRender(made.id, newer);
+  nextTurnCalls([["set_final_render", { render: older, caveats: "", notes: [] }]]);
+  await findSides(made.id);
+  await turnEnded(made.id);
+  assert.deepEqual(endings(made.id, "set_final_render"), ["error"]);
+  assert.equal(core.getArtifactByPath(made.id, newer)!.meta.final, true);
+});
+
+test("the turn that finds the sides does not rename the user's views", async () => {
+  const made = project({ known: false });
+  nextTurnCalls([["set_shot_list", { views: [{ view: made.front.relPath, name: "Another name" }] }]]);
+  await findSides(made.id);
+  await turnEnded(made.id);
+  assert.deepEqual(endings(made.id, "set_shot_list"), ["error"]);
+  assert.equal(core.getView(made.front.id)!.name, made.front.name);
+});
+
+test("the stand-in agent finds the sides of every view and renders nothing", async () => {
+  process.env.ANTHROPIC_API_KEY = "";
+  process.env.RENDERISM_STUB_AGENT = "1";
+  process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
+  try {
+    const made = project({ known: false });
+    const response = await findSides(made.id);
+    assert.equal(response.status, 202, await response.text());
+    await turnEnded(made.id);
+    const { sides } = core.requireProject(made.id) as unknown as { sides: { cameras: { view: string }[] } | null };
+    assert.deepEqual(sides?.cameras.map((camera) => camera.view).sort(), [made.front, made.back, made.corner].map((view) => view.relPath).sort());
+    assert.deepEqual([core.listJobs(made.id), core.listArtifacts(made.id)], [[], []]);
+    assert.equal((await put(made.id, sun(0))).status, 200, "now the sun can be set");
+  } finally {
+    process.env.ANTHROPIC_API_KEY = PLACEHOLDER;
+    delete process.env.RENDERISM_STUB_AGENT;
+    delete process.env.RENDERISM_STUB_IMAGE_MODEL;
+  }
+});
+
+test("the start button's turn checks renders of the chosen views only", async () => {
+  await withChecker(async (checks) => {
+    const made = project();
+    api.setSun(made.id, sun(45));
+    stubbedImages();
+    const front = await render.renderView(made.id, { source: made.front.relPath });
+    const back = await render.renderView(made.id, { source: made.back.relPath });
+    nextTurnCalls([["check_render", { render: back.relPath }], ["check_render", { render: front.relPath }]]);
+    const response = await start(made.id, [made.front.id]);
+    assert.equal(response.status, 202, await response.text());
+    await turnEnded(made.id);
+    assert.deepEqual(endings(made.id, "check_render"), ["error", "done"]);
+    assert.equal(checks.length, 1, "one check was paid for");
+    assert.equal(core.getArtifactByPath(made.id, back.relPath)!.meta.check, undefined);
+    assert.ok(core.getArtifactByPath(made.id, front.relPath)!.meta.check);
+  });
+});
+
+test("the start button's turn cannot rewrite the scene, the look or the sun, also a sun the assistant chose", async () => {
+  const made = project();
+  core.updateProject(made.id, BRIEF);
+  api.setSun(made.id, sun(45), "assistant");
+  nextTurnCalls([["set_brief", { scene: "Another building." }], ["set_brief", { look: "Another look." }], ["set_brief", { sun: sun(200) }]]);
+  const response = await start(made.id, [made.front.id]);
+  assert.equal(response.status, 202, await response.text());
+  await turnEnded(made.id);
+  assert.deepEqual(endings(made.id, "set_brief"), ["error", "error", "error"]);
+  assert.deepEqual(briefOf(made.id), BRIEF);
+  assert.deepEqual(await sunIn(made.id), { ...sun(45), by: "assistant" });
+});
+
+test("while the assistant works the sun cannot be moved: refused with a sentence, nothing is stored, and all renders of the run have one sun", async () => {
+  const made = project();
+  await put(made.id, sun(45));
+  let letGo = () => {};
+  const held = new Promise<void>((done) => (letGo = done));
+  nextTurnCalls([["render_view", renderInput(made.front.relPath)], ["render_view", renderInput(made.back.relPath)]], async () => {
+    stubbedImages();
+    await held;
+  });
+  try {
+    const response = await start(made.id, [made.front.id, made.back.id]);
+    assert.equal(response.status, 202, await response.text());
+    const { status, body } = await put(made.id, sun(200));
+    assert.equal(status, 409);
+    assert.ok((body.error ?? "").length > 10);
+    assert.deepEqual(await sunIn(made.id), { ...sun(45), by: "user" });
+  } finally {
+    letGo();
+    await turnEnded(made.id);
+  }
+  assert.deepEqual(core.listArtifactsOfKind(made.id, "render").map((artifact) => (artifact.meta.sun as { direction: number }).direction), [45, 45]);
+  assert.equal((await put(made.id, sun(200))).status, 200, "once it has finished the sun can be moved");
 });

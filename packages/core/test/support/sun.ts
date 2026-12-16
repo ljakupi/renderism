@@ -14,6 +14,9 @@
 //   setSides(projectId, sides): Project     stored as project.sides (null until there are any)
 //   setSun(projectId, sun, by?): Project    stored as project.sun = { ...sun, by } (null until there is
 //     one); `by` is "user" unless the assistant chose it. Needs project.sides.
+//     Sides written anew may count from another zero: the sun keeps its place on the building, told by the
+//     sides or the views both have in common. Having neither is refused while there is a sun. `north` left
+//     out keeps what is known of it.
 //     Both refuse what is not valid, with a sentence and nothing stored, and tell open pages (project.updated).
 //   sunName(sun, sides): string             the sun against the building, as the user reads it: how high,
 //     the light, the side it comes from, or both sides when it stands midway between two. Compass names

@@ -73,7 +73,7 @@ test("sides that do not fit together are refused and nothing is stored: none at 
   for (const refused of [
     { ...good, sides: [], cameras: [] }, { ...good, sides: [...SIDES, SIDES[0]!] }, { ...good, cameras: [{ ...camera, shows: ["river side"] }] },
     { ...good, cameras: [{ ...camera, view: "inputs/none.jpg" }] }, { ...good, cameras: [{ ...camera, looks: 400 }] },
-  ]) assert.throws(() => api.setSides(id, refused), undefined, JSON.stringify(refused));
+  ]) assert.throws(() => api.setSides(id, refused), (error: Error) => error.message.trim().length > 10, JSON.stringify(refused));
   assert.equal(storedIn(core, id).sides, null);
 });
 

@@ -6,7 +6,9 @@
 //     shows the assistant's choice. Once the user has set the sun, the assistant's `sun` changes nothing:
 //     the rest of the brief is saved, and the answer says that the sun is the user's. What does not fit is
 //     answered as an error it can correct.
-//   Writing the sides anew never moves the sun to another side of the building.
+//   Writing the sides anew never moves the sun, the user's or the assistant's, to another side of the
+//     building. Left out, `north` is kept. Sides without a name or a view in common with the ones before
+//     are refused while a sun is set.
 //   <project_state> holds sunName of the sun and whether the user or the assistant chose it, and on a
 //     line about the sun the names of viewsWithOtherSun, when there are any.
 //   The check (#112) is told sunInView(...) of the sun the render was made with, not the one of now.
@@ -110,6 +112,83 @@ test("writing the view map anew with another zero does not move the user's sun t
   const now = storedIn(core, made.id);
   assert.match(api.sunName(now.sun!, now.sides!), /street side/);
   assert.match(api.sunInView(now.sun!, now.sides!, made.front), /street side is lit/);
+});
+
+/** The same building and cameras with every angle given from a zero half a turn round. */
+const turnedRound = ({ sides, cameras }: BuildingSides) => ({
+  sides: sides.map((side) => ({ ...side, faces: (side.faces + 180) % 360 })), cameras: cameras.map((camera) => ({ ...camera, looks: (camera.looks + 180) % 360 })),
+});
+
+for (const by of ["assistant", "user"] as const) {
+  test(`sides written anew from another zero are saved, and the sun the ${by} chose keeps its place on the building and in each view`, async () => {
+    const made = project();
+    api.setSides(made.id, made.sides);
+    api.setSun(made.id, sun(45), by);
+    const { failed, text } = await call(made.id, "set_brief", { sides: turnedRound(made.sides) });
+    assert.equal(failed, false, text);
+    const now = storedIn(core, made.id);
+    assert.equal(now.sun!.by, by);
+    for (const each of [made.front, made.back, made.corner]) assert.equal(api.sunInView(now.sun!, now.sides!, each), api.sunInView(sun(45), made.sides, each));
+  });
+}
+
+test("north is kept when the sides are written anew without it, and still lies on the same side of the building", async () => {
+  for (const write of [({ sides, cameras }: BuildingSides) => ({ sides, cameras }), turnedRound]) {
+    const made = project();
+    const known = { ...made.sides, north: 180 }; // the garden is to the north
+    api.setSides(made.id, known);
+    api.setSun(made.id, sun(0));
+    const { failed, text } = await call(made.id, "set_brief", { sides: write(made.sides) });
+    assert.equal(failed, false, text);
+    const now = storedIn(core, made.id);
+    assert.notEqual(now.sides!.north, null);
+    assert.match(api.sunName(now.sun!, now.sides!), /\bsouth\b/i);
+    assert.match(api.sunName(now.sun!, now.sides!), /street side/);
+  }
+});
+
+test("a sun given together with the sides is meant in the angles of that call, also when they count from another zero than before", async () => {
+  const made = project();
+  api.setSides(made.id, made.sides);
+  const { failed, text } = await call(made.id, "set_brief", { sides: turnedRound(made.sides), sun: sun(180) });
+  assert.equal(failed, false, text);
+  const now = storedIn(core, made.id);
+  assert.match(api.sunInView(now.sun!, now.sides!, made.front), /street side is lit/, "180 is where the street side faces in this call");
+});
+
+test("sides that were all renamed keep the sun in its place by the views they have in common", async () => {
+  const made = project();
+  api.setSides(made.id, made.sides);
+  api.setSun(made.id, sun(45));
+  const other = (name: string) => `new ${name}`;
+  const { sides, cameras } = turnedRound(made.sides);
+  const { failed, text } = await call(made.id, "set_brief", {
+    sides: { sides: sides.map((side) => ({ ...side, name: other(side.name) })), cameras: cameras.map((camera) => ({ ...camera, shows: camera.shows.map(other) })) },
+  });
+  assert.equal(failed, false, text);
+  const now = storedIn(core, made.id);
+  const said = api.sunInView(now.sun!, now.sides!, made.front);
+  assert.match(said, /new street side is lit/);
+  assert.match(said, /\bleft\b/);
+});
+
+test("sides that share no name and no view with the ones before are refused while a sun is set, and nothing is stored; without a sun they are saved", async () => {
+  const made = project();
+  api.setSides(made.id, { ...made.sides, cameras: made.sides.cameras.slice(0, 1) });
+  const strange = { sides: [{ name: "river side", faces: 0 }, { name: "hill side", faces: 180 }], cameras: [{ view: made.back.relPath, looks: 180, shows: ["river side"] }] };
+  for (const by of ["assistant", "user"] as const) {
+    api.setSun(made.id, sun(45), by);
+    const before = storedIn(core, made.id);
+    const { failed, text } = await call(made.id, "set_brief", { sides: strange, look: "Another look." });
+    assert.equal(failed, true, text);
+    const now = storedIn(core, made.id);
+    assert.deepEqual([now.sides, now.sun, now.briefLook], [before.sides, before.sun, before.briefLook]);
+  }
+  const free = project();
+  api.setSides(free.id, { ...free.sides, cameras: [] });
+  const { failed, text } = await call(free.id, "set_brief", { sides: { sides: strange.sides, cameras: [] } });
+  assert.equal(failed, false, text);
+  assert.deepEqual(storedIn(core, free.id).sides!.sides, strange.sides);
 });
 
 test("the project state tells the assistant the sun, who chose it, and which views were rendered with another", async () => {

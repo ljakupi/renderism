@@ -7,6 +7,7 @@
 // "Render ..." that states the price. What is changed is saved by itself.
 import type { APIRequestContext, Page } from "@playwright/test";
 import { estimateFrom } from "@renderism/core/estimates";
+import { HIGHEST_SUN, SUN_STEP } from "../lib/sun.ts";
 import { expect, seedProject, test, waitForRenders } from "./support/harness.ts";
 
 type Sun = { direction: number; height: number; light: string; by?: string };
@@ -81,4 +82,23 @@ test("sun: for one view the price is that of one view, and only that view gets a
   const renders = (await stateOf(request, project.id)).artifacts.filter((artifact) => artifact.kind === "render");
   expect(renders.filter((render) => render.meta.source === above.relPath)).toHaveLength(2);
   expect(renders).toHaveLength(3);
+});
+
+test("sun: the keys stop at both ends of the height", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Height of the sun", views: ["street-side.jpg"], renders: true });
+  const put = await request.put(`/api/projects/${project.id}/sun`, { data: { direction: 120, height: 30, light: "clear" } });
+  expect(put.status(), "the sun is set").toBe(200);
+  await openSun(page, project.url);
+  const height = region(page).getByRole("slider", { name: /height/i });
+  const stored = async () => (await stateOf(request, project.id)).project.sun?.height;
+  // On a cold dev server a key can be pressed before the page answers: press until it is stored.
+  await expect(async () => {
+    await height.press("End");
+    await expect.poll(stored, { timeout: 2_000 }).toBe(HIGHEST_SUN);
+  }).toPass({ timeout: 60_000 });
+  // One step beyond the end and one back: a step that was counted beyond the end would leave it there.
+  for (const [end, beyond, back, expected] of [["End", "ArrowUp", "ArrowDown", HIGHEST_SUN - SUN_STEP], ["Home", "ArrowDown", "ArrowUp", SUN_STEP]] as const) {
+    for (const key of [end, beyond, back]) await height.press(key);
+    await expect.poll(stored).toBe(expected);
+  }
 });
