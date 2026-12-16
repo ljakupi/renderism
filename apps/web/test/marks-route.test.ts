@@ -98,3 +98,38 @@ test("an open page takes the marks another page saved", async () => {
   stop();
   assert.deepEqual((state as unknown as State).marks.map(drawn), [PATH]);
 });
+
+test("an open page knows the views to render again from the events alone: after a mark changed, and after each affected view was rendered again", async () => {
+  const { id, street, above } = project();
+  render.registerRenderJobs({ generate: async () => ({ png: await sharp(picture).png().toBuffer(), seconds: 1, usage: null }) });
+  for (const view of [street, above]) await render.renderView(id, { source: view.relPath });
+  let page = JSON.parse(JSON.stringify({ ...projectState(core.requireProject(id)), streaming: {}, connected: true })) as ReturnType<typeof reduce>;
+  const stop = core.subscribe(id, (event) => void (page = reduce(page, JSON.parse(JSON.stringify(event)) as typeof event)));
+  const again = () => (page as unknown as State).renderAgain;
+  const confirmList = () => {
+    const alsoIn = [{ view: above.relPath, shape: "line" as const, points: [[0.17, 0.91], [0.46, 0.57]] as [number, number][] }];
+    marks.confirmRequestedChanges(marks.setRequestedChanges(id, [{ marks: ["path"], what: "a stone path", alsoIn }]).id);
+  };
+  try {
+    assert.deepEqual(again(), []);
+    await put(street.id, { marks: [PATH] });
+    assert.deepEqual(again(), [street.id], "a new mark: the view it is on");
+    confirmList();
+    assert.deepEqual(again(), [street.id, above.id], "the list places it in both");
+    const { relPath: first } = await render.renderView(id, { source: street.relPath });
+    assert.deepEqual(again(), [above.id], "the street side was rendered again");
+    await render.renderView(id, { source: above.relPath });
+    assert.deepEqual(again(), []);
+
+    await put(street.id, { marks: [{ ...PATH, note: "gravel" }] });
+    assert.deepEqual(again(), [street.id, above.id], "the mark changed");
+    await put(street.id, { marks: [PATH] });
+    assert.deepEqual(again(), [], "and was put back");
+    const older = core.listArtifactsOfKind(id, "render").filter((each) => each.meta.source === street.relPath && each.relPath !== first)[0]!;
+    render.setFinalRender(id, older.relPath);
+    assert.deepEqual(again(), [street.id], "the version chosen instead was made without the path");
+    assert.deepEqual(again(), (await stateOf(id)).renderAgain, "as a page opened now is told");
+  } finally {
+    stop();
+  }
+});

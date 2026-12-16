@@ -250,6 +250,32 @@ for (const [what, change] of [
   });
 }
 
+test("undone to exactly the marks that were confirmed, the confirmed list holds again; a list that was never confirmed, or was replaced meanwhile, does not", () => {
+  const { id, street, above, list } = markedProject();
+  const confirmed = () => marks.requestedChanges(id)?.confirmed;
+  const { id: listId } = marks.setRequestedChanges(id, list);
+  marks.setViewMarks(street.id, [PATH]);
+  marks.setViewMarks(street.id, [PATH, SHED]);
+  assert.equal(confirmed(), false, "no yes was given yet");
+
+  marks.confirmRequestedChanges(listId);
+  for (const other of [[{ ...PATH, note: "gravel" }, SHED], [SHED], [PATH, SHED, DOOR], []]) {
+    marks.setViewMarks(street.id, other);
+    assert.equal(confirmed(), false);
+    marks.setViewMarks(street.id, [PATH, SHED]);
+    assert.equal(confirmed(), true, "everything the user said yes to is as it was");
+  }
+  marks.setViewMarks(street.id, [PATH, { ...SHED, points: [[0.7, 0.5], [0.8, 0.5], [0.78, 0.67]] }]);
+  assert.equal(confirmed(), false, "almost back is not back");
+  marks.setViewMarks(street.id, [PATH, SHED]);
+  marks.setViewMarks(above.id, [{ ...LAMP, kind: "remove" }]);
+  assert.equal(confirmed(), false, "a mark of another view counts as well");
+
+  marks.setRequestedChanges(id, list);
+  marks.setViewMarks(above.id, [LAMP]);
+  assert.equal(confirmed(), false, "the yes was to the list before");
+});
+
 test("with the last mark deleted there is no list any more", () => {
   const { id, street, above, list } = markedProject();
   marks.confirmRequestedChanges(marks.setRequestedChanges(id, list).id);

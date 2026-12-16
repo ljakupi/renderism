@@ -20,7 +20,8 @@
 //     A change's `places` hold its marks (their view, shape and points) and everything in `alsoIn`.
 //   confirmRequestedChanges(listId): RequestedChanges        the user's yes to exactly that list; refused
 //     when the list was replaced or the marks have changed since it was made.
-//     A list is no longer confirmed once a mark is added, changed or deleted.
+//     The yes is to the list made from exactly these marks: while a mark was added, changed or deleted
+//     since, it does not hold. With every mark back as it was (undone), and the same list, it holds again.
 //   viewsToRenderAgain(projectId): View[]   the included views whose render (chosenRender) was made with
 //     other requested changes than the marks and the list ask for now, in the order of the shot list. A
 //     mark that was changed or deleted counts in every view its change was placed in, at once, also

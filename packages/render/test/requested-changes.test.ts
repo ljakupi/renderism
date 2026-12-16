@@ -258,6 +258,38 @@ test("rendering with marks leaves the uploaded files byte for byte unchanged and
   assert.deepEqual(core.listArtifacts(id).map((artifact) => artifact.relPath), [relPath]);
 });
 
+test("a box drawn in any direction is asked for and marked in the guide as the same box", async () => {
+  const requests = imageModel();
+  const { id, street } = await project();
+  const [left, top, right, bottom] = [0.42, 0.27, 0.58, 0.39];
+  for (const points of [[[left, top], [right, bottom]], [[right, bottom], [left, top]], [[left, bottom], [right, top]], [[right, top], [left, bottom]]] as Point[][]) {
+    marks.setViewMarks(street.id, [mark("door", "box", points, { kind: "change" })]);
+    marks.confirmRequestedChanges(marks.setRequestedChanges(id, [{ marks: ["door"], what: WHAT.door }]).id);
+    await renderView(id, { source: street.relPath });
+    const sent = requests.at(-1)!;
+    assert.equal(lineOf(textsOf(sent)[0]!, WHAT.door), lineOf(textsOf(requests[0]!)[0]!, WHAT.door), `drawn from ${points[0]} to ${points[1]}`);
+    const [view, guide] = imagesOf(sent);
+    await assertGuide(view!, guide!, [[left, top], [right, top], [right, bottom], [left, bottom]], [[0.2, 0.2], [0.8, 0.6]]);
+  }
+});
+
+test("a correction keeps to the geometry of IMAGE 1 but for the requested changes, and where none is seen its text is as before", async () => {
+  const requests = imageModel();
+  const made = await markedProject();
+  made.confirm();
+  const fixOf = async (source: string) => {
+    const { relPath } = await renderView(made.id, { source });
+    await renderView(made.id, { source, samples: [{ from: relPath, box: [0.1, 0.1, 0.5, 0.5], what: "facade plaster" }], fix: { render: relPath, problems: "The canopy is missing." } });
+    return textsOf(requests.at(-1)!).at(-1)!;
+  };
+  const fix = await fixOf(made.street.relPath);
+  assert.ok(fix.includes("The canopy is missing."));
+  const geometry = fix.split(/(?<=[.:])\s/).filter((sentence) => /geometry/i.test(sentence));
+  assert.ok(geometry.length > 0, "the geometry is still that of the view");
+  for (const sentence of geometry) assert.match(sentence, /requested changes/i, "with the requested changes excepted in the same sentence");
+  assert.equal(await fixOf(made.garden.relPath), before.full.at(-1), "no change is seen from the garden");
+});
+
 // --- Nothing is rendered before the list is confirmed ---------------------------------------------
 
 for (const [what, arrange] of [

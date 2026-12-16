@@ -3,6 +3,8 @@
 // drawing looks, and that it works with mouse, pen and touch, is reviewed in the running app.
 //
 // What these tests find in the page:
+// - The address of a view opened for drawing opens it again after a reload; with a view in it that is
+//   not in the project it opens Model with the views.
 // - Model has a control "Draw on <view's name>" for each view. It opens the view in the canvas (the
 //   page's main region) as an image whose name holds the view's name, filled by the picture.
 // - There, the tools "Line", "Loop", "Box" and "Point": a line and a loop are drawn by dragging. What was
@@ -121,4 +123,20 @@ test("a mark changed after rendering: the app offers to render the affected view
   expect(asked).toMatch(/street side/i);
   expect(asked, "the other view is not affected").not.toMatch(/from above/i);
   await request.delete(`/api/projects/${project.id}/chat`);
+});
+
+test("the address of a drawing: a reload opens the same view for drawing, and for a view that is not there Model is shown as usual", async ({ page, request }) => {
+  const project = await seedProject(request, { title: "Address of a drawing", views: ["street-side.jpg", "from-above.jpg"] });
+  await drawOn(page, project.url, "from above");
+  const lineTool = control(page.locator("body"), /^line\b/i);
+  await page.reload();
+  await expect(lineTool).toBeVisible();
+  await expect(pictureOf(page, /from above/i)).toBeVisible();
+
+  const { inputs, views } = (await (await request.get(`/api/projects/${project.id}/state`)).json()) as { inputs: { id: string }[]; views: { id: string }[] };
+  const gone = [...inputs, ...views].reduce((address, { id }) => address.replace(id, "00000000-0000-4000-8000-000000000000"), page.url());
+  expect(gone, "the address names the view").not.toBe(page.url());
+  await page.goto(gone);
+  for (const name of [/^draw on street side/i, /^draw on from above/i]) await expect(control(main(page), name)).toBeVisible();
+  await expect(lineTool).toHaveCount(0);
 });
