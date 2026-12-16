@@ -58,8 +58,9 @@ const seen = async (path: string, part?: Box) => {
  * The project's tools, bound to one project and one run, by name. Every tool goes through the
  * app's job queue or database, so the UI sees the same thing the agent does. With `turnId` (the
  * user's message that started the turn), what the tools spend is charged to that request.
+ * `briefStays`: the turn may not save the brief (one about a single view), so no tool asks for it.
  */
-export function projectTools(projectId: string, signal: AbortSignal, turnId?: string) {
+export function projectTools(projectId: string, signal: AbortSignal, turnId?: string, briefStays = false) {
   const sceneInfoTool = tool(
     "scene_info",
     "List what is in the project's 3D scene: objects with type, location and dimensions (metres), overall bounds, cameras, lights, materials and collections. Read-only. Use it before changing a scene you have not looked at this turn.",
@@ -307,7 +308,7 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
     },
     async ({ elements }) => {
       try {
-        return { content: [text(await compareElements(projectId, elements, signal))] };
+        return { content: [text(await compareElements(projectId, elements, signal, briefStays))] };
       } catch (error) {
         return failure(error);
       }
@@ -366,11 +367,11 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
 }
 
 /** The project's tools as the in-process server the agent connects to. */
-export function createProjectTools(projectId: string, signal: AbortSignal, turnId?: string) {
+export function createProjectTools(projectId: string, signal: AbortSignal, turnId?: string, briefStays = false) {
   return createSdkMcpServer({
     name: SERVER_NAME,
     version: "0.1.0",
     alwaysLoad: true, // thirteen tools: keep them in the prompt instead of behind tool search
-    tools: Object.values(projectTools(projectId, signal, turnId)),
+    tools: Object.values(projectTools(projectId, signal, turnId, briefStays)),
   });
 }

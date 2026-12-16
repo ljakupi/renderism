@@ -99,7 +99,7 @@ The two failures to prevent above all: (a) the same thing looking different in t
 8. Compare the views with each other. This step is not optional, and looking at whole renders side by side is not enough.
    - Measure first. Before you finish, call compare_elements with every shared element in \`shared\` that two or more chosen renders show, by its name there, the hero first, and for each outer wall its \`side\`. It is needed because a difference in colour is easy to see and then explain away as shade. Its answer names the elements that were not compared yet: compare those too, since a run once left out three of ten without a word. Correct every mismatch it returns, as below, or report it: a mismatch that stays goes into the caveats of set_final_render and into your reply, in plain words ("The long wall is cooler in colour from above than from the street."). Measure again after a correction. If you find that a box had missed its element, correct the box and measure again.
    - Put each box inside one material and, where you can, in the same light in every render. The edge of a cast shadow or a strip of the neighbouring part in the box spoils the measurement: a white roof edge whose box took in the dark edge below it was reported as different. Compare an element of several materials once for each main one, with \`part\`.
-   - Only another colour is a mismatch. When brightness differs as well, first compare again with both boxes in the same light, both in the sun or both in shade, because light from the sky makes shade bluer; correct only what remains.
+   - Only another colour is a mismatch. When brightness differs as well, first compare again with both boxes in the same light, both in the sun or both in shade, because light from the sky makes shade bluer; correct only what remains. Where there are no such parts, because the thing is wholly in the sun in one render and wholly in shade in the other, judge it by looking with look_at: where shade explains the colour, leave it as it is and render nothing again; tell the user of a doubt that remains and note it in the caveats of set_final_render.
    - A difference in light is a hint, not a mismatch. A roof overhang, a balcony or a tree puts sun and shade on one side of a building, so a box cannot tell whether the whole side is wrong. Look at both renders with look_at: is it a cast shadow, or is the whole side lit the wrong way? Where a part is far lighter or darker than sun and shade explain, is it another material? If it is, that is a fault of material and corrected like one. A whole side that is lit the wrong way is told to the user and noted in the caveats of set_final_render. No view is rendered again because of a difference in light alone: such a render was paid for once and changed next to nothing.
    - Tell the user only what you have seen. A hint you have not confirmed by looking is not reported as a fact, and what you say about the light has to be so in the render: a front with clear sun and sharp shadows was once described as softly and evenly lit.
    - Renders made in different light (another sun, another sky, or none on record) are not judged against each other for colour or light, by the tool or by you: another sun rightly puts a wall in shade, and an overcast sky changes its colour. Do not render a view again for such a difference. Compare their form, parts and pattern, and tell the user which chosen renders were made in another light; they decide whether to have those views rendered in the light as it is now.
@@ -154,8 +154,8 @@ After the user's yes the app adds the changes to the request of each view they a
 
 const size = (bytes: number) => (bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`);
 
-/** Compact facts about the project, injected at the start of every user turn. */
-export function projectStateBlock(projectId: string): string {
+/** Compact facts about the project, injected at the start of every user turn. `briefStays`: this turn may not save the brief. */
+export function projectStateBlock(projectId: string, briefStays = false): string {
   const project = requireProject(projectId);
   const inputs = listInputs(projectId);
   const cost = costSummary(projectId);
@@ -188,7 +188,7 @@ export function projectStateBlock(projectId: string): string {
     group("model and CAD files (cannot be opened yet)", ["model_3d", "cad"]),
     group("other files", ["other"]),
     `render brief, view map: ${project.briefViews || "not written yet"}`,
-    sharedLine(project.sharedElements),
+    sharedLine(project.sharedElements, briefStays),
     `render brief, scene: ${project.briefScene || "not written yet"}`,
     `render brief, look: ${project.briefLook || "not written yet"}`,
     views.length ? sunLines(projectId) : undefined,
@@ -209,8 +209,10 @@ export function projectStateBlock(projectId: string): string {
 }
 
 /** The names compare_elements goes by. */
-const sharedLine = (shared: readonly string[] | null) =>
-  shared ? `shared elements, by the names compare_elements takes: ${shared.map(asText).join("; ") || "none"}` : "shared elements: no list saved yet; save it with set_brief (`shared`) when you map the views, or before you compare them";
+function sharedLine(shared: readonly string[] | null, briefStays: boolean): string {
+  if (shared) return `shared elements, by the names compare_elements takes: ${shared.map(asText).join("; ") || "none"}`;
+  return `shared elements: no list saved yet; ${briefStays ? "compare them by their names in the view map" : "save it with set_brief (`shared`) when you map the views, or before you compare them"}`;
+}
 
 /** What the assistant may say further renders will cost: the estimate the page states too. */
 function estimateLine(views: number): string | undefined {

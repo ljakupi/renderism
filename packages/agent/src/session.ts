@@ -121,11 +121,13 @@ async function consume(turn: Turn, resume: string | undefined) {
   let overCap = false;
   // Read before this turn has a row of its own, which would be the last one of the conversation.
   const sdkTotalBefore = resume ? lastSdkRunningTotal(projectId, resume) : 0;
+  // A turn about one view keeps the brief, which drives every view (onlyViewGuard).
+  const briefStays = only !== undefined && !("task" in only);
   const options: Options = {
     model: MODEL,
     effort: "high", // mapping views and comparing renders is careful visual work
     systemPrompt: SYSTEM_PROMPT,
-    mcpServers: { [SERVER_NAME]: createProjectTools(projectId, abort.signal, turnId) },
+    mcpServers: { [SERVER_NAME]: createProjectTools(projectId, abort.signal, turnId, briefStays) },
     tools: [], // no built-in tools: everything the agent does goes through the project's own tools
     allowedTools: TOOL_NAMES.map(qualified),
     settingSources: [],
@@ -146,7 +148,7 @@ async function consume(turn: Turn, resume: string | undefined) {
   let gotResult = false;
 
   try {
-    for await (const message of query({ prompt: `${projectStateBlock(projectId)}\n\n${text}`, options })) {
+    for await (const message of query({ prompt: `${projectStateBlock(projectId, briefStays)}\n\n${text}`, options })) {
       if (handle(message)) gotResult = true;
     }
   } finally {
