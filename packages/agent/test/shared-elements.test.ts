@@ -16,11 +16,14 @@
 //     view, what was compared with the one before is named again, until it is compared with the new one.
 //     A newer render of the view that has been compared stands for it as well, before it is chosen, because views are
 //     compared first and chosen after. An older version that is compared again does not take the place of a newer chosen one.
+//     A render rejected because its camera moved does not stand for its view, however new and whatever it was compared by,
+//     unless it is chosen all the same (isRejected).
 //     Renders of a view that was deleted have no say; those made from something else than an uploaded view, such as a preview
 //     of the model, count like any other.
 //     Left open: whether a newer render that was neither chosen nor compared stands for its view.
 //     Two versions of one view are not a comparison between views, so that call leaves the element named. Renders of a view
 //     the user left out of the shot list have no say: a new one does not bring an element back on the line.
+//   A call tells open pages of each render once (artifact.created), however many elements it compared.
 //   A project without a list (its brief was saved before there was one) takes any name, as before, and is
 //     compared as before. Its answer says that the list is missing: it names set_brief and `shared`, and does not
 //     claim that everything was compared.
@@ -229,6 +232,37 @@ test("an older version of a view that is compared again does not take the place 
   assert.deepEqual(await missingAfter(id, ["Wall", "Deck"], [FRONT, ISO]), ["Wall", "Deck"]);
   assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT, ISO_AGAIN]), ["Deck"]);
   assert.deepEqual(await missingAfter(id, ["Wall", "Deck"], [FRONT, ISO]), ["Deck"], "the new one was compared by the wall only");
+});
+
+test("a render rejected because its camera moved does not stand for its view, though it is newer than the chosen one and was compared", async () => {
+  const { id, front } = await project(["Wall", "Deck"]);
+  assert.deepEqual(await missingAfter(id, ["Wall", "Deck"], [FRONT, ISO]), []);
+  await tryAgain(id, front, FRONT_AGAIN);
+  core.updateArtifactMeta(core.getArtifactByPath(id, FRONT_AGAIN)!.id, { rejected: true });
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT_AGAIN, ISO]), [], "the deck was compared with the chosen render");
+  setFinalRender(id, FRONT_AGAIN);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT_AGAIN, ISO]), ["Deck"], "chosen all the same, it stands for the view");
+});
+
+test("what was compared with a rejected render only is still named as not compared", async () => {
+  const { id, front } = await project(["Wall", "Deck"]);
+  await tryAgain(id, front, FRONT_AGAIN);
+  core.updateArtifactMeta(core.getArtifactByPath(id, FRONT_AGAIN)!.id, { rejected: true });
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT_AGAIN, ISO]), ["Wall", "Deck"]);
+});
+
+test("a call that compares many elements tells open pages of each render once", async () => {
+  const { id } = await project(ELEMENTS);
+  const told: string[] = [];
+  const stop = core.subscribe(id, (event) => {
+    if (event.type === "artifact.created") told.push(event.artifact.relPath);
+  });
+  try {
+    assert.deepEqual(await missingAfter(id, ELEMENTS, [FRONT, ISO]), []);
+  } finally {
+    stop();
+  }
+  assert.deepEqual(told.sort(), [FRONT, ISO]);
 });
 
 /** A third picture that shows the wall, compared with the others, and then given a new chosen render that is not. */

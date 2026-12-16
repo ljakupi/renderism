@@ -30,6 +30,8 @@
 //     groups too, as #115 counts a render with none on record as made in another light. An element whose renders are not all
 //     of one group has in the answer that they were made in (or with) another, other or different light or sun;
 //     it is not said to match. On the line of a mismatch the files of other groups are not named either.
+//   A turn about one view may not save the brief (onlyViewGuard), so in it neither <project_state> nor the answer, also one
+//     that refuses a name, asks to save the list of shared elements with set_brief. In any other turn they do.
 //   The tool log (logs/agent-tools.jsonl) keeps the name of every element of a call, however many.
 //   The turn that renders views again with another sun may call it; the turn that only works out the sides may not.
 import { replyEnds, replyStarts, scriptTurn, turnEnds } from "./support/live-sdk.ts";
@@ -360,6 +362,40 @@ test("in the transcript the check has a description instead of its internal name
   assert.equal(ran, true, "the tool ran");
   assert.doesNotMatch(String(row.data.summary), /compare_elements/);
   assert.deepEqual(row.data.images, []);
+});
+
+/** A request to save something with set_brief, not a mention of the tool. */
+const ASKS_TO_SAVE = /\bsave\b[^.\n]*\bset_brief\b|\bset_brief\b[^.\n]*\b(first|save)\b/i;
+/** What the assistant reads in a turn: the lines of <project_state> about the shared elements, the tool's answer, and whether set_brief ran. */
+async function readInTurn(projectId: string, only?: { source: string; name: string }) {
+  let read = { state: "", answer: "", briefSaved: false };
+  scriptTurn(async function* ({ prompt, guardedCall }) {
+    const { text } = await guardedCall("compare_elements", { elements: [frontWall()] });
+    const { ran } = await guardedCall("set_brief", { shared: ["front wall"] });
+    read = { state: prompt.split("\n").filter((line) => /\bshared\b/i.test(line)).join("\n"), answer: text, briefSaved: ran };
+    yield turnEnds(0);
+  });
+  await startAgentTurn(projectId, "Compare my views", "", only).done;
+  return read;
+}
+
+test("in a turn about one view, which may not save the brief, neither the project's state nor the answer asks to save the list of shared elements", async () => {
+  const { id, street } = await project(BEIGE, BEIGE);
+  const only = { source: street, name: "Street side" };
+  const withoutList = await readInTurn(id, only);
+  assert.equal(withoutList.briefSaved, false, "the turn refuses set_brief");
+  assert.match(withoutList.answer, /front wall/);
+  assert.doesNotMatch(`${withoutList.state}\n${withoutList.answer}`, ASKS_TO_SAVE);
+  // The same in a turn about the whole project does ask for it.
+  const whole = await readInTurn(id);
+  assert.match(whole.state, ASKS_TO_SAVE);
+  assert.match(whole.answer, ASKS_TO_SAVE);
+  assert.equal(whole.briefSaved, true);
+
+  core.setSharedElements(id, ["Deck"]);
+  const otherName = await readInTurn(id, only);
+  assert.match(otherName.answer, /front wall[^]*Deck/, "the name is refused with those of the list");
+  assert.doesNotMatch(`${otherName.state}\n${otherName.answer}`, ASKS_TO_SAVE);
 });
 
 test("the tool log keeps the name of every element of a large call", async () => {
