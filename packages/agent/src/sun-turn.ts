@@ -23,7 +23,7 @@ The sides of the building and the sun are not saved yet, or not both. Look at ev
   return `<sun_control>
 views to render: ${turn.views.map(({ name, source }) => `${asText(name)} (${source})`).join(", ")}
 Render each of these views again with the sun as <project_state> gives it, and no other view. The user has seen the estimate and started this, so do not ask for approval first. The app states the sun and its light in every request; do not describe the light in view_notes.
-${empty ? `The brief has no ${empty} yet. Look at all views and write ${empty} with set_brief first, as for any project, so that every view gets the same building and look; render_view renders nothing while there is no \`scene\`. Once written, it stays for the rest of this turn.\n` : ""}A render made with another sun or light brings its old light back, so the app refuses crops and \`fix\` from one. Unless an accepted render already has this sun, render one of these views first from its source, without crops from renders and without \`fix\`, with the materials written out in view_notes as the brief has them. Once it is right, take the crops for the other views from that render. Check and choose each new render as always. Keep what is written of the scene and the look as it is; only a camera that is not saved yet is added with set_brief first.
+${empty ? `The brief has no ${empty} yet. Look at all views and write ${empty} with set_brief first, as for any project, so that every view gets the same building and look; render_view renders nothing while there is no \`scene\`. Once written, it stays for the rest of this turn.\n` : ""}A render made with another sun or light brings its old light back, so the app refuses crops and \`fix\` from one. Unless an accepted render already has this sun, render one of these views first from its source, without crops from renders and without \`fix\`, with the materials written out in view_notes as the brief has them. Once it is right, take the crops for the other views from that render. Check and choose each new render as always, and when this turn makes more than one, compare what they share with compare_elements; renders of other views that keep another light are not compared with them. Keep what is written of the scene and the look as it is; only a camera that is not saved yet is added with set_brief first.
 </sun_control>`;
 }
 
@@ -34,7 +34,7 @@ const BRIEF_PARTS: Record<SunTurn["task"], readonly string[]> = { render: ["side
 const HARMLESS: readonly ToolName[] = ["look_at", "scene_info", "request_approval", "report_progress"];
 /** The tools each of these turns may use; any other, also one added later, is refused. */
 const TOOLS: Record<SunTurn["task"], readonly ToolName[]> = {
-  render: [...HARMLESS, "set_brief", "set_requested_changes", "render_view", "check_render", "set_final_render"],
+  render: [...HARMLESS, "set_brief", "set_requested_changes", "render_view", "check_render", "compare_elements", "set_final_render"],
   sides: [...HARMLESS, "set_brief"],
 };
 

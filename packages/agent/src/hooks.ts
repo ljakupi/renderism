@@ -97,6 +97,11 @@ function onlyViewRefusal(projectId: string, toolName: string, toolInput: Record<
 /** A turn that may render one view only: its source image and its name. */
 export type OnlyView = { source: string; name: string };
 
+/** A longer input is cut in the log. */
+const LOGGED_CHARS = 4000;
+/** Logged whole: the log is where one sees that every shared element was compared, and its input says no more than that. */
+const LOGGED_WHOLE = qualified("compare_elements");
+
 /** PostToolUse: one line per tool call in the project's log, for debugging and review. */
 export function toolAudit(projectId: string): HookCallback {
   return async (input) => {
@@ -108,7 +113,7 @@ export function toolAudit(projectId: string): HookCallback {
       tool: input.tool_name,
       ok: input.hook_event_name === "PostToolUse",
       durationMs: "duration_ms" in input ? input.duration_ms : undefined,
-      input: toolInput.length > 4000 ? `${toolInput.slice(0, 4000)}…` : toolInput,
+      input: toolInput.length > LOGGED_CHARS && input.tool_name !== LOGGED_WHOLE ? `${toolInput.slice(0, LOGGED_CHARS)}…` : toolInput,
     };
     appendFileSync(resolveInProject(projectId, "logs/agent-tools.jsonl"), JSON.stringify(entry) + "\n");
     return {};

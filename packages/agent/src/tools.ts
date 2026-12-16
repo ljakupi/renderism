@@ -5,6 +5,7 @@ import { buildingSidesInput, editViews, emitEvent, listViews, MARK_SHAPES, MAX_C
 import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, framingChange, renderView, type Box, type RenderResult } from "@renderism/render";
 import { z } from "zod";
 import { checkRender, chooseCheckedRender, findingLine, type Finding } from "./check-render.ts";
+import { compareElements } from "./compare-elements.ts";
 import { askUser, proposeChanges } from "./requested-changes.ts";
 import { saveSun } from "./sun.ts";
 import { failure } from "./tool-failures.ts";
@@ -12,7 +13,7 @@ import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
 
 export const SERVER_NAME = "renderism";
 export const TOOL_NAMES = [
-  "look_at", "set_brief", "set_shot_list", "set_requested_changes", "render_view", "check_render", "set_final_render",
+  "look_at", "set_brief", "set_shot_list", "set_requested_changes", "render_view", "check_render", "compare_elements", "set_final_render",
   "scene_info", "blender_exec", "blender_preview", "request_approval", "report_progress",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -288,6 +289,29 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
     },
   );
 
+  const compareElementsTool = tool(
+    "compare_elements",
+    "Measure whether elements that several views share have the same colour and light in each chosen render (free). Takes every shared element of the view map at once, each with where it is in each render that shows it. Returns one line per element: whether it matches, and if not, which render departs and how. A difference that is only sun and shade is told apart from another colour. Form, joints and pattern are not compared; look at those yourself.",
+    {
+      elements: z.array(z.object({
+        element: z.string().trim().min(1).max(200).describe("The element's name in the view map"),
+        seen: z.array(z.object({
+          render: z.string().describe("Project-relative path of the render, as render_view returned it"),
+          box: box.describe("The part that shows the element, as [left, top, right, bottom] in fractions of this render, 0 to 1. Keep it well inside one material: no window, edge, or neighbouring surface, and no shadow cast by something else. The same patch of the element in every render where you can"),
+          side: z.string().optional().describe("For an outer wall of the building: which side it is, by its name in the saved `sides`. The app then also checks that the side is not sunlit in one render and in shade in another. Leave it out for everything else"),
+        })).min(2).max(20).describe("Every chosen render that shows it, each once, the hero first: when two differ, the later one is said to depart"),
+      })).min(1).max(60),
+    },
+    async ({ elements }) => {
+      try {
+        return { content: [text(await compareElements(projectId, elements, signal))] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    { annotations: { readOnlyHint: true } },
+  );
+
   const setFinal = tool(
     "set_final_render",
     "Mark one render as the chosen version of its view, with any remaining deviations as `caveats`. The render must have been checked with check_render, and each important finding of that check that is still in the render needs an entry in `notes`. The gallery shows the render first, with the caveats and the notes; other attempts of the same view stay available as versions.",
@@ -333,7 +357,7 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
   );
 
   return {
-    look_at: lookAt, set_brief: setBrief, set_shot_list: setShotList, set_requested_changes: setChanges, render_view: renderViewTool, check_render: checkRenderTool, set_final_render: setFinal,
+    look_at: lookAt, set_brief: setBrief, set_shot_list: setShotList, set_requested_changes: setChanges, render_view: renderViewTool, check_render: checkRenderTool, compare_elements: compareElementsTool, set_final_render: setFinal,
     scene_info: sceneInfoTool, blender_exec: blenderExec, blender_preview: blenderPreview,
     request_approval: requestApproval, report_progress: reportProgress,
   } satisfies Record<ToolName, { name: string }>;
@@ -344,7 +368,7 @@ export function createProjectTools(projectId: string, signal: AbortSignal, turnI
   return createSdkMcpServer({
     name: SERVER_NAME,
     version: "0.1.0",
-    alwaysLoad: true, // twelve tools: keep them in the prompt instead of behind tool search
+    alwaysLoad: true, // thirteen tools: keep them in the prompt instead of behind tool search
     tools: Object.values(projectTools(projectId, signal, turnId)),
   });
 }

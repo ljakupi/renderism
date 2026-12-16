@@ -38,7 +38,8 @@ export async function findDifferences(
   });
 }
 
-function renderOf(projectId: string, relPath: string): Artifact {
+/** The render a file given by the assistant is; refused when it is none. */
+export function renderOf(projectId: string, relPath: string): Artifact {
   const render = getArtifactByPath(projectId, relPath);
   if (render?.kind === "render") return render;
   throw new FailureWithReason(`${relPath} is not a render of this project. Give the render's file exactly as render_view returned it.`,
