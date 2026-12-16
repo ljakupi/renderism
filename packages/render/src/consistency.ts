@@ -38,10 +38,13 @@ const VISIBLE_STEP = 0.01;
 
 // Lightness is compared as the darker one's share of the lighter one. It is the cube root of the light:
 // half the light is a share of 0.79, an eighth 0.5.
-/** Above this nothing is reported: the wall at 0.92 of its pixel values has 0.94, the sample building's lit and shaded sides 0.86. */
+/**
+ * Below this two regions are in different light; on one side of the building that is sun against shade. It stands
+ * between what the sample building shows on sides in the same and in different light: its front at 0.92 of its pixel
+ * values, as seen a little lighter from above, has 0.94, its lit against its shaded facade 0.86. Those are drawings:
+ * in photographs shade is darker (a third of the light is 0.69), but a difference in exposure could reach this too.
+ */
 const SAME_LIGHT = 0.9;
-/** One side of the building below this, about half the light, is in shade beside the other: shade in a photograph has a third of the light of the sun (0.69) or less, and a difference in exposure is smaller. */
-const SUN_AND_SHADE = 0.8;
 /** Below this the difference is more than sun and shade: deep shade has an eighth of the light (0.5), the wall at 0.2 of its pixel values 0.33. */
 const BEYOND_SHADE = 0.45;
 /** Near black, one step of a pixel value is a large share of the colour, so nothing is taken for darker than this (a grey of about 22 of 255). */
@@ -122,9 +125,9 @@ function isSunlit(name: string | undefined, { sun, sides }: SunAndSides): boolea
 function inOtherLight(ofOneSide: readonly Measured[], against: SunAndSides): Measured[] {
   const lightnesses = ofOneSide.map(({ lightness }) => lightness);
   const [darkest, lightest] = [Math.min(...lightnesses), Math.max(...lightnesses)];
-  if (darkest / lightest >= SUN_AND_SHADE) return [];
+  if (darkest / lightest >= SAME_LIGHT) return [];
   const sunlit = isSunlit(ofOneSide[0]?.region.side, against);
-  if (sunlit === undefined) return unlikeMost(ofOneSide, (one, two) => lightShare(one, two) >= SUN_AND_SHADE);
+  if (sunlit === undefined) return unlikeMost(ofOneSide, (one, two) => lightShare(one, two) >= SAME_LIGHT);
   return ofOneSide.filter(({ lightness }) => lightness > (darkest + lightest) / 2 !== sunlit);
 }
 
@@ -143,15 +146,15 @@ export async function compareElement(regions: readonly ElementRegion[], against:
 
   const sideOf = (region: Measured) => measured.filter((other) => other === region || oneSide(region, other));
   const wrongLight = measured.filter((region) => inOtherLight(sideOf(region), against).includes(region));
-  // What two pictures of one side differ by beyond sun and shade is told as sunlight, not as lightness.
-  const onlyLight = pairs(measured).filter(([one, two]) => !oneSide(one, two) || lightShare(one, two) >= SUN_AND_SHADE);
+  // Two pictures of one side in different light are told as sunlight, not as lightness.
+  const onlyLight = pairs(measured).some(([one, two]) => !oneSide(one, two) && lightShare(one, two) < SAME_LIGHT);
   const tooFar = unlikeMost(measured, (one, two) => oneSide(one, two) || lightShare(one, two) >= BEYOND_SHADE);
 
   const differences: ElementDifference[] = [
     ...mismatch("colour", unlikeMost(measured, sameColour)),
     ...mismatch("sunlight", wrongLight),
     ...(tooFar.length ? mismatch("lightness", tooFar)
-      : onlyLight.some(([one, two]) => lightShare(one, two) < SAME_LIGHT) ? [{ kind: "lightness" as const, mismatch: false, departs: [] }] : []),
+      : onlyLight ? [{ kind: "lightness" as const, mismatch: false, departs: [] }] : []),
   ];
   return { matches: differences.every((difference) => !difference.mismatch), differences };
 }
