@@ -58,7 +58,7 @@ export async function runScriptedTurn(projectId: string, turnId: string, signal:
   }
 
   const missing = only && "task" in only ? emptyParts(requireProject(projectId)) : [];
-  const briefToWrite = only === undefined ? { ...BRIEF, sides: sidesFor(projectId, views), sun: sunFor(projectId) }
+  const briefToWrite = only === undefined ? { ...NO_TEXT, ...BRIEF, sides: sidesFor(projectId, views), sun: sunFor(projectId) }
     : missing.length ? { ...NO_TEXT, ...Object.fromEntries(missing.map((part) => [part, BRIEF[part]])), sides: undefined, sun: undefined }
     : null;
   const brief = briefToWrite
@@ -82,7 +82,7 @@ export async function runScriptedTurn(projectId: string, turnId: string, signal:
   closeTurn(projectId, turnId, { turns: views.length + 1 });
 }
 
-const NO_TEXT = { views: undefined, scene: undefined, look: undefined };
+const NO_TEXT = { views: undefined, shared: undefined, scene: undefined, look: undefined };
 /** Made up, as the stand-in sees no picture: a building with four sides. */
 const SIDES = [{ name: "street side", faces: 0 }, { name: "driveway side", faces: 90 }, { name: "garden side", faces: 180 }, { name: "neighbour side", faces: 270 }];
 

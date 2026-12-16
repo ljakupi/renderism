@@ -320,7 +320,7 @@ function toolSummary(name: string, input: Record<string, any>, nameOf: ViewNamer
     }
     case "set_brief":
       if (input.sides && !input.scene && !input.look) return "Working out the sides of the building";
-      return input.views && !input.scene && !input.look ? "Mapping the views" : "Describing the building and the look";
+      return (input.views || input.shared) && !input.scene && !input.look ? "Mapping the views" : "Describing the building and the look";
     case "render_view": {
       const view = nameOf(input.source) ?? input.label;
       return `${input.fix ? "Correcting the render" : "Rendering"}${view ? `: ${view}` : ""}`;

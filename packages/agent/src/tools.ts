@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
-import { buildingSidesInput, editViews, emitEvent, listViews, MARK_SHAPES, MAX_CHANGE_WORDS, resolveInProject, sunInput, updateProject, VIEW_GROUPS, viewName } from "@renderism/core";
+import { buildingSidesInput, editViews, emitEvent, listViews, MARK_SHAPES, MAX_CHANGE_WORDS, resolveInProject, setSharedElements, sharedElementsInput, sunInput, updateProject, VIEW_GROUPS, viewName } from "@renderism/core";
 import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, framingChange, renderView, type Box, type RenderResult } from "@renderism/render";
 import { z } from "zod";
 import { checkRender, chooseCheckedRender, findingLine, type Finding } from "./check-render.ts";
@@ -152,22 +152,24 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
 
   const setBrief = tool(
     "set_brief",
-    "Save the project's render brief, which the user sees in the app. `views`: the view map (where each camera stands, and every element that more than one view shows, with where it is in each frame). `scene`: the building and its site, element by element, with one definite appearance each. `look`: the photographic style. `sides`: the same map as data, the sides of the building and the cameras, which the sun is set against. `sun`: the one sun of the project as you read it from the views, against those sides, with `why`; the app states it in every request in the terms of that view, and the user sees it with your explanation. Once the user has chosen the light, the light stays theirs. `scene` and `look` are added to every render prompt, which is what keeps the views consistent; `views` is your own reference for writing view notes and choosing reference crops. Pass only the parts you want to replace; the others are kept.",
+    "Save the project's render brief, which the user sees in the app. `views`: the view map (where each camera stands, and every element that more than one view shows, with where it is in each frame). `shared`: the names of those elements as a list, which compare_elements goes by. `scene`: the building and its site, element by element, with one definite appearance each. `look`: the photographic style. `sides`: the same map as data, the sides of the building and the cameras, which the sun is set against. `sun`: the one sun of the project as you read it from the views, against those sides, with `why`; the app states it in every request in the terms of that view, and the user sees it with your explanation. Once the user has chosen the light, the light stays theirs. `scene` and `look` are added to every render prompt, which is what keeps the views consistent; `views` is your own reference for writing view notes and choosing reference crops. Pass only the parts you want to replace; the others are kept.",
     {
       views: z.string().max(6000).optional().describe("The view map: one line per camera, then one line per shared element"),
+      shared: sharedElementsInput.optional().describe("The name of every element that more than one view shows, once each and exactly as the view map names it, e.g. 'Roof slab with white fascia'. Replaces the whole list; left out, the list stays"),
       scene: z.string().max(6000).optional().describe("The building, its site and everything on it, element by element"),
       look: z.string().max(4000).optional().describe("The photographic look shared by all renders. Where the sun stands is not part of it: that is `sun`"),
       sides: buildingSidesInput.optional().describe("Angles in degrees, 0 up to 360, clockwise as seen from above, all from one zero of your choice: take the main side as 0. `sides`: each side's short name as the user would say it ('street side') and where it `faces`, outwards from the building. For one apartment, its own sides. `cameras`: for every view, its file, the direction the camera `looks` (at a side that faces 0 it looks 180; standing inside and looking out of it, 0), and the sides it `shows`: outside, those in the picture; inside, those whose windows are in the picture. A view you leave out keeps the camera it has. `north`: only when the user has said where north is; leave it out otherwise."),
       sun: sunInput.optional().describe("`direction`: where the sun stands, from the same zero as `sides` (a sun straight before the side that faces 0 is 0). `height`: degrees above the horizon, 0 to 90 (evening 10, summer noon 60). `light`: clear, soft (haze, softer shadows) or overcast. `why`: for the user, one or two plain sentences, about 150 characters and never more than 300, on what you saw that shows where the sun stands, such as where a shadow falls or which face is lightest; say so when the views do not show it and what you went by instead"),
     },
-    async ({ views, scene, look, sides, sun }) => {
+    async ({ views, shared, scene, look, sides, sun }) => {
       try {
-        if (views === undefined && scene === undefined && look === undefined && !sides && !sun) throw new Error("pass views, scene, look, sides, sun or any combination");
+        if (views === undefined && !shared && scene === undefined && look === undefined && !sides && !sun) throw new Error("pass views, shared, scene, look, sides, sun or any combination");
         const told = saveSun(projectId, { sides, sun });
+        if (shared) setSharedElements(projectId, shared);
         const project = updateProject(projectId, {
           ...(views === undefined ? {} : { briefViews: views }), ...(scene === undefined ? {} : { briefScene: scene }), ...(look === undefined ? {} : { briefLook: look }),
         });
-        return { content: [text(`Brief saved (view map ${project.briefViews.length} characters, scene ${project.briefScene.length}, look ${project.briefLook.length}).${told ? ` ${told}` : ""}`)] };
+        return { content: [text(`Brief saved (view map ${project.briefViews.length} characters, scene ${project.briefScene.length}, look ${project.briefLook.length}${shared ? `, ${shared.length} shared elements listed` : ""}).${told ? ` ${told}` : ""}`)] };
       } catch (error) {
         return failure(error);
       }
@@ -291,16 +293,17 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
 
   const compareElementsTool = tool(
     "compare_elements",
-    "Measure whether elements that several views share have the same colour and light in each chosen render (free). Takes every shared element of the view map at once, each with where it is in each render that shows it. Returns one line per element: whether it matches, and if not, which render departs and how. A difference that is only sun and shade is told apart from another colour. Renders made with another sun or sky are not judged against each other. Form, joints and pattern are not compared; look at those yourself.",
+    "Measure whether elements that several views share have the same colour and light in each chosen render (free). Takes every shared element at once, by its name in the saved list, each with where it is in each render that shows it. Returns one line per element: another colour is a mismatch, and which render departs; a difference in light alone is something to look at. It also names the shared elements that were not compared yet, in this call or an earlier one, between the renders that now stand for their views. Renders made with another sun or sky are not judged against each other. Form, joints and pattern are not compared; look at those yourself.",
     {
       elements: z.array(z.object({
-        element: z.string().trim().min(1).max(200).describe("The element's name in the view map"),
+        element: z.string().trim().min(1).max(200).describe("The element's name in the saved list of shared elements"),
+        part: z.string().trim().min(1).max(100).optional().describe("For an element of several materials: which material or piece this entry compares, e.g. 'timber strip'. Give the element once for each of its main materials"),
         seen: z.array(z.object({
           render: z.string().describe("Project-relative path of the render, as render_view returned it"),
-          box: box.describe("The part that shows the element, as [left, top, right, bottom] in fractions of this render, 0 to 1. Keep it well inside one material: no window, edge, or neighbouring surface, and no shadow cast by something else. The same patch of the element in every render where you can"),
-          side: z.string().optional().describe("For an outer wall of the building: which side it is, by its name in the saved `sides`. The app then also checks that the side is not sunlit in one render and in shade in another. Leave it out for everything else"),
+          box: box.describe("The part that shows the element, as [left, top, right, bottom] in fractions of this render, 0 to 1. Keep it well inside one material: a window, an edge or a neighbouring part in the box spoils the measurement, and so does the edge of a cast shadow. Where you can, choose parts in the same light in every render, all in the sun or all in shade, and the same patch of the element"),
+          side: z.string().optional().describe("For an outer wall of the building: which side it is, by its name in the saved `sides`. The app then also tells when the side is in the sun in one render and in shade in another, and which of them the sun does not explain. Leave it out for everything else"),
         })).min(2).max(20).describe("Every chosen render that shows it, each once, the hero first: when two differ, the later one is said to depart"),
-      })).min(1).max(60),
+      })).min(1).max(100),
     },
     async ({ elements }) => {
       try {
@@ -309,7 +312,6 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
         return failure(error);
       }
     },
-    { annotations: { readOnlyHint: true } },
   );
 
   const setFinal = tool(
