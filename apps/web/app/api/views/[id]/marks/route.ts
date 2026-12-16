@@ -1,4 +1,4 @@
-import { getView, MarksError, parseMarks, setViewMarks } from "@renderism/core";
+import { getView, marksRevision, MarksError, parseMarks, setViewMarks } from "@renderism/core";
 import { z } from "zod";
 import { HttpError, route, type IdParams } from "@/lib/server";
 
@@ -10,7 +10,9 @@ export const PUT = route<IdParams>(async (request, { params }) => {
   const { marks } = body.parse(await request.json());
   if (!getView(id)) throw new HttpError(404, "That view is not in the project any more. Reload the page to see the current list.");
   try {
-    return Response.json({ marks: setViewMarks(id, parseMarks(marks)) });
+    const saved = setViewMarks(id, parseMarks(marks));
+    // Read before anything else can be stored, so it is the number of exactly this save.
+    return Response.json({ marks: saved, revision: marksRevision() });
   } catch (error) {
     if (error instanceof MarksError) throw new HttpError(400, error.message);
     throw error;

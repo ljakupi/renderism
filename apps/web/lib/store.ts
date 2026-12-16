@@ -66,6 +66,7 @@ export function reduce(state: ViewState, action: Action): ViewState {
         inputs: keepRecords(state.inputs, action.state.inputs),
         views: keepRecords(state.views, action.state.views),
         marks: keepRecords(state.marks, action.state.marks),
+        marksRevision: action.state.marksRevision,
         requestedChanges: keep(state.requestedChanges, action.state.requestedChanges),
         renderAgain: keep(state.renderAgain, action.state.renderAgain),
         messages: keepRecords(state.messages, action.state.messages),
@@ -106,7 +107,7 @@ export function reduce(state: ViewState, action: Action): ViewState {
       // The marks of a view that left the list went with it.
       return withRenderAgain({ ...state, views: action.views, marks: keepRecords(state.marks, state.marks.filter((mark) => action.views.some((view) => view.id === mark.viewId))) });
     case "marks.updated":
-      return withRenderAgain({ ...state, marks: keepRecords(state.marks, action.marks), requestedChanges: keep(state.requestedChanges, action.requestedChanges) });
+      return withRenderAgain({ ...state, marks: keepRecords(state.marks, action.marks), marksRevision: action.revision ?? state.marksRevision, requestedChanges: keep(state.requestedChanges, action.requestedChanges) });
     case "cost.updated":
       return { ...state, cost: action.cost };
     case "estimates.updated":

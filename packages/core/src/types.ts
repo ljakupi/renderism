@@ -63,4 +63,5 @@ export type ProjectEvent =
   | { type: "estimates.updated"; requestHistory: RequestHistory }
   | { type: "project.updated"; project: Project }
   | { type: "views.updated"; views: View[] }
-  | { type: "marks.updated"; marks: Mark[]; requestedChanges: RequestedChanges | null };
+  /** `revision`: the number of the marks as they were stored then (`marksRevision`). */
+  | { type: "marks.updated"; marks: Mark[]; requestedChanges: RequestedChanges | null; revision?: number };

@@ -65,9 +65,16 @@ export function listMarks(projectId: string): Mark[] {
   return marks.length ? views.flatMap((view) => marks.filter((mark) => mark.viewId === view.id)) : [];
 }
 
+// One count per process, also across Next.js dev reloads. It starts at the clock, so that it is higher
+// than before after a restart, which an open page survives.
+const shared: typeof globalThis & { __renderismMarksRevision?: number } = globalThis;
+
+/** The number of the marks as they are stored now. Every save gives them a higher one, so a page can tell which of two states is newer. */
+export const marksRevision = (): number => (shared.__renderismMarksRevision ??= Date.now());
+
 /** Tell open pages every mark of the project, and the list made from them. */
 const announce = (projectId: string) =>
-  emitEvent(projectId, { type: "marks.updated", marks: listMarks(projectId), requestedChanges: requestedChanges(projectId) });
+  emitEvent(projectId, { type: "marks.updated", marks: listMarks(projectId), requestedChanges: requestedChanges(projectId), revision: marksRevision() });
 
 /** Replace the marks of one view with these, all or nothing. */
 export function setViewMarks(viewId: string, input: readonly MarkInput[]): Mark[] {
@@ -81,6 +88,7 @@ export function setViewMarks(viewId: string, input: readonly MarkInput[]): Mark[
     if (marks.some(({ id }) => elsewhere.has(id))) throw new MarksError("One of these marks belongs to another view, so they were not saved.");
     marks.forEach((mark, position) => tx.insert(schema.marks).values({ ...mark, projectId, viewId, position, points: JSON.stringify(mark.points) }).run());
   }, { behavior: "immediate" });
+  shared.__renderismMarksRevision = marksRevision() + 1;
   announce(projectId);
   return marks.map((mark) => ({ ...mark, projectId, viewId }));
 }
