@@ -291,7 +291,7 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
 
   const compareElementsTool = tool(
     "compare_elements",
-    "Measure whether elements that several views share have the same colour and light in each chosen render (free). Takes every shared element of the view map at once, each with where it is in each render that shows it. Returns one line per element: whether it matches, and if not, which render departs and how. A difference that is only sun and shade is told apart from another colour. Form, joints and pattern are not compared; look at those yourself.",
+    "Measure whether elements that several views share have the same colour and light in each chosen render (free). Takes every shared element of the view map at once, each with where it is in each render that shows it. Returns one line per element: whether it matches, and if not, which render departs and how. A difference that is only sun and shade is told apart from another colour. Renders made with another sun or sky are not judged against each other. Form, joints and pattern are not compared; look at those yourself.",
     {
       elements: z.array(z.object({
         element: z.string().trim().min(1).max(200).describe("The element's name in the view map"),

@@ -1,7 +1,7 @@
 // The comparison of shared elements between renders (issue #24), as the assistant asks for it and reads it.
 // What counts as a mismatch is decided by compareElement in @renderism/render.
-import { FailureWithReason, reasonOf, requireProject, sameName, type BuildingSides } from "@renderism/core";
-import { compareElement, imagePath, type Box, type ElementComparison, type ElementDifference } from "@renderism/render";
+import { FailureWithReason, reasonOf, renderSun, requireProject, sameName, sameSun, type BuildingSides, type RenderSun } from "@renderism/core";
+import { compareElement, imagePath, type Box, type ElementDifference } from "@renderism/render";
 import { asText } from "./block-text.ts";
 import { renderOf } from "./check-render.ts";
 
@@ -27,24 +27,48 @@ function checkElement(projectId: string, { element, seen }: SharedElement, known
   }
 }
 
+type Seen = SharedElement["seen"][number];
+/** Renders made with the same sun and sky. `sun`: null for those without one on record. */
+type SameLight = { sun: RenderSun | null; seen: Seen[] };
+
+/** The renders of an element by the light they were made in: another sun or sky changes colour and brightness, so only those of one group can be compared. */
+function byLight(projectId: string, seen: readonly Seen[]): SameLight[] {
+  const groups: SameLight[] = [];
+  for (const one of seen) {
+    const made = renderSun(renderOf(projectId, one.render));
+    const group = groups.find(({ sun }) => (sun && made ? sameSun(sun, made) : sun === made));
+    if (group) group.seen.push(one);
+    else groups.push({ sun: made, seen: [one] });
+  }
+  return groups;
+}
+
 /** Compare every element given and say in one line each whether its renders match, and which depart. Free: nothing is asked of a model. */
 export async function compareElements(projectId: string, elements: readonly SharedElement[], signal: AbortSignal): Promise<string> {
-  const { sun, sides } = requireProject(projectId);
-  for (const element of elements) checkElement(projectId, element, sides);
+  const project = requireProject(projectId);
+  for (const element of elements) checkElement(projectId, element, project.sides);
   const lines: string[] = [];
-  let open = false;
+  let open = false, apart = false;
   for (const shared of elements) {
-    signal.throwIfAborted();
-    const regions = shared.seen.map(({ render, box, side }) => ({ view: render, image: imagePath(projectId, render), box, side }));
-    const comparison = await compareElement(regions, { sun, sides }).catch((error: unknown) => {
-      throw new FailureWithReason(`${shared.element}: ${error instanceof Error ? error.message : String(error)}`, reasonOf(error) ?? REFUSED, { cause: error });
-    });
-    open ||= !comparison.matches;
-    lines.push(elementLine(shared, comparison));
+    const lights = byLight(projectId, shared.seen);
+    const differences: ElementDifference[] = [];
+    for (const { sun, seen } of lights.filter((light) => light.seen.length > 1)) {
+      signal.throwIfAborted();
+      const regions = seen.map(({ render, box, side }) => ({ view: render, image: imagePath(projectId, render), box, side }));
+      // Judged by the sun they were made with, also when the project's has changed since.
+      const comparison = await compareElement(regions, { sun: sun ?? project.sun, sides: project.sides }).catch((error: unknown) => {
+        throw new FailureWithReason(`${shared.element}: ${error instanceof Error ? error.message : String(error)}`, reasonOf(error) ?? REFUSED, { cause: error });
+      });
+      differences.push(...comparison.differences);
+    }
+    open ||= differences.some(({ mismatch }) => mismatch);
+    apart ||= lights.length > 1;
+    lines.push(elementLine(shared, differences, lights));
   }
-  return [...lines, open
-    ? "Put each departing part next to the same part of another render with look_at. Then correct the render that departs with render_view and compare again. What cannot be corrected goes into the `caveats` of set_final_render for that render, in plain words."
-    : "There is nothing to correct in colour or light. Form, joints, number of parts and pattern are not measured here: judge those with look_at."].join("\n");
+  if (open) lines.push("Put each departing part next to the same part of another render made in the same light with look_at. Then correct the render that departs with render_view and compare again. What cannot be corrected goes into the `caveats` of set_final_render for that render, in plain words.");
+  if (apart) lines.push("Renders made in different light (another sun or sky, or none on record) are not judged against each other, and their difference in colour or light is no reason to render one again. If they are the chosen ones, tell the user that these views were made in different light; they decide whether to have them rendered in the same one.");
+  if (!open) lines.push(`There is nothing to correct in colour or light${apart ? " among the renders that could be compared" : ""}. Form, joints, number of parts and pattern are not measured here: judge those with look_at.`);
+  return lines.join("\n");
 }
 
 const MISMATCHES: Record<ElementDifference["kind"], string> = {
@@ -53,9 +77,13 @@ const MISMATCHES: Record<ElementDifference["kind"], string> = {
   sunlight: "the same side of the building is sunlit in one render and in shade in another, and the sun cannot do both; the light is wrong",
 };
 
-function elementLine({ element, seen }: SharedElement, { differences }: ElementComparison): string {
+function elementLine({ element, seen }: SharedElement, differences: readonly ElementDifference[], lights: readonly SameLight[]): string {
   const told = differences.map(({ kind, mismatch, departs }) => (mismatch ? `mismatch, ${MISMATCHES[kind]}, in ${departs.join(", ")}` : "lighter in one render than in another, as in sun and shade"));
-  if (!told.length) return `- ${asText(element)}: matches`;
+  const open = differences.some(({ mismatch }) => mismatch);
+  if (lights.length > 1) {
+    if (!open) told.unshift(lights.some((light) => light.seen.length > 1) ? "the same colour in the renders that could be compared" : "not compared");
+    told.push("its renders were not all made in the same light, and those made in different light are not judged against each other");
+  } else if (!open) told.unshift(told.length ? "matches in colour" : "matches");
   const unnamed = differences.some(({ kind, mismatch }) => kind === "lightness" && !mismatch) && seen.some(({ side }) => side === undefined);
-  return `- ${asText(element)}: ${differences.some(({ mismatch }) => mismatch) ? "" : "matches in colour; "}${told.join("; ")}${unnamed ? ". If this is one outer wall, compare it again with its `side`: one side cannot be in the sun and in shade" : ""}`;
+  return `- ${asText(element)}: ${told.join("; ")}${unnamed ? ". If this is one outer wall, compare it again with its `side`: one side cannot be in the sun and in shade" : ""}`;
 }
