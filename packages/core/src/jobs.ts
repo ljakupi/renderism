@@ -1,8 +1,9 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "./db/client.ts";
 import { emitEvent } from "./events.ts";
 import { FailureWithReason, GENERAL_REASON, reasonOf } from "./failures.ts";
 import { newId, now } from "./ids.ts";
+import { removeProjectDir } from "./paths.ts";
 import type { Job, JobStatus } from "./types.ts";
 
 export type JobContext = {
@@ -50,9 +51,11 @@ export const listJobsOfType = (projectId: string, type: string): Job[] =>
   db().select().from(schema.jobs).where(and(eq(schema.jobs.projectId, projectId), eq(schema.jobs.type, type)))
     .orderBy(desc(schema.jobs.createdAt)).all().map(fromRow);
 
-function patch(id: string, values: Partial<typeof schema.jobs.$inferInsert>): Job {
+/** Change a job and tell the page. Undefined, and nothing done, when the job went with its deleted project. */
+function patch(id: string, values: Partial<typeof schema.jobs.$inferInsert>): Job | undefined {
   db().update(schema.jobs).set(values).where(eq(schema.jobs.id, id)).run();
-  const job = getJob(id)!;
+  const job = getJob(id);
+  if (!job) return undefined;
   emitEvent(job.projectId, { type: "job.updated", job });
   if (TERMINAL.includes(job.status)) {
     for (const resolve of state.waiters.get(id) ?? []) resolve(job);
@@ -99,6 +102,7 @@ async function execute(id: string, controller: AbortController, stop?: AbortSign
   }
   const handler = state.handlers.get(queued.type)!;
   const job = patch(id, { status: "running", startedAt: now() });
+  if (!job) return;
   let lastEmit = 0;
   try {
     const result = await handler(job, {
@@ -123,6 +127,16 @@ async function execute(id: string, controller: AbortController, stop?: AbortSign
         finishedAt: now(),
       });
     }
+  }
+  if (!getJob(id)) removeLateFiles(job.projectId);
+}
+
+/** A job's row goes only with its project: what the job wrote after the project was deleted goes too. */
+function removeLateFiles(projectId: string) {
+  try {
+    removeProjectDir(projectId);
+  } catch (error) {
+    console.error(`The folder of the deleted project ${projectId} could not be removed:`, error); // the next job runs all the same
   }
 }
 
@@ -152,4 +166,17 @@ export function cancelJob(id: string) {
   if (!job || TERMINAL.includes(job.status)) return;
   state.controllers.get(id)?.abort();
   if (job.status === "queued") patch(id, { status: "canceled", finishedAt: now() });
+}
+
+/**
+ * Cancel every job of a project that is about to be deleted. One that runs is told to stop, and counts
+ * as canceled at once, so that whoever waits for it is answered while its row is still there.
+ */
+export function cancelProjectJobs(projectId: string) {
+  const open = db().select({ id: schema.jobs.id }).from(schema.jobs)
+    .where(and(eq(schema.jobs.projectId, projectId), inArray(schema.jobs.status, ["queued", "running"]))).all();
+  for (const { id } of open) {
+    state.controllers.get(id)?.abort();
+    patch(id, { status: "canceled", finishedAt: now() });
+  }
 }
