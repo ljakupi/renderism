@@ -43,7 +43,7 @@ export function createProject(input: z.input<typeof projectInput>): Project {
 }
 
 type ProjectRow = typeof schema.projects.$inferSelect;
-const fromRow = (row: ProjectRow): Project => ({ ...row, sharedElements: sharedElementsFromRow(row.sharedElements), sides: sidesFromRow(row.sides), sun: sunFromRow(row.sun) });
+const fromRow = (row: ProjectRow): Project => ({ ...row, sharedElements: sharedElementsFromRow(row.sharedElements, row.id), sides: sidesFromRow(row.sides), sun: sunFromRow(row.sun) });
 
 export const listProjects = (): Project[] =>
   db().select().from(schema.projects).orderBy(desc(schema.projects.updatedAt)).all().map(fromRow);

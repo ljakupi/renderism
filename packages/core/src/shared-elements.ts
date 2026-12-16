@@ -16,5 +16,18 @@ export const sharedElementsInput = names.superRefine((given, context) => {
   if (twice !== undefined) context.addIssue({ code: "custom", message: `"${twice}" is in the list twice. Give every shared element its own name, once.` });
 });
 
-/** The list as a project's row holds it, as JSON; null while none was saved. */
-export const sharedElementsFromRow = (value: string | null): string[] | null => (value === null ? null : names.parse(JSON.parse(value)));
+const reported = new Set<string>();
+/**
+ * The list as a project's row holds it, as JSON; null while none was saved. A damaged one reads as none, because the
+ * list is only an aid and its project has to open; that is logged once for each project.
+ */
+export function sharedElementsFromRow(value: string | null, projectId: string): string[] | null {
+  if (value === null) return null;
+  try {
+    return names.parse(JSON.parse(value));
+  } catch (error) {
+    if (!reported.has(projectId)) console.error(`The list of shared elements of project ${projectId} cannot be read, so the project counts as having none. Saving the list again repairs it.`, error);
+    reported.add(projectId);
+    return null;
+  }
+}
