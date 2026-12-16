@@ -74,3 +74,12 @@ export function newSunEstimate(history: RequestHistory, views: number): RequestE
   const { lowUsd, usd, highUsd, basis } = estimateFrom(history, 1);
   return { lowUsd: lowUsd * views, usd: usd * views, highUsd: highUsd * views, basis };
 }
+
+/**
+ * The most that working out the sides of the building may cost, in whole cents. Not measured on its own:
+ * it is a part of what rendering the views takes, and a turn never spends more than its cap. The button
+ * states it, and the turn it starts is paused at it.
+ */
+export function findSidesLimit(history: RequestHistory, views: number): number {
+  return Math.round(Math.min(estimateFrom(history, views).highUsd, TURN_CAP_USD) * 100) / 100;
+}

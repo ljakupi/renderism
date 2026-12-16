@@ -1,7 +1,7 @@
 import { addMessage, closeTurn, emitEvent, isImageInput, listInputs, listMarks, listViews, MAX_CHANGE_WORDS, requestedChanges, requireProject, turn as turned, updateMessage, type BuildingSides, type View } from "@renderism/core";
 import { z } from "zod";
 import type { OnlyView } from "./hooks.ts";
-import type { SunTurn } from "./sun-turn.ts";
+import { emptyParts, type SunTurn } from "./sun-turn.ts";
 import { splitToolOutput } from "./tool-failures.ts";
 import { projectTools } from "./tools.ts";
 
@@ -22,7 +22,7 @@ const BRIEF = {
  * brief (and before that, with marks on the views, makes the list of changes from them and waits for the user's yes), then renders each included view of the shot list once, in its order. No model is asked anything. It is refused while
  * any real key is set, so its renders can only come from the image model's stand-in. With
  * `only` it renders that view, or the views chosen at the sun control, and keeps the shared brief as it
- * is; asked for the sides of the building it saves those and renders nothing. `turnId` is the user's message that started the turn.
+ * is, but for the sun control it first writes the scene and the look when they are empty; asked for the sides of the building it saves those and renders nothing. `turnId` is the user's message that started the turn.
  */
 export async function runScriptedTurn(projectId: string, turnId: string, signal: AbortSignal, only?: OnlyView | SunTurn): Promise<void> {
   const tools = projectTools(projectId, signal, turnId);
@@ -57,8 +57,12 @@ export async function runScriptedTurn(projectId: string, turnId: string, signal:
     return;
   }
 
-  const brief = only === undefined
-    ? await recordToolCall(projectId, "set_brief", "Describing the building and the look", () => callTool(tools.set_brief, { ...BRIEF, sides: sidesFor(projectId, views), sun: undefined }), signal)
+  const missing = only && "task" in only ? emptyParts(requireProject(projectId)) : [];
+  const briefToWrite = only === undefined ? { ...BRIEF, sides: sidesFor(projectId, views), sun: undefined }
+    : missing.length ? { ...NO_TEXT, ...Object.fromEntries(missing.map((part) => [part, BRIEF[part]])), sides: undefined, sun: undefined }
+    : null;
+  const brief = briefToWrite
+    ? await recordToolCall(projectId, "set_brief", "Describing the building and the look", () => callTool(tools.set_brief, briefToWrite), signal)
     : "kept";
   const notRendered: string[] = [];
   for (const view of views) {

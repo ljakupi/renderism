@@ -2,7 +2,7 @@
 
 import { memo, useMemo, useState } from "react";
 import type { View } from "@renderism/core";
-import { estimateFrom, newSunEstimate, TURN_CAP_USD } from "@renderism/core/estimates";
+import { findSidesLimit, newSunEstimate } from "@renderism/core/estimates";
 import { SUN_LIGHTS, sunName, type BuildingSides, type SunLight } from "@renderism/core/sun";
 import { api, count, inWords, money } from "@/lib/client";
 import { useLive } from "@/lib/live";
@@ -53,8 +53,6 @@ function FindSides({ projectId, views }: { projectId: string; views: number }) {
   const running = useLive((state) => state.agent.running);
   const history = useLive((state) => state.requestHistory);
   const { ask, asking, error } = useAsk(projectId);
-  // Not measured on its own: it is a part of what rendering the views takes, and one request never costs more than its cap.
-  const most = Math.min(estimateFrom(history, views).highUsd, TURN_CAP_USD);
   return (
     <>
       <Heading />
@@ -67,7 +65,7 @@ function FindSides({ projectId, views }: { projectId: string; views: number }) {
         <p className="mt-3 text-[13px]">The assistant is working. If it does not find the sides meanwhile, you can ask for them here once it has finished.</p>
       ) : (
         <Button className="mt-3 h-auto! min-h-9 py-1.5" busy={asking} onClick={() => void ask({ text: "Work out the sides of the building from my views, so that I can set the sun. Do not render anything.", findSides: true })}>
-          <span className="whitespace-normal">Find the sides of the building · <span className="whitespace-nowrap">about <span className="figures">{money(most)}</span> at most</span></span>
+          <span className="whitespace-normal">Find the sides of the building · <span className="whitespace-nowrap">about <span className="figures">{money(findSidesLimit(history, views))}</span> at most</span></span>
         </Button>
       )}
       {error && <div className="mt-3"><ErrorNote>{error}</ErrorNote></div>}

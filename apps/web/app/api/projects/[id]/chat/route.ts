@@ -1,5 +1,6 @@
 import { needsChangesBlock, resetAgentSession, startAgentTurn, stopAgentTurn, sunTurnBlock, viewContextBlock, type OnScreen, type SunTurn } from "@renderism/agent";
-import { getArtifactByPath, getView, listArtifactsOfKind, MAX_REVIEW_NOTE, setViewReview, viewOfSource, type Project, type View } from "@renderism/core";
+import { getArtifactByPath, getView, listArtifactsOfKind, listViews, MAX_REVIEW_NOTE, requestHistory, setViewReview, viewOfSource, type Project, type View } from "@renderism/core";
+import { findSidesLimit } from "@renderism/core/estimates";
 import { z } from "zod";
 import { viewRenders } from "@/lib/render-states";
 import { HttpError, projectOr404, route, type IdParams } from "@/lib/server";
@@ -44,6 +45,13 @@ function viewsForSun(project: Project, viewIds: readonly string[]): SunTurn {
   return { task: "render", views: [...new Set(viewIds)].map((id) => viewToRender(project.id, id)).map(({ relPath, name }) => ({ source: relPath, name })) };
 }
 
+/** Working out the sides of the building, for what the button stated at most; refused while there is no view to work them out for. */
+function sidesForSun(projectId: string): SunTurn {
+  const views = listViews(projectId).filter((view) => view.included).length;
+  if (!views) throw new HttpError(409, "Every view is left out of the renders. Include a view in the list of views first.");
+  return { task: "sides", limitUsd: findSidesLimit(requestHistory(), views) };
+}
+
 /** The view of this project that the user says needs changes, with the render they judged; refused when there is nothing to change yet. */
 function viewToChange(projectId: string, viewId: string): { view: View; render: string; version: number } {
   const view = viewToRender(projectId, viewId);
@@ -65,9 +73,9 @@ export const POST = route<IdParams>(async (request, { params }) => {
     setViewReview(view.id, { review: "needs-changes", note: text });
     return Response.json({ ok: true }, { status: 202 });
   }
-  const sunTurn: SunTurn | undefined = newSun ? viewsForSun(project, newSun.views) : findSides ? { task: "sides" } : undefined;
+  const sunTurn: SunTurn | undefined = newSun ? viewsForSun(project, newSun.views) : findSides ? sidesForSun(project.id) : undefined;
   if (sunTurn) {
-    startAgentTurn(project.id, text, sunTurnBlock(sunTurn), sunTurn);
+    startAgentTurn(project.id, text, sunTurnBlock(sunTurn, project), sunTurn);
     return Response.json({ ok: true }, { status: 202 });
   }
   const context = about ? viewContextBlock(onScreen(project.id, about.render)) : "";

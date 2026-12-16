@@ -61,7 +61,9 @@ export function startAgentTurn(projectId: string, userText: string, context = ""
   const abort = new AbortController();
   // The cap is enforced here, from token usage, for the same reason the cost is: the SDK's own
   // budget option would be measured against the conversation's running total.
-  const capUsd = Math.min(TURN_CAP_USD, costSummary(projectId).remainingUsd);
+  // Finding the sides of the building was started at a stated price, so it ends there.
+  const limitUsd = only && "task" in only && only.task === "sides" ? only.limitUsd : TURN_CAP_USD;
+  const capUsd = Math.min(limitUsd, TURN_CAP_USD, costSummary(projectId).remainingUsd);
   const prompt = context.trim() ? `${context.trim()}\n\n${text}` : text;
   const turn: Turn = { projectId, turnId, text: prompt, abort, only, usage: new Map(), capUsd };
   const done = (scripted ? runScriptedTurn(projectId, turnId, abort.signal, only) : runTurn(turn))

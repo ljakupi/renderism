@@ -1,28 +1,33 @@
 // The turns the sun control starts (issue #115): rendering the chosen views with the sun as it is set, and
 // working out the sides of the building so that it can be set.
-import { getArtifactByPath, listMarks, requestedChanges } from "@renderism/core";
+import { getArtifactByPath, listMarks, requestedChanges, requireProject, type Project } from "@renderism/core";
 import { asText } from "./block-text.ts";
 import type { OnlyView } from "./hooks.ts";
 import { qualified, type ToolName } from "./tools.ts";
 
-/** A turn started at the sun control: these views rendered with the sun as it is now, or only the sides worked out, so that it can be set. */
-export type SunTurn = { task: "render"; views: OnlyView[] } | { task: "sides" };
+/** A turn started at the sun control: these views rendered with the sun as it is now, or only the sides worked out, so that it can be set, for `limitUsd` at most. */
+export type SunTurn = { task: "render"; views: OnlyView[] } | { task: "sides"; limitUsd: number };
+
+/** The parts of the brief every render prompt holds that nobody has written yet. */
+export const emptyParts = ({ briefScene, briefLook }: Pick<Project, "briefScene" | "briefLook">): ("scene" | "look")[] =>
+  [...(briefScene.trim() ? [] : ["scene" as const]), ...(briefLook.trim() ? [] : ["look" as const])];
 
 /** What the app adds to the message of such a turn. */
-export function sunTurnBlock(turn: SunTurn): string {
+export function sunTurnBlock(turn: SunTurn, brief: Pick<Project, "briefScene" | "briefLook">): string {
   if (turn.task === "sides") {
     return `<sun_control>
 The user wants to set the sun, and the sides of the building are not saved yet. Look at the views, work out the sides and the cameras and save them with set_brief (\`sides\`), together with the \`sun\` that the look in the brief describes. Keep the rest of the brief, the names and order of the views and the chosen renders as they are. Nothing is rendered or checked in this turn. Then tell the user in a sentence or two which sides you found, and that they can set the sun in Render.
 </sun_control>`;
   }
+  const empty = emptyParts(brief).map((part) => `\`${part}\``).join(" and ");
   return `<sun_control>
 views to render: ${turn.views.map(({ name, source }) => `${asText(name)} (${source})`).join(", ")}
 Render each of these views again with the sun as <project_state> gives it, and no other view. The user has seen the estimate and started this, so do not ask for approval first. The app states the sun in every request; do not describe the light in view_notes.
-Render each view from its source, not with \`fix\` on a render made with another sun. So that the materials stay as they are, pass crops of the accepted renders in \`samples\`, of this view's own render too. Check and choose each new render as always. Keep the scene and the look of the brief as they are; only a camera that is not saved yet is added with set_brief first.
+${empty ? `The brief has no ${empty} yet. Look at all views and write ${empty} with set_brief first, as for any project, so that every view gets the same building and look; render_view renders nothing while there is no \`scene\`. Once written, it stays for the rest of this turn.\n` : ""}Render each view from its source, not with \`fix\` on a render made with another sun. So that the materials stay as they are, pass crops of the accepted renders in \`samples\`, of this view's own render too. Check and choose each new render as always. Keep what is written of the scene and the look as it is; only a camera that is not saved yet is added with set_brief first.
 </sun_control>`;
 }
 
-/** The parts of the brief each of these turns may save. */
+/** The parts of the brief each of these turns may save; the render turn also those that are still empty. */
 const BRIEF_PARTS: Record<SunTurn["task"], readonly string[]> = { render: ["sides", "views"], sides: ["sides", "views", "sun"] };
 
 /** Tools that change nothing in the project: they look, ask the user or say what is going on. */
@@ -39,7 +44,7 @@ const awaitsChanges = (projectId: string) => listMarks(projectId).length > 0 && 
 /**
  * Why a tool call is refused in a turn of the sun control, or undefined when it may run. The turn keeps
  * to what its button said: only the views chosen are rendered, checked and given another version, and
- * the sun and the look of the brief, which every view shares, stay.
+ * the sun and what is written of the scene and the look, which every view shares, stay.
  */
 export function sunTurnRefusal(projectId: string, turn: SunTurn, toolName: string, toolInput: Record<string, unknown>): string | undefined {
   const only = turn.task === "render"
@@ -50,6 +55,9 @@ export function sunTurnRefusal(projectId: string, turn: SunTurn, toolName: strin
 
   const isChosen = (source: unknown) => turn.task === "render" && turn.views.some((view) => view.source === source);
   if (tool === "render_view" && !isChosen(toolInput.source)) return `${only} If another view needs a render too, say so to the user.`;
+  if (tool === "render_view" && emptyParts(requireProject(projectId)).includes("scene")) {
+    return "The building is not described yet, so each view would get other materials. Write the brief's `scene` with set_brief first, then render.";
+  }
   if ((tool === "check_render" || tool === "set_final_render") && typeof toolInput.render === "string") {
     const render = getArtifactByPath(projectId, toolInput.render);
     // A file that is not a render is left to the tool, whose error says so.
@@ -59,7 +67,7 @@ export function sunTurnRefusal(projectId: string, turn: SunTurn, toolName: strin
     return `${only} The list of changes the user drew on the views needs no new confirmation, so it stays as it is. If it should change, say so to the user.`;
   }
   if (tool === "set_brief") {
-    const allowed = BRIEF_PARTS[turn.task];
+    const allowed = [...BRIEF_PARTS[turn.task], ...(turn.task === "render" ? emptyParts(requireProject(projectId)) : [])];
     const other = Object.keys(toolInput).filter((part) => toolInput[part] !== undefined && !allowed.includes(part));
     if (other.length) return `${only} So set_brief takes only ${allowed.join(", ")} now, not ${other.join(", ")}: the rest of the brief drives every view. If it should change, say so to the user.`;
   }
