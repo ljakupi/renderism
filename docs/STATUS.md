@@ -441,7 +441,7 @@ What exists:
 - The owner's folder (`evals/local`, or `RENDERISM_EVALS_LOCAL`) is refused for a run, dry runs included, when any file in it is tracked by git (checked first: an ignored folder with tracked files is still in git), when it sits in a git working tree that does not ignore it, or, for a folder inside this repository, when git cannot answer (not installed, or failing for any reason other than "not a git repository"). A folder outside any working tree is accepted.
 - 54 unit tests (`evals/test`), all with the image model and the agent stubbed.
 
-Checked, free: `node evals/run.ts --dry --views sample-street-side,sample-from-above` writes both requests and makes no call; with a placeholder key the cost question appears ("Spend about $0.10? [y/N]" since #46, $0.06 when this was checked) and "n" ends the run with nothing written. Two runs with a stand-in image model, in temporary folders, opened in headless Chrome: contact sheet with source and renders side by side; comparison page of two runs made with `--repeat 2`: four pairs, all eight images loaded, names hidden until the fourth choice, then named, and the result line's counts per view correct for the sides shown.
+Checked, free: `node evals/run.ts --dry --views sample-street-side,sample-from-above` writes both requests and makes no call; with a placeholder key the cost question appears ("Spend about $0.10, at most $0.20 if every render has to be made twice? [y/N]" since #22; $0.06 and no maximum when this was checked) and "n" ends the run with nothing written. Two runs with a stand-in image model, in temporary folders, opened in headless Chrome: contact sheet with source and renders side by side; comparison page of two runs made with `--repeat 2`: four pairs, all eight images loaded, names hidden until the fourth choice, then named, and the result line's counts per view correct for the sides shown.
 
 Not done here: no paid run. By the owner's decision the stubbed tests stand for the criteria that would need one; the two real runs (render mode on two of the owner's views, about $0.10, and one agent run, about $1.20) are deferred to #68. The Modern House views come with #38.
 
@@ -515,6 +515,25 @@ Known limits:
 - The price stated and checked for a 4K version is still $0.11; from the list prices a call costs about $0.115, which is what the ledger records.
 - The benchmark's cost question, and the cost per render in its results, use the estimate without reference images; the image cost of an agent run comes from the ledger.
 
+## Automatic retry when the camera moved (#22, 2026-12-15)
+
+What exists:
+- **A check for a moved camera** (`checkCamera` in `packages/render/src/camera.ts`): the outlines of a render are laid over those of its source at many sizes and places, and the best fit gives the scale and the shift. The camera counts as moved when the scale is off by more than 5 % or the picture sits more than 5 % of the frame's width away, and that fit is clearly better than the unmoved one. Where nothing can be lined up there is no verdict. The answer is stored on every render (`meta.camera`).
+- **One retry**: a render whose camera moved is made once more with the same images and the same text plus a paragraph that names the fault. Both attempts are kept and charged, each to the same view and the same request (#113); the first is marked `meta.rejected`. The retry is checked against the project's budget; when it does not fit, or the user pressed Stop meanwhile, no second call is made and the first attempt stands, not rejected. Stop does not break off a call in flight (it may be billed): it is charged and its picture kept. A render still waiting its turn is not started. If the retry fails, the job fails and the first attempt stays, rejected.
+- **What the assistant is told**: that the camera moved twice, by how much each time, and how to ask differently; after a good retry, that the first attempt was rejected. The project state never offers a rejected attempt as the latest render.
+- **In the app**: a rejected attempt is never the chosen version, is not counted as a render (the spending overview does count its image, which was paid for; #113) and is not in Deliver or the zip, unless the user chooses it. Versions keep their numbers. One view lists rejected attempts after "Show 1 rejected attempt", and a note says by how much the framing changed and that it can be used all the same; no new 4K file is offered of one until the user has chosen it. A view with nothing but rejected attempts says so on its tile, in the views panel and in Deliver, and One view shows a note beside the original that leads to them. One rule decides this everywhere: `chosenRender` and `isRejected` in `packages/core/src/chosen-render.ts`.
+- **Benchmark**: a render that was made twice is recorded at twice the price, and the cost question names the most a run can cost, every render made twice, next to the estimate.
+
+Measured, free, on copies of the sample building's two views and of the garden side in `docs/design/redesign/assets`: plain copies 4 % larger or 3 % of the width away pass; copies 7 % larger or away, 15 % smaller, and 10 to 25 % larger are detected, with the scale and the shift within 1 %. Under invented texture that halved the agreement, one of 30 moved copies was missed and none of 12 unmoved ones was reported. The check takes about 0.13 s of processor time (0.5 s for a view three times as high as it is wide).
+
+Checked, not tuned, on the one real project named in the issue (10 existing renders of three views, read only): side view 3 of 3 detected (scale 1.21 to 1.22), iso view 4 of 4 (1.13 to 1.19), front view 1 of 3 (1.35; the other two pass at 1.015). Two of its three chosen renders are detected (1.22 and 1.19).
+
+Known limits:
+- The tolerances come from drawn copies and were checked on one real project only; the owner's examples of several designs (#21) are still to come.
+- Only size and shift are found. A camera that turned or went to another height is not, nor is a change where the outlines have little in common with the source.
+- Whether the worded retry helps with the real image model is not known: that needs paid renders.
+- "Version 2 of 2" counts rejected attempts, so it can name more versions than the strip shows.
+
 ## The assistant's cost is checked after every turn (#7, 2026-12-15)
 
 What exists:
@@ -549,7 +568,7 @@ Measured: unit tests and one browser spec, free, the image model and the agent s
 Known limits:
 - The range of the fixed estimate (half to twice) is a choice, not a measurement; it is used until five requests about as many views have finished.
 - Requests are called similar by their number of views only: a small correction of one view and the first render of one view are in the same group.
-- An answer of the image model without a picture that was billed counts as an image.
+- Images are counted as they were charged: a rejected attempt (#22) counts as an image of its view and its request, and so does a billed answer without a picture. So the overview and the line under a reply can name more images than the view has renders to use.
 - A turn cut off by a restart keeps its cost in the overview, but has no closing line in the chat.
 - That the assistant follows the instruction not to state costs has not been checked on a real turn.
 

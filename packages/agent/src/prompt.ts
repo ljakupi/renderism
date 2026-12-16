@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { costSummary, estimateRequest, listArtifacts, listInputs, listViews, requireProject, resolveInProject, type InputFile, type View, type ViewGroup } from "@renderism/core";
+import { chosenRender, costSummary, estimateRequest, isRejected, listArtifacts, listInputs, listViews, requireProject, resolveInProject, type InputFile, type View, type ViewGroup } from "@renderism/core";
 import { PRICE_RENDER_USD } from "@renderism/core/estimates";
 import { SCENE_FILE } from "@renderism/blender";
 
@@ -145,9 +145,13 @@ export function projectStateBlock(projectId: string): string {
     `render brief, look: ${project.briefLook || "not written yet"}`,
     bySource.size
       ? `renders so far:\n${[...bySource].map(([source, list]) => {
-          const chosen = list.find((r) => r.meta.final) ?? list[list.length - 1]!;
+          const chosen = chosenRender(list.toReversed());
           const name = viewNames.get(source);
-          return `  - of ${name === undefined ? source : `${asText(name)} (${source})`}: ${list.length} attempt${list.length > 1 ? "s" : ""}; ${chosen.meta.final ? "chosen" : "latest"} ${chosen.relPath} (structure ${chosen.meta.structure})${chosen.meta.hires ? ", the user has downloaded its 4K version" : ""}`;
+          const rejected = list.filter(isRejected).length;
+          const attempts = `${list.length} attempt${list.length > 1 ? "s" : ""}${rejected ? `, ${rejected} of them rejected because the camera moved` : ""}`;
+          const view = `  - of ${name === undefined ? source : `${asText(name)} (${source})`}: ${attempts}`;
+          if (!chosen) return `${view}; no render to use yet`;
+          return `${view}; ${chosen.meta.final ? "chosen" : "latest"} ${chosen.relPath} (structure ${chosen.meta.structure})${chosen.meta.hires ? ", the user has downloaded its 4K version" : ""}`;
         }).join("\n")}`
       : "renders so far: none",
     `scene file: ${existsSync(resolveInProject(projectId, SCENE_FILE)) ? "exists (use scene_info to see what is in it)" : "none"}`,

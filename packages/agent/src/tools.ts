@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
 import { addMessage, createApproval, editViews, emitEvent, listViews, resolveInProject, updateProject, VIEW_GROUPS, viewName, waitForApproval } from "@renderism/core";
-import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, renderView, setFinalRender, type Box } from "@renderism/render";
+import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, framingChange, renderView, setFinalRender, type Box, type RenderResult } from "@renderism/render";
 import { z } from "zod";
 import { failure } from "./tool-failures.ts";
 
@@ -18,6 +18,21 @@ const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 const box = z.tuple([z.number(), z.number(), z.number(), z.number()])
   .describe("[left, top, right, bottom] as fractions of the image, 0 to 1, origin at the top left");
 const text = (value: string) => ({ type: "text" as const, text: value });
+
+/**
+ * What render_view says about the camera: nothing while it stayed where it is in the source; else what
+ * happened and, when the render it returns is off as well, how to ask differently.
+ */
+function cameraLines({ camera, rejectedAttempt, retryNotMade }: RenderResult): string {
+  const inTheSource = (report: RenderResult["camera"]) => `compared with the source, ${framingChange(report)}`;
+  const first = rejectedAttempt ? `In the first attempt the camera moved (${inTheSource(rejectedAttempt.camera)}), so it was rejected and the same request was made once more with a line naming the fault` : "";
+  if (!camera.moved) return first ? `\n${first}. This is that second attempt; its camera is right. Both were charged.` : "";
+  const fault = rejectedAttempt
+    ? `The camera moved twice. ${first}; in this second attempt the camera moved again (${inTheSource(camera)}). Both were charged.`
+    : `The camera moved: ${inTheSource(camera)}. The automatic second attempt was not made, because ${retryNotMade === "stopped" ? "the user stopped the turn" : "it does not fit the project's budget"}.`;
+  return `\n${fault} The same request is likely to fail again, so change it before you render this view once more: say in view_notes what touches or is cut by each edge of the frame in the source, and do not pass this render in \`fix\`, because the image model would copy its framing. If you keep this render, tell the user how its framing differs.`;
+}
+
 /** An image block Claude can see: at most 1568 px on the long side. */
 const seen = async (path: string, part?: Box) => {
   const image = await encodeImage(path, { maxEdge: 1568, quality: 82, box: part });
@@ -174,7 +189,7 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
 
   const renderViewTool = tool(
     "render_view",
-    `Make a photoreal render of one view with the image model (paid, about $${ESTIMATED_PRICE_USD[WORKING_SIZE].toFixed(2)} and a little more with each reference image, about 20 seconds). Renders are working size, about 1400 px wide: enough to judge and to show, and cheap to repeat. \`source\` is the image whose geometry must be kept: an uploaded view or a scene preview. The saved brief (scene and look) is added automatically, so \`view_notes\` only says what this frame shows and where. Returns the source and the render so you can compare them, plus a structure score.`,
+    `Make a photoreal render of one view with the image model (paid, about $${ESTIMATED_PRICE_USD[WORKING_SIZE].toFixed(2)} and a little more with each reference image, about 20 seconds). Renders are working size, about 1400 px wide: enough to judge and to show, and cheap to repeat. \`source\` is the image whose geometry must be kept: an uploaded view or a scene preview. The saved brief (scene and look) is added automatically, so \`view_notes\` only says what this frame shows and where. When the camera moved in the result, the app rejects it and makes the render once more by itself, which is charged as a second render. Returns the source and the render so you can compare them, plus a structure score.`,
     {
       source: z.string().describe("Project-relative path of the view to render, e.g. inputs/ab12cd34-front.jpg"),
       view_notes: z.string().max(4000).describe("What is where in this frame, by position: ground surfaces by area, which stretches of wall are solid and which are glazed, how many windows per floor, anything easy to get wrong"),
@@ -195,7 +210,7 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
         const result = await renderView(projectId, {
           source: args.source, viewNotes: args.view_notes, styleReferences: args.style_references,
           samples: args.samples, fix: args.fix, label: args.label, turnId,
-        });
+        }, signal);
         const flagged = result.structure.regions.length
           ? `\nParts of the frame to check first:\n${result.structure.regions.map((r) => `- ${r.where}: ${r.note}`).join("\n")}`
           : "";
@@ -204,6 +219,7 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
             text(
               `Render saved as ${result.relPath} (${result.width}x${result.height}, attempt ${result.attempt} of this view, ${result.seconds} s).\n` +
               `Structure match with the source: ${result.structure.score.toFixed(2)} (0.65 or more is typical when the frame is mostly building; views with much planting, neighbouring buildings or empty background often score around 0.5 and can still be right; below 0.45 something has usually moved, been added or been replaced).` +
+              cameraLines(result) +
               (result.aspectChanged ? "\nWarning: the render's proportions differ from the source, so the framing changed." : "") +
               flagged + "\nThe source follows, then the render. Compare them element by element before you accept it.",
             ),

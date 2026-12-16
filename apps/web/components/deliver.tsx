@@ -19,6 +19,8 @@ type Props = {
   rows: DeliveryRow[];
   /** The views that have no render yet, as the views panel lists them. */
   notRendered: ViewRow[];
+  /** Whether some of those views have rejected attempts, which are kept in Render. */
+  rejectedKept: boolean;
   selected: string | null;
   /** The renders whose 4K file the server is making now, by path: from the project's jobs. */
   inProgress: ReadonlySet<string>;
@@ -32,7 +34,7 @@ const EAGER = 12;
  * Deliver: the chosen render of each approved view with its downloads, then under "Not approved
  * yet" the other views with a render (their 4K asks first) and the views that have no render yet.
  */
-export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notRendered, selected, inProgress, hrefFor }: Props) {
+export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notRendered, rejectedKept, selected, inProgress, hrefFor }: Props) {
   const fourK = useMake4k(projectId, inProgress);
   const { approved, notApproved } = useMemo(() => deliverySections(rows), [rows]);
   /** The row whose "Download 4K" asks first, while the question is open. */
@@ -53,7 +55,7 @@ export const DeliverCanvas = memo(function DeliverCanvas({ projectId, rows, notR
         <PhaseHeader title="Deliver" lead="The chosen render of each view, ready to download." />
         <EmptyPhase
           holds="The chosen render of each view will be listed here, ready to download at working size or in 4K."
-          next="Make the renders first; they are started in Look and chosen in Render."
+          next={rejectedKept ? "No view has a render to use yet. The attempts that were rejected are kept in Render." : "Make the renders first; they are started in Look and chosen in Render."}
           action={<PhaseLink href={hrefFor({ phase: "render" })}>Go to Render</PhaseLink>}
         />
       </>

@@ -88,8 +88,8 @@ export async function runBenchmark(options: RunOptions, deps: RunDeps = {}): Pro
     log(`Dry run: the requests are written and nothing is called. A real run would cost about ${costDetail(options, views, estimate)}.`);
   } else {
     log(`Estimated cost: ${costDetail(options, views, estimate)}.`);
-    // In render mode the number of renders is fixed, so the estimate is also the most the run can cost.
-    let question = `Spend about ${usd(estimate)}? [y/N] `;
+    // A render whose camera moved is made once more by itself, so a run can cost twice its estimate.
+    let question = `Spend about ${usd(estimate)}, at most ${usd(2 * estimate)} if every render has to be made twice? [y/N] `;
     if (options.agent) {
       const perRun = await agentRunMaximum();
       const maximum = plannedFixtures(options, benchmark).length * options.repeat * perRun.total;

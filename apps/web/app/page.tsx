@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { listArtifacts, listProjects, totalSpentUsd } from "@renderism/core";
+import { isRejected, listArtifacts, listProjects, totalSpentUsd } from "@renderism/core";
 import { NewProjectButton } from "@/components/project-form";
 import { Logo } from "@/components/logo";
 import { displayPath, fileUrl, money, timeAgo } from "@/lib/client";
@@ -7,7 +7,7 @@ import { displayPath, fileUrl, money, timeAgo } from "@/lib/client";
 export const dynamic = "force-dynamic";
 
 export default function ProjectsPage() {
-  const projects = listProjects().map((project) => ({ project, cover: listArtifacts(project.id, 1)[0] }));
+  const projects = listProjects().map((project) => ({ project, cover: listArtifacts(project.id, 10).find((artifact) => !isRejected(artifact)) }));
   return (
     <main className="mx-auto max-w-6xl px-6 py-10">
       <header className="mb-8 flex items-end justify-between gap-4">

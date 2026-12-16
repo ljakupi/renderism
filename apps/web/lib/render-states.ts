@@ -1,6 +1,8 @@
 // Where each view stands in the Render phase, and the filters above its grid. Kept pure so the
 // decisions are tested without a browser (test/render-states.test.ts).
 import type { Artifact, InputFile, Job, View } from "@renderism/core";
+import { chosenRender, isRejected } from "@renderism/core/chosen-render";
+import { framingChange, storedCameraReport } from "@renderism/render/framing";
 import { jobFailureReason, payloadText } from "./phases.ts";
 
 /** What these decisions need of a view: the image it is rendered from (an upload, or a view of the shot list). */
@@ -39,16 +41,38 @@ export function rendersOf(view: ViewImage, artifacts: readonly Artifact[]): Arti
 
 export type ViewRenders = { renders: Artifact[]; chosen: Artifact | null; /** The chosen render's place among the renders, from 1; 0 without renders. */ version: number };
 
-/** The view's renders, oldest first, and the chosen one: the one marked final, else the newest. */
+/**
+ * The view's renders, oldest first, rejected attempts included, so a version keeps its number whether
+ * they are shown or not; and the chosen one (`chosenRender`), null when every attempt was rejected.
+ */
 export function viewRenders(view: ViewImage, artifacts: readonly Artifact[]): ViewRenders {
   const renders = rendersOf(view, artifacts);
-  const chosen = renders.find((render) => render.meta.final) ?? renders.at(-1) ?? null;
+  const chosen = chosenRender(renders.toReversed()) ?? null;
   return { renders, chosen, version: chosen ? renders.indexOf(chosen) + 1 : 0 };
+}
+
+/** How many attempts a view has when every one of them was rejected; 0 when it has a render to use, or no attempt at all. */
+export const rejectedOnlyCount = ({ renders, chosen }: ViewRenders): number => (chosen ? 0 : renders.length);
+
+/** "1 rejected attempt", for the line of state of such a view. */
+export const rejectedAttempts = (count: number): string => `${count} rejected ${count === 1 ? "attempt" : "attempts"}`;
+
+export type Version = { render: Artifact; /** Its place among all of the view's renders, from 1. */ version: number };
+
+/** The versions the gallery lists, oldest first: without the rejected attempts, unless the user asked to see them. */
+export function galleryVersions(renders: readonly Artifact[], showRejected: boolean): Version[] {
+  return renders.map((render, index) => ({ render, version: index + 1 })).filter(({ render }) => showRejected || !isRejected(render));
+}
+
+/** The sentence for the user on a render in which the camera moved, with how far; null for any other render. */
+export function cameraNote(render: Artifact): string | null {
+  const camera = storedCameraReport(render.meta.camera);
+  return camera?.moved ? `Compared with your original, ${framingChange(camera)}.` : null;
 }
 
 /**
  * The render One view shows: version `version` (counted from 1) when the view has it, else the
- * chosen one; null for a view without renders.
+ * chosen one; null for a view without renders, or with rejected attempts only.
  */
 export function shownRender({ renders, chosen }: ViewRenders, version: number | null): Artifact | null {
   return (version !== null ? renders[version - 1] : undefined) ?? chosen;
@@ -81,18 +105,19 @@ export function activeRenderJob(view: ViewImage, jobs: readonly Job[]): Job | nu
  * Where a view stands: "Rendering" while a render of it runs or waits, even when it has older
  * renders; "Failed" when its latest render failed and no render came after; "Rendered" with the
  * place of the chosen version (the one marked final, else the newest) among its renders; and
- * "Not rendered" when it has none. A render that was stopped is neither a failure nor a version.
+ * "Not rendered" when it has none. A render that was stopped is neither a failure nor a version,
+ * and an attempt that was rejected does not count as a render.
  */
 export function viewRenderState(view: ViewImage, artifacts: readonly Artifact[], jobs: readonly Job[]): RenderState {
   const viewJobs = renderJobsOf(view, jobs);
   if (viewJobs.some(isActive)) return { key: "rendering", label: "Rendering" };
 
-  const { renders, version } = viewRenders(view, artifacts);
+  const { renders, chosen, version } = viewRenders(view, artifacts);
   const latest = viewJobs.at(-1);
-  if (latest?.status === "failed" && !renders.some((render) => render.createdAt > latest.createdAt)) {
+  if (latest?.status === "failed" && !renders.some((render) => !isRejected(render) && render.createdAt > latest.createdAt)) {
     return { key: "failed", label: "Failed", reason: jobFailureReason(latest) };
   }
-  if (renders.length === 0) return { key: "not-rendered", label: "Not rendered" };
+  if (!chosen) return { key: "not-rendered", label: "Not rendered" };
   return { key: "rendered", label: "Rendered", version, versions: renders.length };
 }
 
@@ -116,10 +141,10 @@ export type RenderCoverage = { rendered: number; total: number };
 
 /**
  * How many of the views have a render, out of how many views there are: a view counts once however
- * many renders it has, whatever its latest render did. Renders of anything else do not count.
+ * many renders it has, whatever its latest render did. Rejected attempts and renders of anything else do not count.
  */
 export function renderCoverage(views: readonly ViewImage[], artifacts: readonly Artifact[]): RenderCoverage {
-  const sources = new Set(artifacts.flatMap((artifact) => (artifact.kind === "render" ? [artifact.meta.source] : [])));
+  const sources = new Set(artifacts.flatMap((artifact) => (artifact.kind === "render" && !isRejected(artifact) ? [artifact.meta.source] : [])));
   return { rendered: views.filter((view) => sources.has(view.relPath)).length, total: views.length };
 }
 

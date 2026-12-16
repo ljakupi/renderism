@@ -2,25 +2,27 @@
 
 import { memo, useLayoutEffect, useRef } from "react";
 import type { Artifact } from "@renderism/core";
+import { isRejected } from "@renderism/core/chosen-render";
 import { thumbUrl, webOf } from "@/lib/client";
+import type { Version } from "@/lib/render-states";
 import { cx } from "./ui";
 
 type Props = {
   projectId: string;
-  /** The view's renders, oldest first. */
-  versions: Artifact[];
-  shown: Artifact;
-  chosen: Artifact;
+  /** The versions to list, oldest first (`galleryVersions`). */
+  versions: readonly Version[];
+  shown: Artifact | null;
+  chosen: Artifact | null;
   onShow: (version: number) => void;
 };
 
 /**
- * Every version of a view as a small picture, oldest first: the one shown outlined, the chosen one
- * and those with a 4K file saying so. It scrolls sideways, keeping the version shown in sight.
+ * The versions of a view as small pictures, oldest first: the one shown outlined, the chosen one,
+ * those with a 4K file and rejected attempts saying so. It scrolls sideways, keeping the version shown in sight.
  */
 export const VersionsStrip = memo(function VersionsStrip({ projectId, versions, shown, chosen, onShow }: Props) {
   const list = useRef<HTMLUListElement>(null);
-  const shownIndex = versions.indexOf(shown);
+  const shownIndex = versions.findIndex(({ render }) => render === shown);
 
   // Scroll only the strip, never the page, to bring the version shown into sight.
   useLayoutEffect(() => {
@@ -35,15 +37,15 @@ export const VersionsStrip = memo(function VersionsStrip({ projectId, versions, 
 
   return (
     <ul ref={list} aria-label="Versions" className="relative flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 pt-0.5">
-      {versions.map((version, index) => {
-        const current = version === shown;
-        const isChosen = version === chosen;
-        const fourK = Boolean(version.meta.hires);
+      {versions.map(({ render, version }) => {
+        const current = render === shown;
+        const isChosen = render === chosen;
+        const fourK = Boolean(render.meta.hires);
         return (
-          <li key={version.id} className="shrink-0">
+          <li key={render.id} className="shrink-0">
             <button
               type="button"
-              onClick={() => onShow(index + 1)}
+              onClick={() => onShow(version)}
               aria-pressed={current}
               className={cx(
                 "block rounded-lg border bg-surface p-1 pb-0 text-left",
@@ -52,7 +54,7 @@ export const VersionsStrip = memo(function VersionsStrip({ projectId, versions, 
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={thumbUrl(projectId, "panel", webOf(version))}
+                src={thumbUrl(projectId, "panel", webOf(render))}
                 alt=""
                 width={78}
                 height={54}
@@ -62,8 +64,9 @@ export const VersionsStrip = memo(function VersionsStrip({ projectId, versions, 
               />
               <span className={cx("figures flex items-center gap-1.5 px-0.5 pb-1 pt-1 text-xs", current ? "font-medium text-ink" : "text-ink-soft")}>
                 {/* The spaces keep the words apart for screen readers; the flex row does not show them. */}
-                Version {index + 1}{" "}
+                Version {version}{" "}
                 {isChosen && <><span className="text-ink-faint">Chosen</span>{" "}</>}
+                {isRejected(render) && <><span className="text-ink-faint">Rejected</span>{" "}</>}
                 {fourK && <span className="rounded-full border border-line bg-surface px-1.5 text-ink-soft">4K</span>}
               </span>
             </button>
