@@ -493,6 +493,7 @@ What exists:
 - **Live state by piece** (`useLive` in `apps/web/lib/live.ts`): a part of the screen names the piece of the project's state it shows and is drawn again only when that piece changes. The reducer keeps every list and record whose content did not change.
 - **One view opens at once**: with the tile's small file, then the browser copy, and the 4K file only when zoomed in (`viewerFiles`). Its code is fetched while the page rests in Render.
 - **Chat**: pictures load as thumbnails when scrolled to; messages out of sight are not laid out.
+- **The chat keeps its end while an answer is written** (#124, `apps/web/lib/follow-end.ts`). It moves along with the answer until the reader scrolls up, by however little, and again once they come back to within 60 px of the end. The browser reports a scroll a frame late; text that arrived in between was taken for the reader having scrolled up, and the chat stopped following. It now compares with the end of the last layout. A reader further up keeps their place when the answer is complete, although the chat is much shorter for a moment then. It also keeps its end when the message box under it grows.
 
 Measured: every item is within the budget. The first image in the viewer went from 399 to 66 ms; a turn's chat events and a render's progress draw nothing again outside their own part (875 and 616 components before); the page loads 0.37 MB of images on opening instead of 32.5.
 
