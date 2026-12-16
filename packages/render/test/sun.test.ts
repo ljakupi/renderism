@@ -6,9 +6,12 @@
 //   A reference crop or a correction (`fix`) from a render made with another sun or light, or with none on
 //   record, is refused before a job is recorded and before a paid call. The message names the render and the
 //   way out: render one view without such crops first, then take the crops from that render.
+//   The same holds for a render given as a style reference or as `source`, whose message names the file of the
+//   view it was made from as the way out, and for a render's browser copy, its 4K version and any other
+//   spelling of its path. Pictures that are no renders, and renders with the same sun, are taken.
 //   Without a sun the request is the one sent before this issue (fixtures/request-without-marks.json).
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -211,6 +214,104 @@ test("crops and a correction from renders with the same sun are accepted, also a
   assert.ok(sent.some((text) => text.includes("REFERENCE CROP") && text.includes("facade plaster")), "the crop is in the request");
   assert.ok(sent.at(-1)!.includes("The canopy is missing."));
   assert.ok(sent[0]!.includes(made.said(sun(0), made.street)), "and the correction states the sun too");
+});
+
+for (const [what, change] of [...CHANGES, ["no sun on record", null]] as [string, ((id: string) => void) | null][]) {
+  test(`a render with ${what}, or its browser copy, is refused as the source before a job or a paid call, and the message names the view's own file`, async () => {
+    const requests = imageModel();
+    const made = await project();
+    if (change) api.setSun(made.id, sunRead(0));
+    const { relPath, webPath } = await renderView(made.id, { source: made.street });
+    if (change) change(made.id);
+    else api.setSun(made.id, sunRead(0));
+    for (const source of [relPath, webPath]) {
+      const message = await refusal(made.id, requests, { source });
+      assert.match(message, /\bsource\b/);
+      assert.match(message, /\b(sun|light)\b/i);
+      assert.ok(message.includes(source) && message.includes(made.street), message);
+    }
+  });
+}
+
+test("a render made from another render and refused as the source is led back to the file of the view, not to the render between them", async () => {
+  const requests = imageModel();
+  const made = await project();
+  api.setSun(made.id, sunRead(0));
+  const first = await renderView(made.id, { source: made.street });
+  const second = await renderView(made.id, { source: first.relPath });
+  api.setLight(made.id, "overcast");
+  const message = await refusal(made.id, requests, { source: second.relPath });
+  assert.ok(message.includes(made.street) && !message.includes(first.relPath), message);
+});
+
+test("a render is taken as the source while it has the project's sun, and in a project without one", async () => {
+  const requests = imageModel();
+  for (const given of [true, false]) {
+    const made = await project();
+    if (given) api.setSun(made.id, sunRead(0));
+    const { relPath, webPath } = await renderView(made.id, { source: made.street });
+    for (const source of [relPath, webPath]) {
+      const sent = requests.length;
+      await renderView(made.id, { source });
+      assert.equal(requests.length, sent + 1);
+    }
+  }
+});
+
+/** Every way a file of the project gets into a request. */
+const EVERY_USE = {
+  ...USES,
+  "style reference": (from: string) => ({ styleReferences: [from] }),
+  source: (from: string) => ({ source: from }),
+};
+for (const [use, payload] of Object.entries(EVERY_USE)) {
+  test(`another spelling of the path of a render in another light is refused as a ${use}, before a job or a paid call`, async () => {
+    const requests = imageModel();
+    const made = await project();
+    api.setSun(made.id, sunRead(0));
+    const { relPath, webPath } = await renderView(made.id, { source: made.street });
+    api.setLight(made.id, "overcast");
+    const { relPath: good } = await renderView(made.id, { source: made.garden });
+    const [file, copy] = [relPath, webPath].map((path) => path.replace("renders/", ""));
+    for (const spelling of [`inputs/../Renders/${file}`, `inputs/../RENDERS/${copy}`, `inputs/../renders/${file}`, `renders/./${file}`, `renders//${file}`, `renders/${file!.toUpperCase()}`, `Renders/${file}`]) {
+      await refusal(made.id, requests, { source: made.street, ...payload(spelling, good) });
+    }
+  });
+}
+
+test("a style reference that is a render in another light is refused, and one in the same light is taken", async () => {
+  const requests = imageModel();
+  const made = await project();
+  api.setSun(made.id, sunRead(0));
+  const { relPath: old, webPath } = await renderView(made.id, { source: made.street });
+  api.setLight(made.id, "overcast");
+  const { relPath: good } = await renderView(made.id, { source: made.garden });
+  for (const from of [old, webPath]) assert.ok((await refusal(made.id, requests, { source: made.street, styleReferences: [made.style, from] })).includes(from));
+  await renderView(made.id, { source: made.street, styleReferences: [made.style, good] });
+  assert.ok(requests.at(-1)!.some((text) => text.includes("STYLE REFERENCES")));
+});
+
+test("a crop from the 4K version of a render in another light is refused", async () => {
+  const requests = imageModel();
+  const made = await project();
+  api.setSun(made.id, sunRead(0));
+  const { relPath, artifactId, width, height } = await renderView(made.id, { source: made.street });
+  const large = relPath.replace(".png", ".4k.png"); // as the download records it; the same picture serves here
+  copyFileSync(core.resolveInProject(made.id, relPath), core.resolveInProject(made.id, large));
+  core.updateArtifactMeta(artifactId, { hires: { relPath: large, size: "4K", width, height } });
+  api.setLight(made.id, "overcast");
+  await refusal(made.id, requests, { source: made.street, samples: [crop(large)] });
+});
+
+test("a crop from an uploaded image is taken while there is a sun, also after the light was changed", async () => {
+  const requests = imageModel();
+  const made = await project();
+  api.setSun(made.id, sunRead(0));
+  api.setLight(made.id, "overcast");
+  for (const from of [made.garden, made.style]) {
+    await renderView(made.id, { source: made.street, samples: [crop(from)] });
+    assert.ok(requests.at(-1)!.some((text) => text.includes("REFERENCE CROP") && text.includes("facade plaster")));
+  }
 });
 
 test("a project with one interior view and nothing else states the sun through its windows", async () => {

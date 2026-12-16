@@ -56,6 +56,15 @@ test("a sun without an explanation is refused with a sentence that asks for one,
   assert.deepEqual(storedIn(core, made.id).sun, storedSun(90));
 });
 
+test("an explanation of 300 characters is taken, and a longer one is refused with a sentence that says how long it may be", () => {
+  const made = project();
+  api.setSides(made.id, made.sides);
+  const longest = "a".repeat(300);
+  assert.equal(api.setSun(made.id, sunRead(90, { why: longest })).sun?.why, longest);
+  assert.throws(() => api.setSun(made.id, sunRead(10, { why: `${longest}a` })), /\b300\b/);
+  assert.deepEqual(storedIn(core, made.id).sun, storedSun(90, { why: longest }));
+});
+
 test("the user's choice of light is stored and keeps the direction, the height and the explanation, also after a restart", () => {
   const made = project();
   api.setSides(made.id, made.sides);
@@ -253,6 +262,7 @@ test("the app knows which views were rendered with another sun: by each view's c
   const other = (now: ReturnType<typeof sun> | null) => api.viewsWithOtherSun(views, renders, now).map((each) => each.relPath);
   assert.deepEqual(other(sun(90)), ["b", "c"]);
   assert.deepEqual(other(storedSun(90, { why: "Another reason.", lightBy: "user" })), ["b", "c"], "the explanation and who chose the light are no difference");
+  assert.deepEqual(other(sun(91)), ["a", "b", "c"], "a degree further is another sun");
   assert.deepEqual(other(sun(90, { height: 60 })), ["a", "b", "c"], "another height is another sun");
   assert.deepEqual(other(sun(90, { light: "soft" })), ["a", "b", "c"], "and so is another light");
   assert.deepEqual(other(null), [], "without a sun there is nothing to differ from");

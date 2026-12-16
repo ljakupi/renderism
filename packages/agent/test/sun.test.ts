@@ -311,6 +311,41 @@ test("a crop from a render in another light comes back to the assistant as an er
   assert.equal(core.listJobs(made.id).length, jobs);
 });
 
+/** The direction and the height of the sun as <project_state> shows them to the assistant. */
+function shownSun(projectId: string) {
+  const [, direction, height] = /\bdirection\D{1,5}([\d.]+)\D+height\D{1,5}([\d.]+)/.exec(projectStateBlock(projectId)) ?? [];
+  return { direction: Number(direction), height: Number(height) };
+}
+const cropFrom = (from: string) => ({ from, box: [0.1, 0.1, 0.5, 0.5], what: "facade plaster" });
+
+for (const [direction, height] of [[33.33, 12.34], [359.97, 89.96], [0.04, 0.04]] as const) {
+  test(`a sun at ${direction} degrees, ${height} high, saved again with the angles the project state shows is the same sun: its renders can still be used`, async () => {
+    imageModel();
+    const made = project();
+    api.setSides(made.id, made.sides);
+    api.setSun(made.id, sunRead(direction, { height }));
+    const { relPath } = await renderView(made.id, { source: made.back.relPath });
+    const saved = await call(made.id, "set_brief", { sun: sunRead(0, shownSun(made.id)) });
+    assert.equal(saved.failed, false, saved.text);
+    assert.deepEqual(api.viewsWithOtherSun(core.listViews(made.id), core.listArtifactsOfKind(made.id, "render"), storedIn(core, made.id).sun), []);
+    const { failed, text } = await call(made.id, "render_view", { source: made.front.relPath, view_notes: "", style_references: [], samples: [cropFrom(relPath)], label: "" });
+    assert.equal(failed, false, text);
+  });
+}
+
+test("the same sun saved again together with the sides, counted from another zero, is the same sun: its renders can still be used", async () => {
+  imageModel();
+  const made = project();
+  api.setSides(made.id, made.sides);
+  api.setSun(made.id, sunRead(33.3));
+  await renderView(made.id, { source: made.back.relPath });
+  const by = (angle: number) => Math.round(((angle + 100.1) % 360) * 10) / 10;
+  const sides = { sides: made.sides.sides.map((side) => ({ ...side, faces: by(side.faces) })), cameras: made.sides.cameras.map((camera) => ({ ...camera, looks: by(camera.looks) })) };
+  const { failed, text } = await call(made.id, "set_brief", { sides, sun: sunRead(by(33.3)) });
+  assert.equal(failed, false, text);
+  assert.deepEqual(api.viewsWithOtherSun(core.listViews(made.id), core.listArtifactsOfKind(made.id, "render"), storedIn(core, made.id).sun), []);
+});
+
 test("scripted agent: a turn stores the sides of the building with a camera for every view it renders, and a sun with an explanation that every render has", async () => {
   process.env.RENDERISM_STUB_AGENT = "1";
   process.env.RENDERISM_STUB_IMAGE_MODEL = "1";

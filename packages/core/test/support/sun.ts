@@ -11,7 +11,7 @@
 //     is where north is, null unless the user has said so.
 //   Sun: `direction` is where the sun stands, `height` is degrees above the horizon, 0 to 90.
 //   StoredSun: the sun as the assistant read it from the views, with `why`, its explanation in a sentence
-//     or two for the user, and `lightBy`, who chose the light: "assistant" until the user does.
+//     or two for the user (300 characters at most), and `lightBy`, who chose the light: "assistant" until the user does.
 //
 //   setSides(projectId, sides): Project     stored as project.sides (null until there are any)
 //   setSun(projectId, { ...sun, why }): Project    the assistant's sun, stored as project.sun = { direction,
@@ -43,6 +43,8 @@
 //   viewsWithOtherSun(views, renders, sun): View[]   the included views whose render (chosenRender) was
 //     made with another sun than this one, or with none on record; none while `sun` is null. `renders`
 //     are newest first, as renderAgain of drawn-changes takes them.
+//
+//     A sun saved again with its angles rounded to a tenth, as <project_state> shows them, is the same sun.
 //
 //   A render records the sun it was made with: meta.sun = { direction, height, light, name }, and no more.
 import type { Artifact, Project } from "../../src/index.ts";
