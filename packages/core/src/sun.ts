@@ -41,18 +41,23 @@ const list = (parts: readonly string[]) => (parts.length > 1 ? `${parts.slice(0,
 const EIGHTH = 45;
 const HALF_STEP = EIGHTH / 2;
 
-/** Where the sun stands against the sides: before one of them, midway between two, or round the corner from the only one near. */
+/**
+ * Where the sun stands against the sides: before one of them, midway between two, opposite one, or so far
+ * round from the nearest. None of these names covers more than an eighth of a turn, however few sides
+ * are known, so suns further apart never share one.
+ */
 function place({ direction }: Sun, sides: readonly Side[]): string {
   const after = [...sides].sort((a, b) => turn(a.faces - direction) - turn(b.faces - direction))[0];
   const before = [...sides].sort((a, b) => turn(direction - a.faces) - turn(direction - b.faces))[0];
   if (!after || !before) return "";
   const [toAfter, toBefore] = [turn(after.faces - direction), turn(direction - before.faces)];
-  const [nearest, distance] = toAfter <= toBefore ? [after, toAfter] : [before, toBefore];
-  const between = toAfter + toBefore;
-  if (distance <= Math.min(between / 4, EIGHTH)) return the(nearest.name);
-  if (between <= 180 && after !== before) return `between ${the(before.name)} and ${the(after.name)}`;
+  // With one side known it is both, and the sun is on whichever way round is shorter.
+  const [nearest, distance, way] = toAfter <= toBefore ? [after, toAfter, "anticlockwise"] : [before, toBefore, "clockwise"];
+  const gap = toAfter + toBefore;
+  if (distance <= Math.min(gap / 4, HALF_STEP)) return the(nearest.name);
+  if (gap < 180 && gap / 2 - distance <= HALF_STEP) return `between ${the(before.name)} and ${the(after.name)}`;
   if (distance >= 180 - HALF_STEP) return `opposite ${the(nearest.name)}`;
-  return `about ${Math.round(distance / 5) * 5}° ${nearest === before ? "clockwise" : "anticlockwise"} of ${the(nearest.name)}, seen from above`;
+  return `about ${Math.round(distance / 5) * 5}° ${way} of ${the(nearest.name)}, seen from above`;
 }
 
 const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"] as const;
@@ -136,7 +141,8 @@ export function viewsWithOtherSun<V extends { relPath: string; included: boolean
   });
 }
 
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Whether two names mean the same side. */
+export const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
  * How far the zero of `now` is turned against the zero of `before`, told by what both name: the side

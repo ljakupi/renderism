@@ -3,7 +3,7 @@
 import { FailureWithReason } from "./failures.ts";
 import { requireProject, storeProject } from "./projects.ts";
 import { buildingSidesInput, sunInput } from "./sun-schema.ts";
-import { sunName, withZeroTurned, zeroTurned, type BuildingSides, type StoredSun, type Sun } from "./sun.ts";
+import { sameName, sunName, withZeroTurned, zeroTurned, type BuildingSides, type Camera, type StoredSun, type Sun } from "./sun.ts";
 import type { Project } from "./types.ts";
 import { listViews } from "./views.ts";
 
@@ -13,7 +13,7 @@ export class SunRefused extends Error {}
 /** Sides that cannot be used: the assistant reads what is wrong with them, the user what to do. */
 const refused = (message: string) => new FailureWithReason(message, "The sides of the building could not be saved. Ask the assistant to work them out again.");
 
-/** The sides as they are handed in; `north` left out keeps what is known of it. */
+/** The sides as they are handed in; `north` left out keeps what is known of it, as long as the zero it counts from is. */
 type SidesInput = Omit<BuildingSides, "north"> & { north?: number | null };
 
 function checkedSides(projectId: string, input: SidesInput): SidesInput {
@@ -37,18 +37,34 @@ function checkedSides(projectId: string, input: SidesInput): SidesInput {
 /**
  * Store the sides of the building and the cameras. The angles may be given from any zero: when there
  * are sides already, the new ones are turned to the zero of those, so that the sun of the project, and
- * the suns its renders were made with, keep their place.
+ * the suns its renders were made with, keep their place. The camera of a view that is not handed in is
+ * kept as well (`camerasToKeep`).
  */
 export function setSides(projectId: string, input: SidesInput): Project {
   const { sides: before, sun } = requireProject(projectId);
   const { north, ...given } = checkedSides(projectId, input);
-  const checked = { ...given, north: north ?? null };
+  const checked: BuildingSides = { ...given, north: north ?? null };
   const turned = before && zeroTurned(before, checked, sun?.direction ?? 0);
   if (before && sun && turned === null) {
     throw refused(`The sun is set against the sides there were (${before.sides.map(({ name }) => name).join(", ")}). Keep the name of at least one of them, so that the sun keeps its place: ${sunName(sun, before)}.`);
   }
-  const sides = turned ? withZeroTurned(checked, turned) : checked;
-  return storeProject(projectId, { sides: JSON.stringify(north === undefined && before ? { ...sides, north: before.north } : sides) });
+  // With nothing in common the old angles mean nothing against the new sides.
+  if (!before || turned === null) return storeProject(projectId, { sides: JSON.stringify(checked) });
+  const sides = withZeroTurned(checked, turned);
+  const kept: BuildingSides = {
+    ...sides, cameras: [...camerasToKeep(projectId, before, sides), ...sides.cameras], north: north === undefined ? before.north : sides.north,
+  };
+  return storeProject(projectId, { sides: JSON.stringify(kept) });
+}
+
+/** The stored cameras that new sides leave out and that still hold: their view is in the project, and every side they show is among the new ones. */
+function camerasToKeep(projectId: string, before: BuildingSides, now: BuildingSides): Camera[] {
+  const files = new Set(listViews(projectId).map(({ relPath }) => relPath));
+  return before.cameras.flatMap((camera) => {
+    if (!files.has(camera.view) || now.cameras.some(({ view }) => view === camera.view)) return [];
+    const shows = camera.shows.flatMap((name) => now.sides.find((side) => sameName(side.name, name))?.name ?? []);
+    return shows.length === camera.shows.length ? [{ ...camera, shows }] : [];
+  });
 }
 
 /** Store the one sun of the project, set against the sides of its building. Renders nothing and costs nothing. */
