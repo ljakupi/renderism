@@ -1,10 +1,13 @@
-// Issue #115 (W25 · Sun control for uploaded images): how the page saves the sun and starts the renders.
+// Issue #115 (W25 · Sun control for uploaded images): how the page saves the light of the sun and starts the renders.
 // The contract of the sun is in packages/core/test/support/sun.ts.
 //
-//   PUT /api/projects/<id>/sun   { direction, height, light }
-//     200 { project }: project.sun is this sun, set by the user. Renders nothing, costs nothing.
-//     400 { error } for a sun that is not valid, 409 { error } while the sides of the building are not known,
-//     and while the assistant works on the project: the renders of one run have one sun.
+//   PUT /api/projects/<id>/sun   { light }
+//     200 { project }: project.sun has this light, now the user's; direction, height and why are as before.
+//     Renders nothing, costs nothing.
+//     400 { error } for a light that is not valid, and for a request with another direction, height or
+//     explanation, with or without a light: those are read from the views and cannot be changed here.
+//     409 { error } while there is no sun, and while the assistant works on the project: the renders of one
+//     run have one sun.
 //   POST /api/projects/<id>/chat { text, newSun: { views: <view ids>[] } }
 //     202: an assistant's turn that renders these views with the stored sun, and no other view: the task
 //     names them, and a render_view call for another view is refused in that turn. The browser test's
@@ -17,7 +20,8 @@
 //     4xx { error } and no turn: no view chosen, a view that is not in this project or is left out, no sun set.
 //   POST /api/projects/<id>/chat { text, findSides: true }
 //     202: an assistant's turn that works out the sides of the building. It renders and checks nothing,
-//     and saves the sides, the view map and the sun only.
+//     and saves the sides, the view map and the sun only. The stand-in agent saves the sides and a sun
+//     with an explanation.
 import "./support/route-loader.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -26,7 +30,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { mark, marksOf } from "../../../packages/core/test/support/marks.ts";
-import { sidesOf, sun, sunOf, type StoredSun } from "../../../packages/core/test/support/sun.ts";
+import { sidesOf, storedSun, sun, sunOf, sunRead, type StoredSun } from "../../../packages/core/test/support/sun.ts";
 import { answerChecks } from "../../../packages/agent/test/support/checker-service.ts";
 import { agentCalls, scriptNextTurn } from "./support/route-loader.ts";
 
@@ -81,47 +85,61 @@ async function turnEnded(id: string) {
 }
 const renderedFiles = (id: string) => core.listArtifactsOfKind(id, "render").map((artifact) => artifact.meta.source);
 
-// --- Moving the control -----------------------------------------------------------------------------
+// --- Choosing the light -----------------------------------------------------------------------------
 
-test("moving the control stores the sun as the user's and makes no render job, no ledger row and no turn", async () => {
+test("choosing a light stores it as the user's, keeps the rest of the sun, and makes no render job, no ledger row and no turn", async () => {
   const { id } = project();
+  api.setSun(id, sunRead(30, { height: 65 }));
   const calls = agentCalls().length;
-  for (const moved of [sun(30), sun(60, { height: 65 }), sun(60, { height: 65, light: "overcast" })]) {
-    const { status, body } = await put(id, moved);
+  for (const light of ["soft", "overcast", "clear"] as const) {
+    const { status, body } = await put(id, { light });
     assert.equal(status, 200, body.error);
-    assert.deepEqual(body.project?.sun, { ...moved, by: "user" });
-    assert.deepEqual(await sunIn(id), { ...moved, by: "user" });
+    const now = storedSun(30, { height: 65, light, lightBy: "user" });
+    assert.deepEqual(body.project?.sun, now);
+    assert.deepEqual(await sunIn(id), now);
   }
   assert.deepEqual([core.listJobs(id), core.listArtifacts(id), core.listMessages(id)], [[], [], []]);
   assert.equal(core.db().select().from(core.schema.costLedger).all().filter((row) => row.projectId === id).length, 0);
   assert.equal(agentCalls().length, calls);
 });
 
-test("a sun that is not valid, one before the sides of the building are known, and one from another website are refused, and nothing is stored", async () => {
+test("a request that changes the direction, the height or the explanation is refused with a sentence and changes nothing, also the light it brings", async () => {
+  const { id } = project();
+  api.setSun(id, sunRead(30));
+  for (const body of [sun(200, { light: "soft" }), { ...sun(30, { light: "soft" }), height: 60 }, { direction: 200 }, { height: 60 }, { light: "soft", direction: 200 }, { light: "soft", height: 60 }, { light: "soft", why: "Because." }]) {
+    const { status, body: answer } = await put(id, body);
+    assert.equal(status, 400, JSON.stringify(body));
+    assert.ok((answer.error ?? "").length > 10);
+    assert.deepEqual(await sunIn(id), storedSun(30), JSON.stringify(body));
+  }
+});
+
+test("a light that is not valid, one before there is a sun, and one from another website are refused, and nothing is stored", async () => {
   const made = project();
-  for (const body of [{ ...sun(0), direction: 400 }, { ...sun(0), height: -5 }, { ...sun(0), light: "night" }, { direction: 0 }, {}]) {
+  const early = await put(made.id, { light: "soft" });
+  assert.equal(early.status, 409);
+  assert.ok((early.body.error ?? "").length > 10);
+  assert.equal(await sunIn(made.id), null);
+  api.setSun(made.id, sunRead(0));
+  for (const body of [{ light: "night" }, { light: null }, {}, null]) {
     const { status, body: answer } = await put(made.id, body);
     assert.equal(status, 400, JSON.stringify(body));
     assert.ok(answer.error?.trim());
   }
-  assert.equal((await put(made.id, sun(0), { origin: "https://elsewhere.example" })).status, 403);
-  const unknown = project({ known: false });
-  const early = await put(unknown.id, sun(0));
-  assert.equal(early.status, 409);
-  assert.ok((early.body.error ?? "").length > 10);
-  assert.deepEqual([await sunIn(made.id), await sunIn(unknown.id)], [null, null]);
+  assert.equal((await put(made.id, { light: "soft" }, { origin: "https://elsewhere.example" })).status, 403);
+  assert.deepEqual(await sunIn(made.id), storedSun(0));
 });
 
-test("an open page shows the sun that was set on another page, or by the assistant", async () => {
+test("an open page shows the sun the assistant read, and the light that was chosen on another page", async () => {
   const { id } = project();
   let page = JSON.parse(JSON.stringify({ ...projectState(core.requireProject(id)), streaming: {}, connected: true })) as ReturnType<typeof reduce>;
   const stop = core.subscribe(id, (event) => void (page = reduce(page, JSON.parse(JSON.stringify(event)) as typeof event)));
   const shown = () => (page.project as unknown as { sun: StoredSun | null }).sun;
-  api.setSun(id, sun(90), "assistant");
-  assert.deepEqual(shown(), { ...sun(90), by: "assistant" });
-  await put(id, sun(200));
+  api.setSun(id, sunRead(90));
+  assert.deepEqual(shown(), storedSun(90));
+  await put(id, { light: "soft" });
   stop();
-  assert.deepEqual(shown(), { ...sun(200), by: "user" });
+  assert.deepEqual(shown(), storedSun(90, { light: "soft", lightBy: "user" }));
 });
 
 // --- Starting the renders ----------------------------------------------------------------------------
@@ -129,7 +147,7 @@ test("an open page shows the sun that was set on another page, or by the assista
 for (const chosen of [["front"], ["front", "corner"]] as ("front" | "corner")[][]) {
   test(`the start button's turn renders the ${chosen.length} chosen ${chosen.length === 1 ? "view" : "views"} and is refused any other`, async () => {
     const made = project();
-    api.setSun(made.id, sun(45));
+    api.setSun(made.id, sunRead(45));
     const all = [made.front, made.back, made.corner];
     const content = all.map((view, i) => ({ type: "tool_use", id: `tool-${i}-${view.id}`, name: "mcp__renderism__render_view", input: { source: view.relPath, view_notes: "", style_references: [], samples: [], label: "" } }));
     scriptNextTurn([{ type: "assistant", parent_tool_use_id: null, session_id: "stub", message: { id: `msg-${made.id}`, role: "assistant", usage: { input_tokens: 0, output_tokens: 0 }, content } }], {
@@ -145,7 +163,7 @@ for (const chosen of [["front"], ["front", "corner"]] as ("front" | "corner")[][
   });
 }
 
-test("the stand-in agent makes one new version for each chosen view, with the new sun, and the older versions stay", async () => {
+test("the stand-in agent makes one new version for each chosen view, with the light the user chose, and the older versions stay", async () => {
   process.env.ANTHROPIC_API_KEY = "";
   process.env.RENDERISM_STUB_AGENT = "1";
   process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
@@ -153,14 +171,15 @@ test("the stand-in agent makes one new version for each chosen view, with the ne
     const made = project();
     await agent.startAgentTurn(made.id, "Make photoreal renders of my 3 uploaded views.").done;
     const older = core.listArtifactsOfKind(made.id, "render").map((artifact) => artifact.id);
-    assert.equal((await put(made.id, sun(200, { light: "soft" }))).status, 200);
+    const light = (await sunIn(made.id))?.light === "overcast" ? "soft" : "overcast";
+    assert.equal((await put(made.id, { light })).status, 200);
     const response = await start(made.id, [made.back.id]);
     assert.equal(response.status, 202, await response.text());
     await turnEnded(made.id);
     const now = core.listArtifactsOfKind(made.id, "render");
     assert.deepEqual(older.filter((id) => !now.some((artifact) => artifact.id === id)), [], "the older versions");
     const added = now.filter((artifact) => !older.includes(artifact.id));
-    assert.deepEqual(added.map((artifact) => [artifact.meta.source, (artifact.meta.sun as { direction: number }).direction]), [[made.back.relPath, 200]]);
+    assert.deepEqual(added.map((artifact) => [artifact.meta.source, (artifact.meta.sun as { light: string }).light]), [[made.back.relPath, light]]);
   } finally {
     process.env.ANTHROPIC_API_KEY = PLACEHOLDER;
     delete process.env.RENDERISM_STUB_AGENT;
@@ -171,7 +190,7 @@ test("the stand-in agent makes one new version for each chosen view, with the ne
 test("renders with a new sun are refused, and no turn starts, for no view, a view of another project, one that is left out, and before a sun is set", async () => {
   const made = project();
   const other = project();
-  api.setSun(made.id, sun(0));
+  api.setSun(made.id, sunRead(0));
   core.updateView(made.back.id, { included: false });
   for (const [id, views] of [[made.id, []], [made.id, [other.front.id]], [made.id, [made.front.id, made.back.id]], [other.id, [other.front.id]]] as [string, string[]][]) {
     const calls = agentCalls().length;
@@ -229,7 +248,7 @@ test("the turn that finds the sides makes no render and no check, and saves the 
     nextTurnCalls([
       ["render_view", renderInput(made.back.relPath)], ["check_render", { render: relPath }],
       ["set_brief", { look: "Another look." }], ["set_brief", { scene: "Another building.", views: "Another map." }],
-      ["set_brief", { sides: { sides, cameras }, views: "The new map.", sun: sun(45) }],
+      ["set_brief", { sides: { sides, cameras }, views: "The new map.", sun: sunRead(45) }],
     ]);
     const response = await findSides(made.id);
     assert.equal(response.status, 202, await response.text());
@@ -239,7 +258,7 @@ test("the turn that finds the sides makes no render and no check, and saves the 
     assert.deepEqual([renderedFiles(made.id).length, paidRows(made.id), checks.length], [renders, paid, 0]);
     assert.deepEqual(briefOf(made.id), { ...BRIEF, briefViews: "The new map." });
     const now = core.requireProject(made.id) as unknown as { sides: { sides: unknown }; sun: StoredSun };
-    assert.deepEqual([now.sides.sides, now.sun], [sides, { ...sun(45), by: "assistant" }]);
+    assert.deepEqual([now.sides.sides, now.sun], [sides, storedSun(45)]);
   });
 });
 
@@ -266,7 +285,7 @@ test("the turn that finds the sides does not rename the user's views", async () 
   assert.equal(core.getView(made.front.id)!.name, made.front.name);
 });
 
-test("the stand-in agent finds the sides of every view and renders nothing", async () => {
+test("the stand-in agent finds the sides of every view and a sun with an explanation, and renders nothing", async () => {
   process.env.ANTHROPIC_API_KEY = "";
   process.env.RENDERISM_STUB_AGENT = "1";
   process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
@@ -278,7 +297,10 @@ test("the stand-in agent finds the sides of every view and renders nothing", asy
     const { sides } = core.requireProject(made.id) as unknown as { sides: { cameras: { view: string }[] } | null };
     assert.deepEqual(sides?.cameras.map((camera) => camera.view).sort(), [made.front, made.back, made.corner].map((view) => view.relPath).sort());
     assert.deepEqual([core.listJobs(made.id), core.listArtifacts(made.id)], [[], []]);
-    assert.equal((await put(made.id, sun(0))).status, 200, "now the sun can be set");
+    const found = await sunIn(made.id);
+    assert.ok(found && found.why.trim().length > 10, "a sun and why");
+    assert.equal(found.lightBy, "assistant");
+    assert.equal((await put(made.id, { light: "soft" })).status, 200, "now the light can be chosen");
   } finally {
     process.env.ANTHROPIC_API_KEY = PLACEHOLDER;
     delete process.env.RENDERISM_STUB_AGENT;
@@ -289,7 +311,7 @@ test("the stand-in agent finds the sides of every view and renders nothing", asy
 test("the start button's turn checks renders of the chosen views only", async () => {
   await withChecker(async (checks) => {
     const made = project();
-    api.setSun(made.id, sun(45));
+    api.setSun(made.id, sunRead(45));
     stubbedImages();
     const front = await render.renderView(made.id, { source: made.front.relPath });
     const back = await render.renderView(made.id, { source: made.back.relPath });
@@ -304,22 +326,22 @@ test("the start button's turn checks renders of the chosen views only", async ()
   });
 });
 
-test("the start button's turn cannot rewrite the scene, the look or the sun, also a sun the assistant chose", async () => {
+test("the start button's turn cannot rewrite the scene, the look or the sun", async () => {
   const made = project();
   core.updateProject(made.id, BRIEF);
-  api.setSun(made.id, sun(45), "assistant");
-  nextTurnCalls([["set_brief", { scene: "Another building." }], ["set_brief", { look: "Another look." }], ["set_brief", { sun: sun(200) }]]);
+  api.setSun(made.id, sunRead(45));
+  nextTurnCalls([["set_brief", { scene: "Another building." }], ["set_brief", { look: "Another look." }], ["set_brief", { sun: sunRead(200) }]]);
   const response = await start(made.id, [made.front.id]);
   assert.equal(response.status, 202, await response.text());
   await turnEnded(made.id);
   assert.deepEqual(endings(made.id, "set_brief"), ["error", "error", "error"]);
   assert.deepEqual(briefOf(made.id), BRIEF);
-  assert.deepEqual(await sunIn(made.id), { ...sun(45), by: "assistant" });
+  assert.deepEqual(await sunIn(made.id), storedSun(45));
 });
 
-test("while the assistant works the sun cannot be moved: refused with a sentence, nothing is stored, and all renders of the run have one sun", async () => {
+test("while the assistant works the light cannot be changed: refused with a sentence, nothing is stored, and all renders of the run have one sun", async () => {
   const made = project();
-  await put(made.id, sun(45));
+  api.setSun(made.id, sunRead(45));
   let letGo = () => {};
   const held = new Promise<void>((done) => (letGo = done));
   nextTurnCalls([["render_view", renderInput(made.front.relPath)], ["render_view", renderInput(made.back.relPath)]], async () => {
@@ -329,23 +351,23 @@ test("while the assistant works the sun cannot be moved: refused with a sentence
   try {
     const response = await start(made.id, [made.front.id, made.back.id]);
     assert.equal(response.status, 202, await response.text());
-    const { status, body } = await put(made.id, sun(200));
+    const { status, body } = await put(made.id, { light: "overcast" });
     assert.equal(status, 409);
     assert.ok((body.error ?? "").length > 10);
-    assert.deepEqual(await sunIn(made.id), { ...sun(45), by: "user" });
+    assert.deepEqual(await sunIn(made.id), storedSun(45));
   } finally {
     letGo();
     await turnEnded(made.id);
   }
-  assert.deepEqual(core.listArtifactsOfKind(made.id, "render").map((artifact) => (artifact.meta.sun as { direction: number }).direction), [45, 45]);
-  assert.equal((await put(made.id, sun(200))).status, 200, "once it has finished the sun can be moved");
+  assert.deepEqual(core.listArtifactsOfKind(made.id, "render").map((artifact) => (artifact.meta.sun as { light: string }).light), ["clear", "clear"]);
+  assert.equal((await put(made.id, { light: "overcast" })).status, 200, "once it has finished the light can be chosen");
 });
 
 // --- A project without a brief -----------------------------------------------------------------------------
 
 test("the start button's turn renders nothing while the building is not described, and the assistant may write the parts of the brief that are empty, once", async () => {
   const made = project({ described: false });
-  api.setSun(made.id, sun(45));
+  api.setSun(made.id, sunRead(45));
   const renderFront: [string, object] = ["render_view", renderInput(made.front.relPath)];
   nextTurnCalls([
     renderFront, ["set_brief", { look: "Quiet and warm." }], renderFront,
@@ -364,7 +386,7 @@ test("the start button's turn renders nothing while the building is not describe
 
 test("with a described building and no look, the start button's turn lets the assistant write the look and keeps the scene", async () => {
   const made = project();
-  api.setSun(made.id, sun(45));
+  api.setSun(made.id, sunRead(45));
   nextTurnCalls([["set_brief", { scene: "Another building." }], ["set_brief", { look: "Quiet and warm." }]]);
   await start(made.id, [made.front.id]);
   await turnEnded(made.id);
@@ -377,7 +399,7 @@ test("the start button's task tells the assistant when the brief has to be writt
   const taskOf = async (brief: object) => {
     const made = project({ described: false });
     core.updateProject(made.id, brief);
-    api.setSun(made.id, sun(45));
+    api.setSun(made.id, sunRead(45));
     await start(made.id, [made.front.id]);
     await turnEnded(made.id);
     return (agentCalls().at(-1)!.prompt.split("</project_state>")[1] ?? "").replaceAll(made.front.relPath, "the view");
@@ -388,7 +410,7 @@ test("the start button's task tells the assistant when the brief has to be writt
 });
 
 for (const [what, scene] of [["without a brief", ""], ["with a described building", "Pale lime plaster."]] as const) {
-  test(`the stand-in agent, in a project ${what}: the sides, then the sun, then one render of each view with the building described`, async () => {
+  test(`the stand-in agent, in a project ${what}: the sides and the sun, then the light, then one render of each view with the building described`, async () => {
     process.env.ANTHROPIC_API_KEY = "";
     process.env.RENDERISM_STUB_AGENT = "1";
     process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
@@ -397,7 +419,7 @@ for (const [what, scene] of [["without a brief", ""], ["with a described buildin
       core.updateProject(made.id, { briefScene: scene });
       await findSides(made.id);
       await turnEnded(made.id);
-      assert.equal((await put(made.id, sun(45))).status, 200);
+      assert.equal((await put(made.id, { light: "soft" })).status, 200);
       const all = [made.front, made.back, made.corner];
       const response = await start(made.id, all.map((view) => view.id));
       assert.equal(response.status, 202, await response.text());
@@ -428,7 +450,7 @@ test("the start button's turn chooses a version of the chosen views only, and le
     core.updateArtifactMeta(core.getArtifactByPath(made.id, relPath)!.id, { check: { findings: [] } });
     older.push(relPath);
   }
-  api.setSun(made.id, sun(45));
+  api.setSun(made.id, sunRead(45));
   const [front, back] = older;
   nextTurnCalls([
     ["set_final_render", { render: back, caveats: "", notes: [] }], ["set_final_render", { render: front, caveats: "", notes: [] }],
@@ -444,7 +466,7 @@ test("the start button's turn chooses a version of the chosen views only, and le
 for (const confirmed of [false, true]) {
   test(`the start button's turn ${confirmed ? "does not ask again about changes the user has confirmed" : "asks about the changes the user drew while they are not confirmed, then renders"}`, async () => {
     const made = project();
-    api.setSun(made.id, sun(45));
+    api.setSun(made.id, sunRead(45));
     marks.setViewMarks(made.front.id, [mark("path", "line", [[0.3, 0.9], [0.5, 0.6]])]);
     if (confirmed) marks.confirmRequestedChanges(marks.setRequestedChanges(made.id, [{ marks: ["path"], what: "a stone path" }]).id);
     const before = marks.requestedChanges(made.id);

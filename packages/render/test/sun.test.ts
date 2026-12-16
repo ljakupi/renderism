@@ -1,11 +1,11 @@
 // Issue #115 (W25 · Sun control for uploaded images): the sun in the requests. Its contract is in
-// packages/core/test/support/sun.ts. Here, in a project with a stored sun (the user's or the assistant's):
+// packages/core/test/support/sun.ts. Here, in a project with a stored sun:
 //   the main text of every request holds sunInView(...) of its view, says that the shadows drawn in
 //   IMAGE 1 are not kept, and that this sun goes before the light THE LOOK speaks of. RULES stay as they are.
-//   The style references no longer give the direction of the light, and crops from a render with another
-//   sun not its light.
-//   A correction (`fix`) of a render made with another sun is refused before a job is recorded: a
-//   change of sun is rendered from the source view.
+//   The style references no longer give the direction of the light.
+//   A reference crop or a correction (`fix`) from a render made with another sun or light, or with none on
+//   record, is refused before a job is recorded and before a paid call. The message names the render and the
+//   way out: render one view without such crops first, then take the crops from that render.
 //   Without a sun the request is the one sent before this issue (fixtures/request-without-marks.json).
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import sharp from "sharp";
-import { sidesOf, storedIn, sun, sunOf, type Sun } from "../../core/test/support/sun.ts";
+import { sidesOf, storedIn, sun, sunOf, sunRead, type Sun } from "../../core/test/support/sun.ts";
 import { enlarged, renderOf, sampleView } from "./support/camera-images.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-sun-requests-"));
@@ -71,26 +71,28 @@ test("a project whose sun was never set sends the same request as before, also w
   assert.equal(metaSun(made.id, relPath), undefined);
 });
 
-for (const by of ["user", "assistant"] as const) {
-  test(`every request of a batch states the same sun, each in the terms of its view (chosen by the ${by})`, async () => {
+for (const light of [null, "overcast", "soft"] as const) {
+  test(`every request of a batch states the same stored sun, each in the terms of its view${light ? `, with the light the user chose before it: ${light}` : ""}`, async () => {
     const requests = imageModel();
     const made = await project();
-    api.setSun(made.id, sun(45), by);
+    api.setSun(made.id, sunRead(45));
+    if (light) api.setLight(made.id, light);
+    const now = sun(45, light ? { light } : {});
     const views = [made.street, made.garden, made.corner];
     for (const source of views) await renderView(made.id, { source });
     for (const [i, source] of views.entries()) {
       const main = requests[i]![0]!;
-      assert.ok(main.includes(made.said(sun(45), source)), `the request of ${source} states its sun`);
-      assert.ok(main.includes(api.sunName(sun(45), made.sides)), "the same sun in all of them");
+      assert.ok(main.includes(made.said(now, source)), `the request of ${source} states its sun`);
+      assert.ok(main.includes(api.sunName(now, made.sides)), "the same sun in all of them");
     }
-    assert.equal(new Set(views.map((source) => made.said(sun(45), source))).size, 3, "in the terms of each view");
+    assert.equal(new Set(views.map((source) => made.said(now, source))).size, 3, "in the terms of each view");
   });
 }
 
 test("with a sun the request says that the shadows drawn in the view are not kept and that the sun goes before the look, and the fixed rules stay as they are", async () => {
   const requests = imageModel();
   const made = await project();
-  api.setSun(made.id, sun(270, { light: "soft" }));
+  api.setSun(made.id, sunRead(270, { light: "soft" }));
   await renderView(made.id, { source: made.street });
   const main = requests[0]![0]!;
   assert.ok(main.startsWith(RULES), "the fixed rules, unchanged");
@@ -101,32 +103,28 @@ test("with a sun the request says that the shadows drawn in the view are not kep
   assert.doesNotMatch(added, /\b8K\b|hyper|photoreal|ultra/i, "no quality words");
 });
 
-test("with a sun the light is not taken from the style references, nor from crops of a render with another sun", async () => {
+test("with a sun the light is not taken from the style references", async () => {
   const requests = imageModel();
   const made = await project();
-  api.setSun(made.id, sun(0));
-  const { relPath } = await renderView(made.id, { source: made.garden });
-  api.setSun(made.id, sun(180));
-  await renderView(made.id, { source: made.street, styleReferences: [made.style], samples: [crop(relPath)] });
-  const [, style, samples] = requests[1]!;
-  assert.match(style!, /STYLE REFERENCE/);
-  assert.doesNotMatch(style!, /quality and direction of light/);
-  assert.match(samples!, /REFERENCE CROP/);
-  assert.doesNotMatch(samples!, /the same light\b/);
+  api.setSun(made.id, sunRead(180));
+  await renderView(made.id, { source: made.street, styleReferences: [made.style] });
+  const style = requests[0]!.find((text) => /STYLE REFERENCE/.test(text) && !text.startsWith(RULES));
+  assert.ok(style);
+  assert.doesNotMatch(style, /quality and direction of light/);
 });
 
-test("the second attempt after a moved camera states the same sun as the first, also when the user moved it meanwhile, and both record it", async () => {
+test("the second attempt after a moved camera states the same sun as the first, also when the user chose another light meanwhile, and both record it", async () => {
   const made = await project(sampleView("street-side.jpg"));
-  api.setSun(made.id, sun(45));
+  api.setSun(made.id, sunRead(45));
   const requests = imageModel(async (view, call) => {
-    if (call === 1) api.setSun(made.id, sun(225));
+    if (call === 1) api.setLight(made.id, "overcast");
     return renderOf(view, async (image) => (call === 1 ? enlarged(image, 1.17) : image));
   });
   const { relPath, rejectedAttempt } = await renderView(made.id, { source: made.street });
   assert.equal(requests.length, 2);
   for (const request of requests) {
     assert.ok(request[0]!.includes(made.said(sun(45), made.street)));
-    assert.ok(!request[0]!.includes(api.sunName(sun(225), made.sides)));
+    assert.ok(!request[0]!.includes(api.sunName(sun(45, { light: "overcast" }), made.sides)));
   }
   const recorded = { ...sun(45), name: api.sunName(sun(45), made.sides) };
   assert.deepEqual([metaSun(made.id, rejectedAttempt!.relPath), metaSun(made.id, relPath)], [recorded, recorded]);
@@ -135,9 +133,9 @@ test("the second attempt after a moved camera states the same sun as the first, 
 test("a version keeps the sun it was made with, and stays when the view is rendered with another", async () => {
   imageModel();
   const made = await project();
-  api.setSun(made.id, sun(0));
+  api.setSun(made.id, sunRead(0));
   const first = await renderView(made.id, { source: made.street });
-  api.setSun(made.id, sun(90, { height: 70, light: "soft" }));
+  api.setSun(made.id, sunRead(90, { height: 70, light: "soft" }));
   const second = await renderView(made.id, { source: made.street });
   assert.deepEqual(core.listArtifactsOfKind(made.id, "render").map((render) => render.relPath).sort(), [first.relPath, second.relPath].sort());
   for (const [{ relPath }, then] of [[first, sun(0)], [second, sun(90, { height: 70, light: "soft" })]] as const) {
@@ -146,27 +144,73 @@ test("a version keeps the sun it was made with, and stays when the view is rende
   assert.deepEqual(api.viewsWithOtherSun(core.listViews(made.id), core.listArtifactsOfKind(made.id, "render"), storedIn(core, made.id).sun), []);
 });
 
-test("a render made with another sun, or with none on record, is not corrected into the new one: refused with a reason, before a job or a charge", async () => {
-  const requests = imageModel();
-  const made = await project();
-  const without = await renderView(made.id, { source: made.street });
-  api.setSun(made.id, sun(0));
-  const old = await renderView(made.id, { source: made.street });
-  api.setSun(made.id, sun(90));
-  const jobs = core.listJobs(made.id).length;
-  for (const { relPath } of [without, old]) {
-    await assert.rejects(renderView(made.id, { source: made.street, fix: { render: relPath, problems: "The canopy is missing." } }), (error: Error) => {
-      assert.match(error.message, /\bsun\b/i);
-      assert.doesNotMatch(core.reasonOf(error) ?? "_", /_|renders\//, "with a sentence for the architect in plain words");
-      return true;
+// --- No photograph in another light ------------------------------------------------------------------
+
+const paidRows = (id: string) => core.db().select().from(core.schema.costLedger).all().filter((row) => row.projectId === id).length;
+const USES = {
+  "reference crop": (from: string, good: string) => ({ samples: [crop(good), crop(from)] }),
+  correction: (from: string) => ({ fix: { render: from, problems: "The canopy is missing." } }),
+};
+const CHANGES: [string, (id: string) => void][] = [
+  ["another direction", (id) => void api.setSun(id, sunRead(90))],
+  ["another height", (id) => void api.setSun(id, sunRead(0, { height: 60 }))],
+  ["another light", (id) => void api.setLight(id, "overcast")],
+];
+/** Asks for a render that may not be made, and shows that nothing was recorded, sent or charged. Returns the message for the assistant. */
+async function refusal(id: string, requests: unknown[], payload: Parameters<typeof renderView>[1]): Promise<string> {
+  const state = () => [core.listJobs(id).length, requests.length, paidRows(id), core.listArtifacts(id).length];
+  const before = state();
+  let message = "";
+  await assert.rejects(renderView(id, payload), (error: Error) => {
+    message = error.message;
+    assert.doesNotMatch(core.reasonOf(error) ?? "_", /_|renders\//, "with a sentence for the architect in plain words");
+    return true;
+  });
+  assert.deepEqual(state(), before, "no job, no call, no charge, no render");
+  return message;
+}
+
+for (const [use, payload] of Object.entries(USES)) {
+  for (const [what, change] of [...CHANGES, ["no sun on record", null]] as [string, ((id: string) => void) | null][]) {
+    test(`a ${use} from a render with ${what} is refused before a job or a paid call, and the message says which render and what to do`, async () => {
+      const requests = imageModel();
+      const made = await project();
+      if (change) api.setSun(made.id, sunRead(0));
+      const { relPath: old } = await renderView(made.id, { source: made.street });
+      if (change) change(made.id);
+      else api.setSun(made.id, sunRead(0));
+      const { relPath: good } = await renderView(made.id, { source: made.garden });
+      const message = await refusal(made.id, requests, { source: made.street, ...payload(old, good) });
+      assert.match(message, /\b(sun|light)\b/i);
+      assert.ok(message.includes(old) && !message.includes(good), message);
+      assert.match(message, /\brender\b[^]*\bwithout\b|\bwithout\b[^]*\brender\b/i, "render without it first");
     });
   }
-  assert.deepEqual([core.listJobs(made.id).length, requests.length], [jobs, 2]);
 
-  const now = await renderView(made.id, { source: made.street });
-  await renderView(made.id, { source: made.street, fix: { render: now.relPath, problems: "The canopy is missing." } });
-  assert.ok(requests[3]!.at(-1)!.includes("The canopy is missing."), "one with the same sun is corrected as before");
-  assert.ok(requests[3]![0]!.includes(made.said(sun(90), made.street)), "and the correction states the sun too");
+  test(`a ${use} from the browser copy of a render with another light is refused as well`, async () => {
+    const requests = imageModel();
+    const made = await project();
+    api.setSun(made.id, sunRead(0));
+    const { webPath } = await renderView(made.id, { source: made.street });
+    api.setLight(made.id, "overcast");
+    const { relPath: good } = await renderView(made.id, { source: made.garden });
+    await refusal(made.id, requests, { source: made.street, ...payload(webPath, good) });
+  });
+}
+
+test("crops and a correction from renders with the same sun are accepted, also after the light was changed and changed back", async () => {
+  const requests = imageModel();
+  const made = await project();
+  api.setSun(made.id, sunRead(0));
+  const street = await renderView(made.id, { source: made.street });
+  const garden = await renderView(made.id, { source: made.garden });
+  api.setLight(made.id, "overcast");
+  api.setLight(made.id, "clear");
+  await renderView(made.id, { source: made.street, samples: [crop(garden.relPath)], fix: { render: street.relPath, problems: "The canopy is missing." } });
+  const sent = requests.at(-1)!;
+  assert.ok(sent.some((text) => text.includes("REFERENCE CROP") && text.includes("facade plaster")), "the crop is in the request");
+  assert.ok(sent.at(-1)!.includes("The canopy is missing."));
+  assert.ok(sent[0]!.includes(made.said(sun(0), made.street)), "and the correction states the sun too");
 });
 
 test("a project with one interior view and nothing else states the sun through its windows", async () => {
@@ -177,7 +221,7 @@ test("a project with one interior view and nothing else states the sun through i
   core.updateView(view!.id, { group: "interior" });
   const sides = { sides: [{ name: "balcony side", faces: 0 }], cameras: [{ view: view!.relPath, looks: 0, shows: ["balcony side"] }], north: null };
   api.setSides(id, sides);
-  api.setSun(id, sun(0));
+  api.setSun(id, sunRead(0));
   await renderView(id, { source: view!.relPath });
   const main = requests[0]![0]!;
   assert.ok(main.includes(api.sunInView(sun(0), sides, { relPath: view!.relPath, group: "interior" })));

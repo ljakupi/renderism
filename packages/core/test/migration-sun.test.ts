@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import Database from "better-sqlite3";
-import { sidesOf, storedIn, sun, sunOf } from "./support/sun.ts";
+import { sidesOf, storedIn, storedSun, sunOf, sunRead } from "./support/sun.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-migration-sun-"));
 process.env.RENDERISM_DATA_DIR = dir;
@@ -30,9 +30,9 @@ test("migration: a project from before keeps its brief and has no sun, and takes
   assert.deepEqual([before.title, before.briefLook, before.sun, before.sides], ["Made before", "Low evening sun.", null, null]);
   const { sides, cameras } = sidesOf("inputs/street.jpg", "", "");
   api.setSides("old-project-0115", { sides, cameras: cameras.slice(0, 1), north: null });
-  api.setSun("old-project-0115", sun(90));
+  api.setSun("old-project-0115", sunRead(90));
   core.closeDb();
-  assert.deepEqual(storedIn(core, "old-project-0115").sun, { ...sun(90), by: "user" });
+  assert.deepEqual(storedIn(core, "old-project-0115").sun, storedSun(90));
   core.closeDb();
   const raw = new Database(join(dir, "renderism.sqlite"), { readonly: true });
   assert.ok((raw.pragma("user_version", { simple: true }) as number) >= 11);

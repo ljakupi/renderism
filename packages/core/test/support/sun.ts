@@ -10,17 +10,22 @@
 //     sides of the building in the picture; inside, the sides whose windows are in the picture. `north`
 //     is where north is, null unless the user has said so.
 //   Sun: `direction` is where the sun stands, `height` is degrees above the horizon, 0 to 90.
+//   StoredSun: the sun as the assistant read it from the views, with `why`, its explanation in a sentence
+//     or two for the user, and `lightBy`, who chose the light: "assistant" until the user does.
 //
 //   setSides(projectId, sides): Project     stored as project.sides (null until there are any)
-//   setSun(projectId, sun, by?): Project    stored as project.sun = { ...sun, by } (null until there is
-//     one); `by` is "user" unless the assistant chose it. Needs project.sides.
+//   setSun(projectId, { ...sun, why }): Project    the assistant's sun, stored as project.sun = { direction,
+//     height, light, why, lightBy } (null until there is one). Needs project.sides, and a `why` that is not
+//     empty. Once the light is the user's it stays: direction, height and why are replaced, the light is not.
+//   setLight(projectId, light): Project    the user's choice of the light: light and lightBy "user" are
+//     stored, and direction, height and why stay. Needs project.sun.
 //     Sides written anew may count from another zero: the sun keeps its place on the building, told by the
 //     sides or the views both have in common. Having neither is refused while there is a sun. `north` left
 //     out keeps what is known of it when they have something in common, and is null when they have not.
 //     A camera that is sent replaces the one its view had. The camera of a view that is left out is kept,
 //     counted from the same zero as the rest, while the view is in the project and every side it shows is
 //     among the sides; otherwise it goes.
-//     Both refuse what is not valid, with a sentence and nothing stored, and tell open pages (project.updated).
+//     All three refuse what is not valid, with a sentence and nothing stored, and tell open pages (project.updated).
 //   sunName(sun, sides): string             the sun against the building, as the user reads it: how high,
 //     the light, the side it comes from, or both sides when it stands midway between two that are less than
 //     half a turn apart. Elsewhere, as with few sides known, it is placed "clockwise of" or "anticlockwise
@@ -39,18 +44,20 @@
 //     made with another sun than this one, or with none on record; none while `sun` is null. `renders`
 //     are newest first, as renderAgain of drawn-changes takes them.
 //
-//   A render records the sun it was made with: meta.sun = { direction, height, light, name }.
+//   A render records the sun it was made with: meta.sun = { direction, height, light, name }, and no more.
 import type { Artifact, Project } from "../../src/index.ts";
 
 export type SunLight = "clear" | "soft" | "overcast";
 export type Sun = { direction: number; height: number; light: SunLight };
-export type StoredSun = Sun & { by: "user" | "assistant" };
+export type SunRead = Sun & { why: string };
+export type StoredSun = SunRead & { lightBy: "user" | "assistant" };
 export type BuildingSides = { sides: { name: string; faces: number }[]; cameras: { view: string; looks: number; shows: string[] }[]; north: number | null };
 export type SunProject = Project & { sun: StoredSun | null; sides: BuildingSides | null };
 type ViewLike = { relPath: string; group: "exterior" | "interior" | null };
 export type SunApi = {
   setSides(projectId: string, sides: BuildingSides): SunProject;
-  setSun(projectId: string, sun: Sun, by?: StoredSun["by"]): SunProject;
+  setSun(projectId: string, sun: SunRead): SunProject;
+  setLight(projectId: string, light: SunLight): SunProject;
   sunName(sun: Sun, sides: BuildingSides): string;
   sunInView(sun: Sun, sides: BuildingSides, view: ViewLike): string;
   viewsWithOtherSun<V extends { relPath: string; included: boolean }>(views: readonly V[], renders: readonly Pick<Artifact, "kind" | "meta">[], sun: Sun | null): V[];
@@ -73,3 +80,8 @@ export const sidesOf = (street: string, garden: string, corner: string): Buildin
   north: null,
 });
 export const sun = (direction: number, rest: Partial<Sun> = {}): Sun => ({ direction, height: 20, light: "clear", ...rest });
+export const WHY = "The shadow on the grass falls to the front right, so the sun stands behind the house.";
+/** A sun as the assistant gives it: read from the views, with its explanation. */
+export const sunRead = (direction: number, rest: Partial<SunRead> = {}): SunRead => ({ ...sun(direction), why: WHY, ...rest });
+/** That sun as it is stored while the light is the assistant's too. */
+export const storedSun = (direction: number, rest: Partial<StoredSun> = {}): StoredSun => ({ ...sunRead(direction), lightBy: "assistant", ...rest });

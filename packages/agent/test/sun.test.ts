@@ -2,17 +2,20 @@
 // packages/core/test/support/sun.ts. Here:
 //
 //   set_brief takes, besides its texts, `sides` (BuildingSides; `north` may be left out) and `sun`
-//     ({ direction, height, light }), stored with setSides and setSun(..., "assistant"), so the control
-//     shows the assistant's choice. Once the user has set the sun, the assistant's `sun` changes nothing:
-//     the rest of the brief is saved, and the answer says that the sun is the user's. What does not fit is
-//     answered as an error it can correct.
-//   Writing the sides anew never moves the sun, the user's or the assistant's, to another side of the
+//     ({ direction, height, light, why }), stored with setSides and setSun, so the card shows what the
+//     assistant read from the views and why. Without `why` it comes back as an error that asks for it.
+//     Once the user has chosen the light, the assistant's `sun` still changes the direction, the height and
+//     the explanation, and the answer says that the light is the user's. What does not fit is answered as
+//     an error it can correct.
+//   Writing the sides anew never moves the sun to another side of the
 //     building. Left out, `north` is kept. Sides without a name or a view in common with the ones before
 //     are refused while a sun is set.
-//   <project_state> holds sunName of the sun and whether the user or the assistant chose it, and on a
+//   <project_state> holds sunName of the sun and, once it is so, that the user chose the light, and on a
 //     line about the sun the names of viewsWithOtherSun, when there are any.
 //   The check (#112) is told sunInView(...) of the sun the render was made with, not the one of now.
-//   The browser test's stand-in agent stores sides with a camera for every view it renders.
+//   render_view answers a crop from a render made with another light as an error, with the way out.
+//   The browser test's stand-in agent stores sides with a camera for every view it renders, and a sun with
+//   an explanation, before it renders.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -20,7 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { z } from "zod";
-import { sidesOf, storedIn, sun, sunOf, type BuildingSides } from "../../core/test/support/sun.ts";
+import { sidesOf, storedIn, storedSun, sun, sunOf, sunRead, WHY, type BuildingSides } from "../../core/test/support/sun.ts";
 import { answerChecks } from "./support/checker-service.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-agent-sun-"));
@@ -58,40 +61,56 @@ function project() {
 const imageModel = () => registerRenderJobs({ generate: async () => ({ png: picture, seconds: 1, usage: null }) });
 
 type Tool = { inputSchema: z.ZodRawShape; handler: (input: unknown, extra: unknown) => Promise<{ isError?: boolean; content: { text?: string }[] }> };
-/** A call as the SDK makes it: what the tool's schema does not know does not reach it. */
-async function call(projectId: string, name: "set_brief" | "check_render", input: object) {
+/** A call as the SDK makes it: what the tool's schema does not know does not reach it, and what it refuses is answered as an error. */
+async function call(projectId: string, name: "set_brief" | "check_render" | "render_view", input: object) {
   const tool = projectTools(projectId, new AbortController().signal)[name] as unknown as Tool;
-  const result = await tool.handler(z.object(tool.inputSchema).parse(input), {});
+  const parsed = z.object(tool.inputSchema).safeParse(input);
+  if (!parsed.success) return { failed: true, text: parsed.error.message };
+  const result = await tool.handler(parsed.data, {});
   return { failed: result.isError === true, text: result.content.map((part) => part.text ?? "").join("\n") };
 }
 
-test("the assistant saves the sides of the building and its choice of the sun with the brief, and the control has that choice", async () => {
+test("the assistant saves the sides of the building and the sun it read from the views, with its explanation, and the card has it", async () => {
   const made = project();
   const { north: _north, ...sides } = made.sides;
-  const { failed, text } = await call(made.id, "set_brief", { look: "Warm, quiet, natural colours.", sides, sun: sun(45, { light: "soft" }) });
+  const { failed, text } = await call(made.id, "set_brief", { look: "Warm, quiet, natural colours.", sides, sun: sunRead(45, { light: "soft" }) });
   assert.equal(failed, false, text);
   const stored = storedIn(core, made.id);
-  assert.deepEqual([stored.sides, stored.sun, stored.briefLook], [made.sides, { ...sun(45, { light: "soft" }), by: "assistant" }, "Warm, quiet, natural colours."]);
+  assert.deepEqual([stored.sides, stored.sun, stored.briefLook], [made.sides, storedSun(45, { light: "soft" }), "Warm, quiet, natural colours."]);
 
-  await call(made.id, "set_brief", { sun: sun(90) });
-  assert.deepEqual(storedIn(core, made.id).sun, { ...sun(90), by: "assistant" }, "it may still change its own choice");
+  await call(made.id, "set_brief", { sun: sunRead(90) });
+  assert.deepEqual(storedIn(core, made.id).sun, storedSun(90), "it may still correct what it read");
 });
 
-test("once the user has set the sun the assistant does not change it: the rest of the brief is saved and it is told", async () => {
+test("the assistant's sun needs an explanation: without one it is refused with a message that asks for it, and the sun before stays", async () => {
   const made = project();
   api.setSides(made.id, made.sides);
-  api.setSun(made.id, sun(180));
-  const { failed, text } = await call(made.id, "set_brief", { look: "Cool morning air.", sun: sun(45) });
+  api.setSun(made.id, sunRead(90));
+  for (const given of [sun(45), { ...sun(45), why: "" }, { ...sun(45), why: "   " }]) {
+    const { failed, text } = await call(made.id, "set_brief", { sun: given });
+    assert.equal(failed, true, text);
+    assert.match(text, /\bwhy\b|expla/i);
+    assert.deepEqual(storedIn(core, made.id).sun, storedSun(90));
+  }
+});
+
+test("once the user has chosen the light the assistant changes the direction, the height and the explanation but not the light, and it is told whose the light is", async () => {
+  const made = project();
+  api.setSides(made.id, made.sides);
+  api.setSun(made.id, sunRead(180));
+  api.setLight(made.id, "overcast");
+  const why = "The right face is the lightest, so the sun stands before it.";
+  const { failed, text } = await call(made.id, "set_brief", { look: "Cool morning air.", sun: sunRead(45, { height: 50, why }) });
   assert.equal(failed, false, text);
-  assert.deepEqual(storedIn(core, made.id).sun, { ...sun(180), by: "user" });
+  assert.deepEqual(storedIn(core, made.id).sun, storedSun(45, { height: 50, light: "overcast", why, lightBy: "user" }));
   assert.equal(core.requireProject(made.id).briefLook, "Cool morning air.");
-  assert.match(text, /\bsun\b/i);
+  assert.match(text, /\blight\b/i);
   assert.match(text, /\buser\b/i);
 });
 
 test("a sun without sides, and a camera showing a side that is not listed, come back to the assistant as an error", async () => {
   const made = project();
-  const noSides = await call(made.id, "set_brief", { sun: sun(0) });
+  const noSides = await call(made.id, "set_brief", { sun: sunRead(0) });
   assert.equal(noSides.failed, true);
   assert.match(noSides.text, /sides/i);
   const unknown = await call(made.id, "set_brief", { sides: { ...made.sides, north: undefined, cameras: [{ view: made.front.relPath, looks: 180, shows: ["river side"] }] } });
@@ -100,10 +119,10 @@ test("a sun without sides, and a camera showing a side that is not listed, come 
   assert.deepEqual([storedIn(core, made.id).sun, storedIn(core, made.id).sides], [null, null]);
 });
 
-test("writing the view map anew with another zero does not move the user's sun to another side", async () => {
+test("writing the view map anew with another zero does not move the sun to another side", async () => {
   const made = project();
   api.setSides(made.id, made.sides);
-  api.setSun(made.id, sun(0));
+  api.setSun(made.id, sunRead(0));
   const turn = (angle: number) => (angle + 180) % 360;
   const turned: BuildingSides = {
     sides: made.sides.sides.map((side) => ({ ...side, faces: turn(side.faces) })), cameras: made.sides.cameras.map((camera) => ({ ...camera, looks: turn(camera.looks) })), north: null,
@@ -120,14 +139,15 @@ const turnedRound = ({ sides, cameras }: BuildingSides) => ({
 });
 
 for (const by of ["assistant", "user"] as const) {
-  test(`sides written anew from another zero are saved, and the sun the ${by} chose keeps its place on the building and in each view`, async () => {
+  test(`sides written anew from another zero are saved, and the sun, its light chosen by the ${by}, keeps its place on the building and in each view`, async () => {
     const made = project();
     api.setSides(made.id, made.sides);
-    api.setSun(made.id, sun(45), by);
+    api.setSun(made.id, sunRead(45));
+    if (by === "user") api.setLight(made.id, "clear");
     const { failed, text } = await call(made.id, "set_brief", { sides: turnedRound(made.sides) });
     assert.equal(failed, false, text);
     const now = storedIn(core, made.id);
-    assert.equal(now.sun!.by, by);
+    assert.deepEqual([now.sun!.lightBy, now.sun!.why], [by, WHY]);
     for (const each of [made.front, made.back, made.corner]) assert.equal(api.sunInView(now.sun!, now.sides!, each), api.sunInView(sun(45), made.sides, each));
   });
 }
@@ -137,7 +157,7 @@ test("north is kept when the sides are written anew without it, and still lies o
     const made = project();
     const known = { ...made.sides, north: 180 }; // the garden is to the north
     api.setSides(made.id, known);
-    api.setSun(made.id, sun(0));
+    api.setSun(made.id, sunRead(0));
     const { failed, text } = await call(made.id, "set_brief", { sides: write(made.sides) });
     assert.equal(failed, false, text);
     const now = storedIn(core, made.id);
@@ -150,7 +170,7 @@ test("north is kept when the sides are written anew without it, and still lies o
 test("a sun given together with the sides is meant in the angles of that call, also when they count from another zero than before", async () => {
   const made = project();
   api.setSides(made.id, made.sides);
-  const { failed, text } = await call(made.id, "set_brief", { sides: turnedRound(made.sides), sun: sun(180) });
+  const { failed, text } = await call(made.id, "set_brief", { sides: turnedRound(made.sides), sun: sunRead(180) });
   assert.equal(failed, false, text);
   const now = storedIn(core, made.id);
   assert.match(api.sunInView(now.sun!, now.sides!, made.front), /street side is lit/, "180 is where the street side faces in this call");
@@ -159,7 +179,7 @@ test("a sun given together with the sides is meant in the angles of that call, a
 test("sides that were all renamed keep the sun in its place by the views they have in common", async () => {
   const made = project();
   api.setSides(made.id, made.sides);
-  api.setSun(made.id, sun(45));
+  api.setSun(made.id, sunRead(45));
   const other = (name: string) => `new ${name}`;
   const { sides, cameras } = turnedRound(made.sides);
   const { failed, text } = await call(made.id, "set_brief", {
@@ -176,14 +196,12 @@ test("sides that share no name and no view with the ones before are refused whil
   const made = project();
   api.setSides(made.id, { ...made.sides, cameras: made.sides.cameras.slice(0, 1) });
   const strange = { sides: [{ name: "river side", faces: 0 }, { name: "hill side", faces: 180 }], cameras: [{ view: made.back.relPath, looks: 180, shows: ["river side"] }] };
-  for (const by of ["assistant", "user"] as const) {
-    api.setSun(made.id, sun(45), by);
-    const before = storedIn(core, made.id);
-    const { failed, text } = await call(made.id, "set_brief", { sides: strange, look: "Another look." });
-    assert.equal(failed, true, text);
-    const now = storedIn(core, made.id);
-    assert.deepEqual([now.sides, now.sun, now.briefLook], [before.sides, before.sun, before.briefLook]);
-  }
+  api.setSun(made.id, sunRead(45));
+  const before = storedIn(core, made.id);
+  const refused = await call(made.id, "set_brief", { sides: strange, look: "Another look." });
+  assert.equal(refused.failed, true, refused.text);
+  const now = storedIn(core, made.id);
+  assert.deepEqual([now.sides, now.sun, now.briefLook], [before.sides, before.sun, before.briefLook]);
   const free = project();
   api.setSides(free.id, { ...free.sides, cameras: [] });
   const { failed, text } = await call(free.id, "set_brief", { sides: { sides: strange.sides, cameras: [] } });
@@ -195,7 +213,7 @@ for (const [from, write] of [["the same zero", (sides: BuildingSides) => sides],
   test(`a camera added from ${from} leaves the cameras of the other views as they were`, async () => {
     const made = project();
     api.setSides(made.id, { ...made.sides, cameras: made.sides.cameras.slice(0, 2) });
-    api.setSun(made.id, sun(45));
+    api.setSun(made.id, sunRead(45));
     const { sides, cameras } = write(made.sides);
     const { failed, text } = await call(made.id, "set_brief", { sides: { sides, cameras: cameras.slice(2) } });
     assert.equal(failed, false, text);
@@ -241,46 +259,69 @@ test("north is unknown again once the sides have nothing in common with the ones
   }
 });
 
-test("the project state tells the assistant the sun, who chose it, and which views were rendered with another", async () => {
+test("the project state tells the assistant the sun, when its light is the user's, and which views were rendered with another", async () => {
   imageModel();
   const made = project();
   api.setSides(made.id, made.sides);
   const sunLines = () => projectStateBlock(made.id).split("\n").filter((line) => /\bsun\b/i.test(line)).join("\n");
-  for (const [by, other] of [["assistant", "user"], ["user", "assistant"]] as const) {
-    api.setSun(made.id, sun(0), by);
-    const line = sunLines().split("\n").find((each) => each.includes(api.sunName(sun(0), made.sides))) ?? "";
-    assert.ok(new RegExp(`\\b${by}\\b`, "i").test(line), `chosen by the ${by}: ${line}`);
-    assert.ok(!new RegExp(`(set|chosen) by the ${other}\\b`, "i").test(line), line);
-  }
+  const sunLine = (now: ReturnType<typeof sun>) => sunLines().split("\n").find((each) => each.includes(api.sunName(now, made.sides))) ?? "";
+  api.setSun(made.id, sunRead(0));
+  assert.ok(sunLine(sun(0)), "the sun is there");
+  assert.doesNotMatch(sunLine(sun(0)), /(set|chosen) by the user\b/i);
+  api.setLight(made.id, "soft");
+  const soft = sun(0, { light: "soft" });
+  assert.match(sunLine(soft), /\buser\b/i);
+  assert.match(sunLine(soft), /\blight\b/i);
   for (const each of [made.front, made.back]) await renderView(made.id, { source: each.relPath });
   assert.doesNotMatch(sunLines(), /Main entrance|Terrace|Driveway/, "every render has this sun");
-  api.setSun(made.id, sun(90));
+  api.setSun(made.id, sunRead(90));
   await renderView(made.id, { source: made.back.relPath });
   assert.match(sunLines(), /Main entrance/);
   assert.doesNotMatch(sunLines(), /Terrace|Driveway/, "one was rendered again, one has no render");
 });
 
-test("the checker is told the sun the render was made with, in the terms of its view, also after the user moved it", async () => {
+test("the checker is told the sun the render was made with, in the terms of its view, also after the sun or its light was changed", async () => {
   imageModel();
   const made = project();
   api.setSides(made.id, made.sides);
-  api.setSun(made.id, sun(45));
+  api.setSun(made.id, sunRead(45));
   const { relPath } = await renderView(made.id, { source: made.back.relPath });
-  api.setSun(made.id, sun(270, { height: 70 }));
+  api.setSun(made.id, sunRead(270, { height: 70 }));
+  api.setLight(made.id, "overcast");
   const requests = answerChecks([]);
   const { failed, text } = await call(made.id, "check_render", { render: relPath });
   assert.equal(failed, false, text);
   assert.ok(requests[0]!.text.includes(api.sunInView(sun(45), made.sides, made.back)), "the sun of the render");
-  assert.ok(!requests[0]!.text.includes(api.sunName(sun(270, { height: 70 }), made.sides)), "not the one of now");
+  assert.ok(!requests[0]!.text.includes(api.sunName(sun(270, { height: 70, light: "overcast" }), made.sides)), "not the one of now");
 });
 
-test("scripted agent: a turn stores the sides of the building with a camera for every view it renders", async () => {
+test("a crop from a render in another light comes back to the assistant as an error with the way out, and nothing is rendered", async () => {
+  imageModel();
+  const made = project();
+  api.setSides(made.id, made.sides);
+  api.setSun(made.id, sunRead(45));
+  const { relPath } = await renderView(made.id, { source: made.back.relPath });
+  api.setLight(made.id, "overcast");
+  const jobs = core.listJobs(made.id).length;
+  const { failed, text } = await call(made.id, "render_view", { source: made.front.relPath, view_notes: "", style_references: [], samples: [{ from: relPath, box: [0.1, 0.1, 0.5, 0.5], what: "facade plaster" }], label: "" });
+  assert.equal(failed, true, text);
+  assert.ok(text.includes(relPath), text);
+  assert.match(text, /\blight\b/i);
+  assert.match(text, /\bwithout\b/i);
+  assert.equal(core.listJobs(made.id).length, jobs);
+});
+
+test("scripted agent: a turn stores the sides of the building with a camera for every view it renders, and a sun with an explanation that every render has", async () => {
   process.env.RENDERISM_STUB_AGENT = "1";
   process.env.RENDERISM_STUB_IMAGE_MODEL = "1";
   const made = project();
   await startAgentTurn(made.id, "Make photoreal renders of my 3 uploaded views.").done;
-  const { sides } = storedIn(core, made.id);
+  const { sides, sun: stored } = storedIn(core, made.id);
   assert.ok(sides && sides.sides.length >= 2, "the sides of the building are known");
   assert.deepEqual(sides.cameras.map((camera) => camera.view).sort(), [made.front, made.back, made.corner].map((each) => each.relPath).sort());
-  assert.equal(core.listArtifactsOfKind(made.id, "render").length, 3);
+  assert.ok(stored && stored.why.trim().length > 10, "a sun and why");
+  assert.equal(stored.lightBy, "assistant");
+  const { direction, height, light } = stored;
+  const recorded = { direction, height, light, name: api.sunName(stored, sides) };
+  assert.deepEqual(core.listArtifactsOfKind(made.id, "render").map((render) => render.meta.sun), [recorded, recorded, recorded]);
 });
