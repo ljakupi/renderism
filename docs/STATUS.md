@@ -710,5 +710,17 @@ Known limits:
 - A side that is in the wrong light in all renders is not noticed.
 - Pattern, joints and the number of parts are not compared (#35).
 
+## Reliable browser tests (#131, first group, 2026-12-16)
+
+Only tests changed; no file of the app did.
+
+- **A click that starts a turn of the assistant goes through `startTurn`** (`apps/web/e2e/support/harness.ts`). It waits until the server has accepted the turn. Asked right after the click, the project's state could still speak of the turn before, and the sun tests failed with "The scripted agent finished with 2 of 4 renders".
+- **The tests' own requests each get a connection of their own.** The test server closes a connection that was idle for about 5 s, also when it was itself busy that long, and a request already sent was lost (`read ECONNRESET`). This was reproduced outside the app, not caught in it. A read is tried three times at most, only for a lost connection; a request that changes something is never repeated.
+- **The test of `evals/seed-heavy.ts`** makes its project once, with 300 s instead of 100 s. The read-only tests of `single-download.test.ts` share a project, and each test has 120 s.
+
+Measured: `sun.spec.ts` 10 runs out of 10, and the whole browser suite three times in a row, 122 of 122 each time (7 to 12 minutes, load average 30 to 240).
+
+Known limits: why `single-download.test.ts` once ran out of time was not found. A page that froze once for two minutes in `chat-transcript.spec.ts` is not explained; it did not come back.
+
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
