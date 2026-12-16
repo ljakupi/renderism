@@ -27,7 +27,7 @@ import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
-import { expect, SAMPLE_VIEWS, sampleViewPath, seedProject, test, waitForRenders } from "./support/harness.ts";
+import { expect, SAMPLE_VIEWS, sampleViewPath, seedProject, startTurn, test, waitForRenders } from "./support/harness.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const referencePath = (name: string) => join(repoRoot, "evals", "fixtures", "sample-building", "references", name);
@@ -539,9 +539,7 @@ test("start: a project with views and no look shows the start action with its co
 
   await announceAssistant(page, false);
   await expect(startAction(page), "the start action is offered again").toBeEnabled();
-  const started = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/projects/${project.id}/chat`);
-  await startAction(page).click();
-  expect((await started).status(), "the run is started").toBe(202);
+  await startTurn(page, project.id, () => startAction(page).click());
   await waitForRenders(request, project.id, SAMPLE_VIEWS.length);
 });
 

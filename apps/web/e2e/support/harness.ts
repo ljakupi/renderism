@@ -26,7 +26,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test as base, expect, type APIRequestContext } from "@playwright/test";
+import { test as base, expect, type APIRequest, type APIRequestContext, type Page } from "@playwright/test";
 
 export { expect };
 
@@ -102,8 +102,27 @@ type ProjectStateLike = {
 };
 
 /**
+ * Do what starts a turn of the assistant in the page (`start`, usually a click), and wait until the
+ * server has started it. Only then does the project's state say whether that turn is still running:
+ * asked right after a click, it may still speak of the turn before, or of none (issue #131). Fails,
+ * with the server's answer, when the turn is refused. Returns the message the page sent.
+ */
+export async function startTurn(page: Page, projectId: string, start: () => Promise<unknown>): Promise<unknown> {
+  const answered = page.waitForResponse(
+    (response) => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/projects/${projectId}/chat`,
+    { timeout: 60_000 },
+  );
+  answered.catch(() => {}); // when `start` itself fails, that is the error to show
+  await start();
+  const response = await answered;
+  if (response.status() !== 202) throw new Error(`The assistant's turn was not started: ${response.status()} ${await response.text()}`);
+  return response.request().postDataJSON();
+}
+
+/**
  * Wait until the scripted agent has rendered `count` views. Fails at once, with the cause, when a
- * call in the transcript failed or the turn ended short, instead of waiting for the timeout.
+ * call in the transcript failed or the turn ended short, instead of waiting for the timeout. Call it
+ * once the turn has started: after the chat route answered 202, or after `startTurn` for a click.
  */
 export async function waitForRenders(request: APIRequestContext, projectId: string, count: number, timeoutMs = 90_000) {
   const deadline = Date.now() + timeoutMs;
@@ -134,6 +153,29 @@ export function pngSize(bytes: Buffer): { width: number; height: number } {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
+/** How often a read is tried when its connection is lost: once, and twice more. */
+const READ_ATTEMPTS = 3;
+
+/**
+ * The tests' own requests to the app (the `request` of a test), made so that a lost connection does
+ * not fail a test that has nothing to do with it (issue #131).
+ *
+ * The cause: connections were kept open and used again. The server closes one that has been idle for
+ * about 5 seconds. When it is busy for longer than that (the dev server compiling a page), a request sent
+ * meanwhile waits unread, and once the server is free again it closes the "idle" connection first:
+ * `read ECONNRESET`. So every request gets a connection of its own, which the server never counts as idle.
+ *
+ * Should a connection be lost all the same, a read (GET) is tried again, READ_ATTEMPTS times in all;
+ * Playwright does this for ECONNRESET and for no other failure. A request that changes something is
+ * never repeated: it may have been carried out before the connection was lost.
+ */
+export async function openRequests(requests: APIRequest, baseURL: string | undefined): Promise<APIRequestContext> {
+  const request = await requests.newContext({ baseURL, extraHTTPHeaders: { connection: "close" } });
+  const get = request.get.bind(request);
+  request.get = (url, options) => get(url, { maxRetries: READ_ATTEMPTS - 1, ...options });
+  return request;
+}
+
 const isLocal = (url: URL) => ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) || url.protocol === "data:" || url.protocol === "blob:";
 
 export const test = base.extend<{ staysOffline: void; allowedConsoleErrors: RegExp[] }>({
@@ -143,6 +185,11 @@ export const test = base.extend<{ staysOffline: void; allowedConsoleErrors: RegE
    * the tests that need it (issue #56: the thumbnail of a file that is not an image answers 404).
    */
   allowedConsoleErrors: [[], { option: true }],
+  request: async ({ playwright, baseURL }, use) => {
+    const request = await openRequests(playwright.request, baseURL);
+    await use(request);
+    await request.dispose();
+  },
   staysOffline: [
     async ({ context, allowedConsoleErrors }, use) => {
       // The browser stays on this machine too.

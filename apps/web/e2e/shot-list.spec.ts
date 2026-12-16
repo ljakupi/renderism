@@ -11,7 +11,7 @@
 //   name contains "Leave out" (or "Exclude") that leaves the view out of the renders.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { expect, sampleViewPath, seedProject, test, waitForRenders } from "./support/harness.ts";
+import { expect, sampleViewPath, seedProject, startTurn, test, waitForRenders } from "./support/harness.ts";
 
 type View = { id: string; name: string; relPath: string; included: boolean };
 type State = { views?: View[]; inputs: { id: string; filename: string; relPath: string }[]; artifacts: { kind: string; meta: { source?: string } }[] };
@@ -71,11 +71,7 @@ test("shot list: a view left out in the views panel is not rendered when the ren
     .poll(async () => (await stateOf(request, project.id)).views?.find((view) => view.name === "From above")?.included, { message: "the view is stored as left out" })
     .toBe(false);
 
-  // The run has started once the page's request to the assistant is answered; only then can the
-  // project's state say whether it is still running.
-  const started = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/projects/${project.id}/chat`);
-  await page.getByRole("main").getByRole("button", { name: /create renders/i }).click();
-  expect((await started).status(), "the run is started").toBe(202);
+  await startTurn(page, project.id, () => page.getByRole("main").getByRole("button", { name: /create renders/i }).click());
   await waitForRenders(request, project.id, 1);
   const state = await stateOf(request, project.id);
   const street = state.views?.find((view) => view.name === "Street side");

@@ -3,7 +3,7 @@
 // reviewed in the running app; what the app refuses is in apps/web/test/start-modes.test.ts.
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, sampleViewPath, seedProject, test, waitForRenders } from "./support/harness.ts";
+import { expect, sampleViewPath, seedProject, startTurn, test, waitForRenders } from "./support/harness.ts";
 
 test("regression guard: an existing project in scratch mode opens, takes a view, answers in the assistant and renders, and keeps its mode", async ({ page, request }) => {
   const project = await seedProject(request, { title: "Old scratch" });
@@ -31,7 +31,7 @@ test("regression guard: an existing project in scratch mode opens, takes a view,
   const message = page.getByRole("textbox", { name: "Message to the assistant" });
   if (!(await message.isVisible())) await page.getByRole("toolbar").getByRole("button", { name: /^Assistant/ }).click();
   await message.fill("Make a photoreal render of my view.");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await startTurn(page, project.id, () => page.getByRole("button", { name: "Send", exact: true }).click());
   await expect.poll(async () => (await state()).messages.length).toBeGreaterThan(0);
   await waitForRenders(request, project.id, 1);
   expect((await state()).project.startMode).toBe("scratch");
