@@ -16,6 +16,7 @@
 // - one material per material of the file, with its name as `extractSkp` gives it. Faces without any paint
 //   may have a material or two of their own. A textured one has an Image Texture node with its image, tinted
 //   already when SketchUp tints it, kept in the .blend file or in the project, named without the author's folders;
+//   The material's opacity is the file's, on its surface and in a flat view;
 // - a camera object per saved scene, with the scene's name where it is free. The angle is the vertical one,
 //   whatever the shape of the picture.
 //
@@ -233,6 +234,14 @@ print(json.dumps(found))`);
     assert.deepEqual(image.size, [width, height], name);
     allNear(image.mean, [color.r, color.g, color.b], 12, `${name}, mean colour`);
   }
+});
+
+test("each material is as opaque as in the file: the glass lets three quarters of the light through", async () => {
+  const opacities = await measure<Record<string, number[]>>(`
+print(json.dumps({m.name: [round(v, 3) for v in (m.diffuse_color[3], *(n.inputs["Alpha"].default_value for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"))] for m in bpy.data.materials}))`);
+  const { materials } = await materialsOfFile();
+  assert.equal(materials.find((material) => material.name === "Translucent Glass Gray")!.opacity, 0.25);
+  for (const { name, opacity } of materials) allNear(opacities[name] ?? [], [opacity, opacity], 0.01, `opacity of ${name}`);
 });
 
 test("the saved scene is a camera at its place in metres, with its direction and its 35° from bottom to top in a picture of any shape", async () => {

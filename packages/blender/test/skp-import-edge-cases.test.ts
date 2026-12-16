@@ -3,11 +3,13 @@
 //
 // - A slanted (sheared) group arrives slanted, with everything in it.
 // - A tag that is switched off in the file is a collection like any other, with its objects in it, and the
-//   collection is switched off for pictures of the scene.
+//   collection is switched off for pictures of the scene. Neither is anything drawn that lies inside a group
+//   on such a tag, whatever its own tag; each object still is in the collection of its own tag.
 // - `counts.cameras` and `cameras` are the saved scenes that keep a camera. One that keeps none, and one
 //   that also hides single objects, are each counted under `skipped`.
 // - A texture that cannot be shown does not stop the import: its material arrives without an image, and the
-//   image is counted under `skipped`.
+//   image is counted under `skipped`. An image of more than 8192 x 8192 pixels is such a texture; its material
+//   keeps the average colour the file gives it. (For all images together see packages/skp/test/texture-limits.test.ts.)
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
@@ -140,6 +142,39 @@ test("a tag that is switched off in the file arrives with what is on it, and a p
   assert.deepEqual({ survey: drawn(80), house: drawn(320) }, { survey: false, house: true });
 });
 
+test("what lies inside a group on a switched-off tag is not drawn either, whatever its own tag, and each object stays in the collection of its own tag", async () => {
+  const model = newModel();
+  const off = model.addLayer("Off", { hidden: true });
+  const on = model.addLayer("On");
+  const cube: Point = [1, 1, 1];
+  // Side by side, from left to right, seen from above.
+  model.addGroup("Outer", (outer) => {
+    box(outer, cube);
+    outer.addGroup("Inner", (inner) => {
+      box(inner, cube);
+      inner.addGroup("Innermost", (innermost) => box(innermost, cube), { translation: m(2, 0, 0) });
+    }, { layer: on, translation: m(2, 0, 0) });
+  }, { layer: off, translation: m(-4.5, -0.5, 0) });
+  model.addGroup("Shown", (shown) => {
+    box(shown, cube);
+    shown.addGroup("Inner off", (inner) => box(inner, cube), { layer: off, translation: m(2, 0, 0) });
+  }, { layer: on, translation: m(1.5, -0.5, 0) });
+  model.addScene("Plan", m(0, 0, 20), m(0, 0, 0), { up: [0, 1, 0], perspective: false, orthoHeight: 10 / 0.0254 });
+  changeScene(model, "Plan", { keeps: KEEPS.camera });
+  const { id } = await imported(model.toBytes());
+
+  const tags = await measure<Record<string, string[]>>(id, `print(json.dumps({c.name: sorted(o.name for o in c.objects) for c in bpy.data.collections if c.objects}))`);
+  assert.deepEqual(tags, { Off: ["Inner off", "Outer"], On: ["Inner", "Innermost", "Shown"] });
+
+  const { relPath } = await blender.scenePreview(id, { camera: "Plan", mode: "clay", width: 400, height: 400 });
+  const { data, info } = await sharp(core.resolveInProject(id, relPath)).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const drawn = (x: number) => Math.abs(data[(200 * info.width + 200 + x * 40) * info.channels] - data[0]) > 12;
+  assert.deepEqual(
+    { Outer: drawn(-4), Inner: drawn(-2), Innermost: drawn(0), Shown: drawn(2), "Inner off": drawn(4) },
+    { Outer: false, Inner: false, Innermost: false, Shown: true, "Inner off": false },
+  );
+});
+
 for (const name of ["model.dat", "meta/meta.dat"]) {
   test(`a file damaged only in its contents (${name} does not match its checksum) is refused as damaged and leaves nothing behind`, async () => {
     const bytes = await rewrite(smallModel("garden-room"), (entry) => (entry.name === name ? { ...entry, checksum: 1 } : entry));
@@ -228,4 +263,26 @@ for m in bpy.data.materials:
     found[m.name] = list(node.image.size) if node else None
 print(json.dumps(found))`);
   assert.deepEqual(Object.fromEntries(names.map((name) => [name, images[name]])), { Good: [32, 32], Bitmap: null, "Broken JPEG": null, "Broken PNG": null });
+});
+
+test("a texture of 8192 x 8192 pixels arrives; one that is a row larger is left out and counted, and its material keeps its average colour", async () => {
+  const jpeg = async (height: number) => new Uint8Array(await sharp({ create: { width: 8192, height, channels: 3, background: "#8a5a2b" } }).jpeg().toBuffer());
+  const model = newModel();
+  for (const [i, [name, height]] of ([["At the limit", 8192], ["Over the limit", 8193]] as const).entries()) {
+    const material = model.addTextureMaterialBytes(name, await jpeg(height), { appliedWidth: 10, appliedHeight: 10, averageColor: [138, 90, 43], imageName: `image-${i}.jpg`, filename: `image-${i}.jpg` });
+    model.addFace([m(i * 2, 0, 0), m(i * 2 + 1, 0, 0), m(i * 2 + 1, 1, 0), m(i * 2, 1, 0)], { material });
+  }
+  const { id, record } = await imported(model.toBytes());
+  const materials = await measure<Record<string, { image: number[] | null; color: number[] }>>(id, `
+def screen(v):
+    return round(255 * (12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055))
+found = {}
+for name in ("At the limit", "Over the limit"):
+    m = bpy.data.materials[name]
+    node = next((n for n in (m.node_tree.nodes if m.node_tree else []) if n.type == "TEX_IMAGE" and n.image), None)
+    found[name] = {"image": list(node.image.size) if node else None, "color": [screen(v) for v in m.diffuse_color[:3]]}
+print(json.dumps(found))`);
+  assert.deepEqual(materials["At the limit"]!.image, [8192, 8192]);
+  assert.deepEqual(materials["Over the limit"], { image: null, color: [138, 90, 43] });
+  assert.deepEqual(skippedOf(record, /image|texture/i), [1], JSON.stringify(record.skipped));
 });
