@@ -12,6 +12,14 @@
 //   Refused, with the render, element or side at fault in the message: a file that is not a render of the
 //     project, an element seen in fewer than two renders or twice in one, a side that is not among the saved ones. While the
 //     project has no saved sides, any name will do: regions with the same one are of the same side.
+//   Only renders made in the same light are compared: those whose recorded suns (meta.sun, as renderSun reads it) are
+//     the same by sameSun, or that have none on record. Each such group is judged by the sun it was made with,
+//     the ones without a record by the project's sun. Between renders of different groups neither light nor
+//     colour is a mismatch: another sun, or an overcast sky, changes both, and the render of the other light cannot
+//     be used to correct one (#115 refuses it). One with a sun on record and one without are of different
+//     groups too, as #115 counts a render with none on record as made in another light. An element whose renders are not all
+//     of one group has in the answer that they were made in (or with) another, other or different light or sun;
+//     it is not said to match. On the line of a mismatch the files of other groups are not named either.
 //   The tool log (logs/agent-tools.jsonl) keeps the name of every element of a call, however many.
 //   The turn that renders views again with another sun may call it; the turn that only works out the sides may not.
 import { replyEnds, replyStarts, scriptTurn, turnEnds } from "./support/live-sdk.ts";
@@ -152,6 +160,83 @@ test("what cannot be compared is refused with a message that says what is wrong"
   assert.equal(failed, true, "one render is nothing to compare");
 });
 
+type Sun = { direction: number; height: number; light: "clear" | "soft" | "overcast" };
+const sunFrom = (direction: number, light: Sun["light"] = "clear"): Sun => ({ direction, height: 35, light });
+/** Put on record which sun a render was made with, as render_view does. */
+const madeWith = (projectId: string, file: string, sun: Sun) => core.updateArtifactMeta(core.getArtifactByPath(projectId, file)!.id, { sun: { ...sun, name: "a sun" } });
+/** One more render that shows the front wall as it is seen from the street. */
+async function oneMore(projectId: string, name: string, colour: Colour, sun: Sun): Promise<Seen> {
+  const render = `renders/${name}.png`;
+  writeFileSync(core.resolveInProject(projectId, render), await paintedView("street-side.jpg", colour));
+  core.addArtifact({ projectId, kind: "render", relPath: render, meta: { source: "inputs/another-view.jpg", sun: { ...sun, name: "a sun" } } });
+  return { render, box: STREET_WALL, side: "street side" };
+}
+/** The answer says that renders were made in another light. */
+const IN_ANOTHER_LIGHT = /\bmade\b[^.\n]*\b(another|other|different|differ\w*)\b[^.\n]*\b(light|suns?)\b/i;
+
+async function assertNotJudged(projectId: string, elements: Element[]) {
+  const { line, text } = await lineOf(projectId, elements, "front wall");
+  assert.doesNotMatch(text, /mismatch/i);
+  assert.doesNotMatch(text, /render_view/, "there is nothing to correct");
+  assert.match(text, IN_ANOTHER_LIGHT);
+  assert.doesNotMatch(line, /\bmatch(es)?\b/i, "what was not compared is not said to match");
+}
+
+test("renders made with different suns are not judged against each other: one side in the sun in one and rightly in shade in the other is no mismatch, and the answer says that they were made in another light", async () => {
+  const { id } = await project(BEIGE, IN_SHADE, 0);
+  madeWith(id, STREET, sunFrom(0));
+  madeWith(id, ABOVE, sunFrom(180));
+  await assertNotJudged(id, [frontWall("street side")]);
+});
+
+test("renders made with the same place of the sun but another light, clear and overcast, are not judged against each other, in brightness or in colour", async () => {
+  for (const fromAbove of [IN_SHADE, COOL_GREY]) {
+    const { id } = await project(BEIGE, fromAbove, 0);
+    madeWith(id, STREET, sunFrom(0));
+    madeWith(id, ABOVE, sunFrom(0, "overcast"));
+    await assertNotJudged(id, [frontWall("street side")]);
+  }
+});
+
+test("a render with a sun on record and one without are not judged against each other", async () => {
+  for (const recorded of [STREET, ABOVE]) {
+    const { id } = await project(BEIGE, IN_SHADE, 0);
+    madeWith(id, recorded, sunFrom(0));
+    await assertNotJudged(id, [frontWall("street side")]);
+  }
+});
+
+test("renders made with the same sun are compared, also beside one made in another light, which is not named", async () => {
+  for (const colour of [IN_SHADE, COOL_GREY]) {
+    const { id } = await project(BEIGE, IN_SHADE, 0);
+    madeWith(id, STREET, sunFrom(0));
+    madeWith(id, ABOVE, sunFrom(180));
+    const third = await oneMore(id, "cccccccc", colour, sunFrom(0));
+    const { line, text } = await lineOf(id, [{ element: "front wall", seen: [...frontWall("street side").seen, third] }], "front wall");
+    assert.match(line, /mismatch/i);
+    assert.ok(line.includes(third.render) && !line.includes(STREET) && !line.includes(ABOVE), line);
+    assert.match(text, IN_ANOTHER_LIGHT);
+  }
+});
+
+test("two renders of each of two suns, each right for its own, are no mismatch", async () => {
+  const { id } = await project(BEIGE, IN_SHADE, 0);
+  madeWith(id, STREET, sunFrom(0));
+  madeWith(id, ABOVE, sunFrom(180));
+  const more = [await oneMore(id, "cccccccc", BEIGE, sunFrom(0)), await oneMore(id, "dddddddd", IN_SHADE, sunFrom(180))];
+  const { text } = await lineOf(id, [{ element: "front wall", seen: [...frontWall("street side").seen, ...more] }], "front wall");
+  assert.doesNotMatch(text, /mismatch/i);
+  assert.match(text, IN_ANOTHER_LIGHT);
+});
+
+test("renders made with one sun are judged by that sun, also when the project's sun has changed since", async () => {
+  const { id } = await project(BEIGE, IN_SHADE, 0);
+  for (const file of [STREET, ABOVE]) madeWith(id, file, sunFrom(180)); // behind the side, so the sunlit render is the wrong one
+  const { line } = await lineOf(id, [frontWall("street side")], "front wall");
+  assert.match(line, /mismatch/i);
+  assert.ok(line.includes(STREET) && !line.includes(ABOVE), line);
+});
+
 test("an element given twice in the same render is refused, with or without another render, and the message names the element", async () => {
   const { id } = await project(BEIGE, BEIGE);
   const [inStreet, fromAbove] = frontWall().seen as [Seen, Seen];
@@ -253,4 +338,9 @@ test("the instructions say that one side of the building, sunlit in one view and
   const sentences = SYSTEM_PROMPT.split(/(?<=[.:;!?])\s+|\n/);
   const needed = [/\b(side|facade)\b/i, /\b(sunlit|lit|sun)\b/i, /\b(shade|shaded)\b/i, /\bmismatch/i];
   assert.ok(sentences.some((sentence) => needed.every((said) => said.test(sentence))), "no sentence says it");
+});
+
+test("the instructions for the comparison say what becomes of renders that were made in another light", () => {
+  const passages = SYSTEM_PROMPT.split(/\n\s*\n/).filter((passage) => passage.includes("compare_elements"));
+  assert.ok(passages.some((passage) => IN_ANOTHER_LIGHT.test(passage)), "the step of the comparison does not say it");
 });
