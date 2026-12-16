@@ -57,6 +57,7 @@ export function DrawCanvas({ projectId, view, place, tool, controls, onCanUndo, 
     setSelectedId(mark.id);
     setWriteNoteOf(typing ? mark.id : null);
   };
+  const noteFocused = useCallback(() => setWriteNoteOf(null), []);
   const replace = useCallback(
     (mark: MarkInput) => {
       const now = latest.current.marks;
@@ -131,7 +132,7 @@ export function DrawCanvas({ projectId, view, place, tool, controls, onCanUndo, 
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 @4xl:flex-row">
         {/* Below one another, the picture takes the height of its own proportions, if there is as much. */}
-        <div className="aspect-(--picture) min-h-0 min-w-0 shrink @4xl:aspect-auto @4xl:flex-1" style={{ "--picture": `${width} / ${height}` } as CSSProperties}>
+        <div className="aspect-(--picture) min-h-0 min-w-0 shrink-0 @md:shrink @4xl:aspect-auto @4xl:flex-1" style={{ "--picture": `${width} / ${height}` } as CSSProperties}>
           <DrawingSurface
             ref={surface}
             picture={{ src: fileUrl(projectId, view.relPath), alt: `Your view: ${place.name}` }}
@@ -145,7 +146,7 @@ export function DrawCanvas({ projectId, view, place, tool, controls, onCanUndo, 
             onMove={replace}
           />
         </div>
-        <MarksPanel marks={marks} selected={selected} writeNoteOf={writeNoteOf} onSelect={setSelectedId} onChange={replace} onDelete={remove} />
+        <MarksPanel marks={marks} selected={selected} writeNoteOf={writeNoteOf} onWriteNote={noteFocused} onSelect={setSelectedId} onChange={replace} onDelete={remove} />
       </div>
     </div>
   );
