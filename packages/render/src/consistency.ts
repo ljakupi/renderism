@@ -124,15 +124,50 @@ function isSunlit(name: string | undefined, { sun, sides }: SunAndSides): boolea
   return sun && side && sun.light !== "overcast" ? apart(sun.direction, side.faces) < 90 : undefined;
 }
 
-/**
- * The regions of one side whose light does not fit. With the sun known, the lightest region of a side it shines
- * on is right, or the darkest of one in shade, and those in other light than that one depart. Else those unlike most others.
- */
-function inOtherLight(ofOneSide: readonly Measured[], against: SunAndSides): Measured[] {
+const lightestFirst = (one: Measured, two: Measured) => two.lightness - one.lightness;
+const without = (regions: readonly Measured[], left: readonly Measured[]) => regions.filter((region) => !left.includes(region));
+
+/** The regions far beyond sun and shade from most others. In a tie those speak last that are lighter than the darkest of their side in shade. */
+function farFromMost(regions: readonly Measured[], against: SunAndSides): Measured[] {
+  const doubtful = regions.filter((one) => isSunlit(one.region.side, against) === false
+    && regions.some((two) => oneSide(one, two) && two.lightness < one.lightness && !inSameLight(one, two)));
+  return unlikeMost([...without(regions, doubtful), ...doubtful], withinShade);
+}
+
+/** The regions of one side that are right, the one to judge all others by first; none while most others speak against the whole side. */
+function rightOnes(ofOneSide: readonly Measured[], all: readonly Measured[], against: SunAndSides): Measured[] {
   const sunlit = isSunlit(ofOneSide[0]?.region.side, against);
-  if (sunlit === undefined) return unlikeMost(ofOneSide, inSameLight);
-  const right = ofOneSide.reduce((best, region) => (region.lightness > best.lightness === sunlit ? region : best));
-  return ofOneSide.filter((region) => !inSameLight(right, region));
+  const standing = sunlit ? ofOneSide : without(ofOneSide, farFromMost(all, against));
+  if (sunlit === undefined) return without(standing, unlikeMost(standing, inSameLight));
+  const right = [...standing].sort(lightestFirst).at(sunlit ? 0 : -1);
+  return right ? [right, ...ofOneSide.filter((region) => region !== right && inSameLight(right, region))] : [];
+}
+
+/**
+ * The regions in the wrong light: beside another one of their side, or far beyond sun and shade. A side in the sun
+ * is judged first, by its lightest region; then a side in shade, by its darkest, unless that is far too dark for most
+ * others; then one of which the sun says nothing, by most of its regions. What departs has no say in what follows.
+ */
+function wrongInLight(measured: readonly Measured[], against: SunAndSides): { onOneSide: Measured[]; tooFar: Measured[] } {
+  const onOneSide: Measured[] = [], tooFar: Measured[] = [];
+  let left = [...measured];
+  const order = (region: Measured) => [true, false, undefined].indexOf(isSunlit(region.region.side, against));
+  for (const region of [...measured].sort((one, two) => order(one) - order(two) || lightestFirst(one, two))) {
+    if (!left.includes(region)) continue;
+    const ofOneSide = left.filter((other) => other === region || oneSide(region, other));
+    const alone = ofOneSide.length === 1;
+    if (alone && !isSunlit(region.region.side, against)) continue;
+    const right = rightOnes(ofOneSide, left, against), judge = right[0];
+    if (!judge) continue;
+    const wrong = without(ofOneSide, right);
+    // Alone on its side, the sun only confirms that a region is not too light.
+    const far = without(left, ofOneSide).filter((other) => !withinShade(judge, other) && (!alone || other.lightness < judge.lightness));
+    onOneSide.push(...wrong);
+    tooFar.push(...far);
+    left = without(left, [...wrong, ...far]);
+  }
+  tooFar.push(...unlikeMost(left, withinShade));
+  return { onOneSide, tooFar };
 }
 
 const pairs = (regions: readonly Measured[]) => regions.flatMap((one, i) => regions.slice(i + 1).map((two) => [one, two] as const));
@@ -148,22 +183,13 @@ export async function compareElement(regions: readonly ElementRegion[], against:
   if (regions.length < 2) throw new Error("An element is compared between at least two renders: give another one that shows it.");
   const measured = await Promise.all(regions.map(measure));
 
-  // A region far from most others, whatever its side, is named before those it is compared with.
-  const farFromMost = unlikeMost(measured, withinShade);
-  const doubtfulLast = (some: readonly Measured[]) => [...some.filter((one) => !farFromMost.includes(one)), ...some.filter((one) => farFromMost.includes(one))];
-
-  const sideOf = (region: Measured) => measured.filter((other) => other === region || oneSide(region, other));
-  const wrongLight = measured.filter((region) => inOtherLight(doubtfulLast(sideOf(region)), against).includes(region));
-  // A view that departs on its own side has been told as sunlight; it neither counts as lightness nor speaks against other views.
-  const others = measured.filter((region) => !wrongLight.includes(region));
-  const unlikeOthers = unlikeMost(doubtfulLast(others), withinShade);
-  const tooFar = others.filter((region) => unlikeOthers.includes(region));
-  const onlyLight = pairs(others).some(([one, two]) => !oneSide(one, two) && !inSameLight(one, two));
+  const { onOneSide, tooFar } = wrongInLight(measured, against);
+  const onlyLight = pairs(without(measured, onOneSide)).some(([one, two]) => !oneSide(one, two) && !inSameLight(one, two));
 
   const differences: ElementDifference[] = [
     ...mismatch("colour", unlikeMost(measured, sameColour)),
-    ...mismatch("sunlight", wrongLight),
-    ...(tooFar.length ? mismatch("lightness", tooFar) : onlyLight ? [{ kind: "lightness" as const, mismatch: false, departs: [] }] : []),
+    ...mismatch("sunlight", measured.filter((region) => onOneSide.includes(region))),
+    ...(tooFar.length ? mismatch("lightness", measured.filter((region) => tooFar.includes(region))) : onlyLight ? [{ kind: "lightness" as const, mismatch: false, departs: [] }] : []),
   ];
   return { matches: differences.every((difference) => !difference.mismatch), differences };
 }
