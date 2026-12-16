@@ -1,24 +1,30 @@
 // Issue #28 (C8 · Corrections restart from the source, not from a chain of attempts).
 //
 // The contract:
-//   A render's artifact meta gets `corrections`: the length of its chain. 0 for a render made without `fix`,
-//   and one more than the render it corrects for one made with `fix`. `fixOf` stays as it is. Both attempts
-//   of a job whose camera moved have the same length: the second is no correction of the first.
+//   A render's artifact meta gets `corrections`: the length of its chain, which is how many corrections its
+//   picture went through. 0 for a render made from the view itself without `fix`. One made from another render
+//   as its `source` has the length of that render: it still carries those corrections, and adds none.
+//   One made with `fix` has one more than the render it corrects, or than its `source` where that is longer.
+//   `fixOf` stays as it is. Both attempts of a job whose camera moved have the same length: the second is no
+//   correction of the first.
 //   A render from before this issue has no `corrections`; its length follows from the `fixOf` records.
-//   `fix` with a render whose length is 2 is refused, by renderView before a job is recorded and by the job
+//   Damaged records that lead back on themselves have no true length. `fix` with such a render may be taken or
+//   refused for its chain, but it comes to an end, and the view itself can still be rendered.
+//   `fix` with a render whose length is 2, or with such a render as the `source`, is refused, by renderView before a job is recorded and by the job
 //   before a paid call. The error (FailureWithReason) names the render and tells the assistant to render from
 //   `source` again without `fix`, with every correction so far in `view_notes` and with `samples` (crops) of the
 //   best attempt. Its reason is a plain sentence for the architect.
 //   The browser copy of a render, its 4K version and another spelling of its path stand for the render.
-//   Only a render from the view itself starts a chain anew: one that has a corrected render as its `source`
-//   still carries those corrections.
+//   Only a render from the view itself starts a chain anew.
 //
 // The image model is stubbed; nothing is paid.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { promisify } from "node:util";
 import sharp from "sharp";
 import { enlarged, renderOf, sampleView } from "./support/camera-images.ts";
 
@@ -202,3 +208,68 @@ test("only the view itself resets the chain: a render made from a twice correcte
   const passedOn = await renderView(id, { source: last.relPath });
   await refusal(id, requests, { source: street, ...fix(passedOn.relPath) });
 });
+
+test("a render made from another render without a correction records the length of that render's chain, and adds none", async () => {
+  const requests = imageModel();
+  const { id, street } = project();
+  const [first, second, last] = await chain(id, street);
+  const lengths = [];
+  for (const source of [first.relPath, second.relPath, last.relPath, last.webPath]) {
+    const { relPath } = await renderView(id, { source });
+    lengths.push(meta(id, relPath).corrections);
+  }
+  assert.deepEqual(lengths, [0, 1, 2, 2]);
+  assert.equal(requests.length, 7, "each of them is accepted");
+});
+
+test("a correction with a twice corrected render as its source is refused, however short the chain of the render it corrects, and the message names the source", async () => {
+  const requests = imageModel();
+  const { id, street } = project();
+  const [first, second, last] = await chain(id, street);
+  for (const corrected of [first, second]) {
+    const { message } = await refusal(id, requests, { source: last.relPath, ...fix(corrected.relPath) });
+    assert.ok(message.includes(last.relPath), `which render: ${message}`);
+  }
+});
+
+test("a correction with a once corrected render as its source is accepted as the second in the chain", async () => {
+  imageModel();
+  const { id, street } = project();
+  const [first, second] = await chain(id, street);
+  for (const corrected of [first, second]) {
+    const { relPath } = await renderView(id, { source: second.relPath, ...fix(corrected.relPath) });
+    assert.equal(meta(id, relPath).corrections, 2);
+  }
+});
+
+const SENT = "sent to the image model";
+/** Asks for a correction in a process of its own, which is killed when it hangs: a loop without an end cannot be interrupted from within. Returns `SENT`, or the error. */
+async function outcomeInProcess(id: string, payload: Parameters<typeof renderView>[1]): Promise<string> {
+  const script = `const { registerRenderJobs, renderView } = await import(${JSON.stringify(new URL("../src/index.ts", import.meta.url).href)});
+    registerRenderJobs({ generate: async () => { throw new Error(${JSON.stringify(SENT)}); } });
+    const [id, payload] = process.argv.slice(1);
+    process.stdout.write(await renderView(id, JSON.parse(payload)).catch((error) => error.message));`;
+  const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script, id, JSON.stringify(payload)], { timeout: 120_000, killSignal: "SIGKILL" });
+  return stdout;
+}
+
+const LOOPS: [string, (street: string) => [string, Record<string, unknown>][]][] = [
+  ["a render recorded as a correction of itself", (source) => [["a", { source, fixOf: "renders/a.png" }]]],
+  ["two renders recorded as corrections of each other", (source) => [["a", { source, fixOf: "renders/b.png" }], ["b", { source, fixOf: "renders/a.png" }]]],
+  ["a render recorded as a correction of one that was made from it", (source) => [["a", { source, fixOf: "renders/b.png" }], ["b", { source: "renders/a.png" }]]],
+];
+for (const [what, records] of LOOPS) {
+  test(`${what}: a correction of it comes to an end, taken or refused for its chain, and a fresh render from the view is accepted`, async () => {
+    const { id, street } = project();
+    core.ensureProjectDirs(id);
+    for (const [name, recorded] of records(street)) {
+      writeFileSync(core.resolveInProject(id, `renders/${name}.png`), RENDER);
+      core.addArtifact({ projectId: id, kind: "render", relPath: `renders/${name}.png`, meta: recorded });
+    }
+    const outcome = await outcomeInProcess(id, { source: street, ...fix("renders/a.png") });
+    assert.match(outcome, new RegExp(`^${SENT}$|view_notes`), "neither killed nor failed on the records themselves");
+    imageModel();
+    const { relPath } = await renderView(id, { source: street });
+    assert.equal(meta(id, relPath).corrections, 0);
+  });
+}
