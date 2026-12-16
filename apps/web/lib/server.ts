@@ -1,11 +1,13 @@
 import { registerBlenderJobs } from "@renderism/blender";
 import { getProject, type Project } from "@renderism/core";
 import { registerRenderJobs } from "@renderism/render";
+import { registerSkpJobs } from "@renderism/skp";
 import { ZodError } from "zod";
 
 // Job handlers are registered once per server process.
 registerBlenderJobs();
 registerRenderJobs();
+registerSkpJobs();
 
 export class HttpError extends Error {
   status: number;
