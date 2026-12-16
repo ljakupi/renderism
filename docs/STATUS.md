@@ -653,7 +653,7 @@ What exists:
 - **At most two corrections in a chain** (`packages/render/src/correction-chain.ts`). A third is refused before a job or a charge, also by the render's browser copy, its 4K version or another spelling of its path. The message tells the assistant to render from the source again, with every correction so far in the view notes and crops of what was right in the best attempt.
 - **The assistant's instructions** ask it to collect the errors and correct them together, to start again from the source at the limit, and to do that once for the same errors before it keeps the best attempt and says what is off. This also holds when the user marks a view as needing changes.
 
-Measured: nothing yet. The limit was tested with the image model stubbed; whether the chosen renders of a real run stay within two corrections is to be read from the paid run shared with #24.
+Measured on one paid run of two views (2026-12-16, on the branch of #24; one house, $1.98 for the whole turn): the chosen renders had chains of 1 and 2. After the second correction of one view the assistant rendered it from its source again, as told; that render kept the same light and was not chosen. One run on one house.
 
 Known limits:
 - The limit of two comes from guidance for the image model, not from a measurement of ours.
