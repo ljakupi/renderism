@@ -42,3 +42,15 @@ test("a chat that became shorter keeps following a reader at its end, and not on
   assert.equal(placeAfterScroll(atTheEnd, { top: 400, end: 400 }).following, true, "moved by the browser to the new end");
   assert.equal(placeAfterScroll(atTheEnd, { top: 300, end: 400 }).following, false, "100 px above the new end");
 });
+
+test("a reader further up whom a shorter chat leaves at its end is still not followed", () => {
+  // A finished answer takes the place of the one being written, and counts as a few lines until it is drawn.
+  assert.equal(placeAfterScroll({ following: false, top: 2032, end: 2932 }, { top: 850, end: 850 }).following, false, "moved by the browser to the temporary end");
+  assert.equal(placeAfterScroll({ following: false, top: 2032, end: 2932 }, { top: 849.5, end: 850 }).following, false, "a fraction of a pixel short of it");
+});
+
+test("a place reported up to 1 px short of the end is still the end, and 2 px up is a move of the reader", () => {
+  assert.equal(placeAfterScroll(atTheEnd, { top: 999.5, end: 1000 }).following, true, "half a pixel short");
+  assert.equal(placeAfterScroll(atTheEnd, { top: 999, end: 1000 }).following, true, "1 px short");
+  assert.equal(placeAfterScroll(atTheEnd, { top: 998, end: 1000 }).following, false, "2 px up");
+});

@@ -94,9 +94,13 @@ test("chat: a render's picture loads a small file; the transcript stays at its e
 
 const paragraph = (number: number) => `Paragraph ${number} of the answer. ${"The roof, the walls and the windows are described here at some length. ".repeat(6)}`;
 
-/** Events of the project, each arriving between two frames. */
-async function handBetweenFrames(page: Page, events: object[]) {
-  await page.evaluate(async (all) => {
+/**
+ * Events of the project, each arriving between two frames. With `mouseMoves`, the browser also looks up
+ * what is under the mouse before it draws the next frame, as it does whenever the mouse moves: it then
+ * works out where everything is while the transcript is only half-way to its new height.
+ */
+async function handBetweenFrames(page: Page, events: object[], mouseMoves = false) {
+  await page.evaluate(async ({ all, mouseMoves }) => {
     const source = (window as unknown as Sources).__eventSources!.find((candidate) => candidate.readyState === EventSource.OPEN)!;
     for (const event of all) {
       await new Promise((done) => requestAnimationFrame(done));
@@ -106,8 +110,16 @@ async function handBetweenFrames(page: Page, events: object[]) {
         afterTheFrame.port2.postMessage(null);
       });
       source.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(event) }));
+      if (mouseMoves) {
+        await new Promise((done) => {
+          const afterTheChange = new MessageChannel();
+          afterTheChange.port1.onmessage = done;
+          afterTheChange.port2.postMessage(null);
+        });
+        document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      }
     }
-  }, events);
+  }, { all: events, mouseMoves });
 }
 
 /** Pieces of one answer, each a paragraph of its own. */
@@ -115,12 +127,12 @@ const writeBetweenFrames = (page: Page, pieces: string[]) =>
   handBetweenFrames(page, pieces.map((text) => ({ type: "assistant.delta", messageId: "answer-being-written", text: `${text}\n\n` })));
 
 /** The server's word that the answer is complete: it is now a message like the others, followed by the line that closes the turn. */
-async function finishAnswer(page: Page, projectId: string, pieces: string[]) {
+async function finishAnswer(page: Page, projectId: string, pieces: string[], mouseMoves = false) {
   const message = (id: string, role: string, kind: string, data: object) => ({ type: "message.created", message: { id, projectId, role, kind, data, createdAt: 1_900_000_000_000 } });
   await handBetweenFrames(page, [
     message("answer-being-written", "assistant", "text", { text: pieces.join("\n\n") }),
     message("end-of-the-turn", "system", "result", { note: "That was the whole answer." }),
-  ]);
+  ], mouseMoves);
 }
 
 /** A conversation longer than its column, open at its end. */
@@ -179,6 +191,23 @@ test("chat: a reader who scrolls up while an answer is being written keeps their
   await expect(assistant.getByText("The windows are larger now.", { exact: true }), "the answer was written to its end").toBeAttached();
   await expect(read, "what the user was reading is still in sight").toBeInViewport();
   await expect(assistant.getByText("The windows are larger now.", { exact: true }), "the end of the answer waits further down").not.toBeInViewport();
+});
+
+test("chat: a reader who has scrolled up inside a long answer keeps their place when it is complete and the next one begins", async ({ page, request }) => {
+  const { project, assistant } = await openLongConversation(page, request);
+  const pieces = [...Array.from({ length: 12 }, (_, index) => paragraph(index + 1)), "The roof is darker now."];
+  await writeBetweenFrames(page, pieces);
+  await expect(assistant.getByText("The roof is darker now.", { exact: true })).toBeInViewport();
+  const read = assistant.getByText(/^Paragraph 6 of the answer/);
+  await assistant.hover();
+  await page.mouse.wheel(0, -900);
+  await expect(read, "the reader has scrolled up to the middle of the answer").toBeInViewport();
+
+  await finishAnswer(page, project.id, pieces, true);
+  await handBetweenFrames(page, [1, 2, 3].map((number) => ({ type: "assistant.delta", messageId: "next-answer", text: `A sentence of the next answer, number ${number}.\n\n` })));
+  await expect(assistant.getByText("A sentence of the next answer, number 3.", { exact: true }), "the next answer is being written").toBeAttached();
+  await expect(read, "what the user was reading is still in sight").toBeInViewport({ timeout: 5_000 });
+  await expect(assistant.getByText("That was the whole answer."), "the line that closes the turn waits further down").not.toBeInViewport({ timeout: 5_000 });
 });
 
 test("chat: a reader who scrolls back to the end is followed again while the answer is written", async ({ page, request }) => {
