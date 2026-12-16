@@ -19,15 +19,16 @@ export type MaterialDescription = {
 const METRES_PER_INCH = 0.0254;
 
 const on = z.string().default("0").transform((value) => value === "1");
-const channel = z.coerce.number().int().min(0).max(255);
-const factor = z.coerce.number();
-const repeatInches = z.coerce.number().positive();
+/** A number written as text. Empty text is refused: on its own, Number("") is 0. */
+const number = z.string().trim().min(1).pipe(z.coerce.number());
+const channel = number.pipe(z.number().int().min(0).max(255));
+const repeatInches = number.pipe(z.number().positive());
 
 const materialAttributes = z.object({
   name: z.string(),
   colorRed: channel, colorGreen: channel, colorBlue: channel,
   /** How much light goes through; counts only when `useTrans` is on. */
-  trans: z.coerce.number().min(0).max(1).default(0),
+  trans: number.pipe(z.number().min(0).max(1)).default(0),
   useTrans: on,
   hasTexture: on,
 });
@@ -56,7 +57,7 @@ export function parseMaterial(xml: string): MaterialDescription {
 
   const pbr: PbrValues = {};
   for (const [value, enable, holder] of PBR_ELEMENTS) {
-    if (elements.get(enable)?.text.trim() === "1") pbr[value] = factor.parse(elements.get(holder)?.text);
+    if (elements.get(enable)?.text.trim() === "1") pbr[value] = number.parse(elements.get(holder)?.text);
   }
 
   return {
