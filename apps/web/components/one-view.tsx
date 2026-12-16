@@ -151,7 +151,6 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
             {newVersion && <span className="text-ink"> · {newVersion}</span>}
           </p>
           <p aria-live="polite" className="sr-only">{newVersion}</p>
-          {render && <VersionSun render={render} />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ViewSwitch one onAllViews={() => navigate({ phase: "render", one: false })} />
@@ -166,9 +165,15 @@ export const OneView = memo(function OneView({ projectId, entry, version, follow
               ask={approval.approved && render === chosen ? null : entry.name}
             />
           )}
-          {/* The decision is on the chosen version, so it is offered while that version is shown. */}
-          {render && render === chosen && <ReviewActions projectId={projectId} listId={entry.listId} state={state} approval={approval} />}
+          {/* The decision is on the chosen version, so it is offered while that version is shown. Beside the
+              others its place stays free: where the buttons wrap, the picture would move by a line. */}
+          {render && chosen && (
+            <div key={render === chosen ? "offered" : "place"} className={cx("contents", render !== chosen && "invisible")}>
+              <ReviewActions projectId={projectId} listId={entry.listId} state={state} approval={approval} />
+            </div>
+          )}
         </div>
+        {render && <VersionSun render={render} versions={renders} />}
         {fourK.error && <div className="basis-full"><ErrorNote>{fourK.error}</ErrorNote></div>}
       </div>
 

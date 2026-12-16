@@ -31,9 +31,9 @@ export const SunControl = memo(function SunControl({ projectId }: { projectId: s
     <section id="sun" tabIndex={-1} aria-labelledby="sun-heading" className="@container order-last mt-6 rounded-2xl border border-line bg-surface px-5 py-2.5 @lg:order-none @lg:mt-0 @lg:mb-5">
       {sides && sun ? <ShownSun projectId={projectId} building={sides} sun={sun} views={views} /> : <FindSun projectId={projectId} views={views.length} sidesKnown={sides !== null} />}
       {/* Always in sight: what the user has to know before paying for renders with another sun. */}
-      <div className="mt-2.5 grid gap-x-8 gap-y-2 border-t border-line pt-2 text-xs leading-4 text-ink-soft @lg:grid-cols-2 [&>p]:max-w-[70ch]">
-        <p>The sun is read from your images and is approximate; shadows can differ between views. Moving it takes a 3D model file: from images, a render keeps the light it sees.</p>
-        <p>Every change of light is a new paid render of each view. A 3D model file, the better choice for exact shadows, is coming; today only images work ({VIEW_TYPE_NAMES}).</p>
+      <div className="mt-2 grid gap-x-5 gap-y-2 border-t border-line pt-2 text-xs leading-4 text-ink-soft @lg:grid-cols-[1.15fr_1fr] [&>p]:max-w-[70ch]">
+        <p>Read from your images, the sun is approximate; shadows can differ between views. A new light is a new paid render of each view.</p>
+        <p>For exact shadows, 3D model files are better. They are coming; today only images work ({VIEW_TYPE_NAMES}).</p>
       </div>
     </section>
   );
@@ -82,7 +82,7 @@ function FindSun({ projectId, views, sidesKnown }: { projectId: string; views: n
         <p className="mt-1 max-w-[70ch] text-[13px] leading-snug text-ink-soft">
           {sidesKnown
             ? "The sides of the building are known, but not yet where the sun stands in your views."
-            : "It is not known yet where the sun stands in your views, and which sides of the building they show, such as the street side or the side with the balcony."}{" "}
+            : "It is not known yet where the sun stands in your views, and on which side of the building each of them is."}{" "}
           The assistant can work that out from your views, from the shadows drawn in them and from what is light and dark. Then you can choose the light here.
         </p>
       </div>
@@ -141,9 +141,10 @@ function ShownSun({ projectId, building, sun, views }: { projectId: string; buil
     <div className="grid gap-x-6 gap-y-3 @lg:gap-y-2 @lg:grid-cols-[auto_minmax(0,1fr)] @lg:grid-rows-[auto_1fr] @4xl:grid-cols-[auto_minmax(0,1fr)_280px]">
       <SunDial building={building} direction={sun.direction} words={words} />
       <div className="min-w-0 @lg:col-start-2 @lg:row-start-1">
-        <div className="flex flex-wrap items-baseline gap-x-3">
-          <Heading />
-          <p className="text-[13px] text-ink-soft">Read from your images, the same in all views</p>
+        {/* The heading and the sentence run on as one text, so that the card is no higher for saying why the sun stays where it is. */}
+        <div className="max-w-[70ch] text-[13px] leading-[18px] [&>*]:inline">
+          <Heading />{" "}
+          <p className="ml-1.5 text-ink-soft">Direction and height are fixed: a render keeps the light of your images. A 3D model file can change that, but not yet.</p>
         </div>
         <p aria-live="polite" className="mt-1 max-w-[65ch] text-[14px] leading-5 break-words">{words}.</p>
         <p className="mt-1 max-w-[70ch] text-[13px] leading-[18px] break-words text-ink-soft">{sun.why}</p>
@@ -160,7 +161,7 @@ function ShownSun({ projectId, building, sun, views }: { projectId: string; buil
                 disabled={running}
                 onClick={() => choose(each)}
                 className={cx(
-                  "inline-flex h-7 items-center justify-center rounded-lg border px-1 text-[13px] @lg:px-2 disabled:opacity-50",
+                  "inline-flex h-9 items-center justify-center rounded-lg border px-1 text-[13px] @lg:px-2 disabled:opacity-50",
                   light === each ? "border-accent bg-accent-soft font-medium text-accent" : "border-line-strong bg-surface text-ink-soft hover:text-ink",
                 )}
               >
