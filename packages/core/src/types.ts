@@ -1,4 +1,5 @@
 import type { schema } from "./db/client.ts";
+import type { Mark, RequestedChanges } from "./drawn-changes.ts";
 import type { RequestHistory } from "./estimates.ts";
 import type { View } from "./views.ts";
 
@@ -61,4 +62,5 @@ export type ProjectEvent =
   | { type: "cost.updated"; cost: CostSummary }
   | { type: "estimates.updated"; requestHistory: RequestHistory }
   | { type: "project.updated"; project: Project }
-  | { type: "views.updated"; views: View[] };
+  | { type: "views.updated"; views: View[] }
+  | { type: "marks.updated"; marks: Mark[]; requestedChanges: RequestedChanges | null };

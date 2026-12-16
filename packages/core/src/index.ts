@@ -7,6 +7,8 @@ export * from "./files.ts";
 export * from "./estimates.ts";
 export * from "./inputs.ts";
 export * from "./views.ts";
+export * from "./drawn-changes.ts";
+export * from "./marks.ts";
 export * from "./failures.ts";
 export * from "./jobs.ts";
 export * from "./cost.ts";

@@ -78,7 +78,10 @@ function syncViews(projectId: string): boolean {
     const changes = listChanges(tx, projectId);
     if (!changes) return false;
     let position = Math.max(-1, ...changes.current.map((view) => view.position));
-    for (const view of changes.gone) tx.delete(schema.views).where(eq(schema.views.id, view.id)).run();
+    for (const view of changes.gone) {
+      tx.delete(schema.marks).where(eq(schema.marks.viewId, view.id)).run();
+      tx.delete(schema.views).where(eq(schema.views.id, view.id)).run();
+    }
     for (const input of changes.added) {
       position += 1;
       tx.insert(schema.views).values({
