@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@renderism/agent": "workspace:*",
+    "@renderism/blender": "workspace:*",
     "@renderism/core": "workspace:*",
     "@renderism/render": "workspace:*",
     "@renderism/skp": "workspace:*",
