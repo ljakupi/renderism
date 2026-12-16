@@ -11,6 +11,7 @@ import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type B
 import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, NoImageReturned, WORKING_SIZE, generateImage, upscaleImage, type Generated, type ImageSize, type Part } from "./nano-banana.ts";
 import { buildRenderText, recordRequest } from "./prompt.ts";
 import { checkRenderSource } from "./render-source.ts";
+import { confirmedChanges, drawGuide } from "./requested-changes.ts";
 
 const box = z.tuple([z.number(), z.number(), z.number(), z.number()]);
 export const renderViewPayload = z.object({
@@ -133,16 +134,19 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
     const project = requireProject(projectId);
     // Checked here, where every render is made, so no caller can render a view the user left out.
     checkRenderSource(projectId, payload.source);
+    const changes = confirmedChanges(projectId, payload.source);
     ensureProjectDirs(projectId);
     const sourcePath = imagePath(projectId, payload.source);
 
     ctx.progress(0.05, "Preparing images");
     const request = {
       scene: project.briefScene, look: project.briefLook, viewNotes: payload.viewNotes,
-      styleReferences: payload.styleReferences.length, samples: payload.samples.map((s) => s.what), fixProblems: payload.fix?.problems,
+      styleReferences: payload.styleReferences.length, samples: payload.samples.map((s) => s.what), changes, fixProblems: payload.fix?.problems,
     };
     const text = buildRenderText(request);
-    const parts: Part[] = [{ text: text.main }, { image: await readable(encodeImage(sourcePath, { maxEdge: 1920, quality: 95 })) }];
+    const view = await readable(encodeImage(sourcePath, { maxEdge: 1920, quality: 95 }));
+    const parts: Part[] = [{ text: text.main }, { image: view }];
+    if (text.guide) parts.push({ text: text.guide }, { image: await drawGuide(view, changes) });
     if (text.style) {
       parts.push({ text: text.style });
       for (const ref of payload.styleReferences) parts.push({ image: await readable(encodeImage(imagePath(projectId, ref), { maxEdge: 1280, quality: 88 })) });
@@ -195,7 +199,7 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
           source: payload.source, attempt: number, size: WORKING_SIZE, width: size.width, height: size.height, web: webPath,
           structure: structure.score, regions: structure.regions, aspectChanged, camera, viewNotes: payload.viewNotes,
           fixOf: payload.fix?.render, seconds: generated.seconds, final: false,
-          requestFile, ...(rejected ? { rejected } : {}),
+          requestFile, ...(changes.length ? { changes } : {}), ...(rejected ? { rejected } : {}),
         },
       });
       // The decision on the view was about an earlier render: the new one is to review. A rejected one takes no one's place.
@@ -252,11 +256,13 @@ export function registerRenderJobs(options: { generate?: GenerateImage } = {}) {
 }
 
 /**
- * Render one view. A source that may not be rendered is refused before a job is recorded, so no failed render shows.
+ * Render one view. A source that may not be rendered, and a project whose marks are not in a confirmed list, are refused
+ * before a job is recorded, so no failed render shows.
  * Once `stop` is aborted no further paid call is started; one in flight runs to its end, is charged and its picture kept.
  */
 export async function renderView(projectId: string, payload: z.input<typeof renderViewPayload>, stop?: AbortSignal): Promise<RenderResult> {
   checkRenderSource(projectId, payload.source);
+  confirmedChanges(projectId, payload.source);
   return (await runJob<RenderResult>({ projectId, type: "render.view", payload, stop })).result;
 }
 
