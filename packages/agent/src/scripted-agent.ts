@@ -1,4 +1,4 @@
-import { addMessage, closeTurn, emitEvent, isImageInput, listInputs, listViews, updateMessage } from "@renderism/core";
+import { addMessage, closeTurn, emitEvent, isImageInput, listInputs, listMarks, listViews, MAX_CHANGE_WORDS, requestedChanges, updateMessage } from "@renderism/core";
 import { z } from "zod";
 import { splitToolOutput } from "./tool-failures.ts";
 import { projectTools } from "./tools.ts";
@@ -17,7 +17,7 @@ const BRIEF = {
 /**
  * The agent's stand-in for the browser test (RENDERISM_STUB_AGENT): a fixed sequence of the
  * project's own tool calls, recorded in the transcript as the real agent's are. It writes the
- * brief, then renders each included view of the shot list once, in its order. No model is asked anything. It is refused while
+ * brief (and before that, with marks on the views, makes the list of changes from them and waits for the user's yes), then renders each included view of the shot list once, in its order. No model is asked anything. It is refused while
  * any real key is set, so its renders can only come from the image model's stand-in. With
  * `onlyView` (a view's image) it renders that view alone and keeps the shared brief as it is, as a
  * "needs changes" turn must. `turnId` is the user's message that started the turn.
@@ -35,6 +35,15 @@ export async function runScriptedTurn(projectId: string, turnId: string, signal:
       ? "Every view is left out of the renders. Include the ones to render in the list of views, then ask again."
       : "There are no views of your design to render yet. Upload one or more, then ask again.";
     addMessage({ projectId, role: "assistant", kind: "text", data: { text } });
+    return;
+  }
+
+  if (!(await changesConfirmed(projectId, tools))) {
+    if (signal.aborted) closeTurn(projectId, turnId, { note: "Stopped." });
+    else {
+      addMessage({ projectId, role: "assistant", kind: "text", data: { text: "You did not confirm the changes drawn on your views, so I rendered nothing. Change what you drew, or ask again." } });
+      closeTurn(projectId, turnId, { turns: 1 });
+    }
     return;
   }
 
@@ -57,6 +66,15 @@ export async function runScriptedTurn(projectId: string, turnId: string, signal:
   }
   addMessage({ projectId, role: "assistant", kind: "text", data: { text: closingMessage(views.length, notRendered, brief) } });
   closeTurn(projectId, turnId, { turns: views.length + 1 });
+}
+
+/** Whether rendering can start: there are no marks, or the list of them is confirmed, if need be by asking. Each mark is one change. */
+async function changesConfirmed(projectId: string, tools: ReturnType<typeof projectTools>): Promise<boolean> {
+  const marks = listMarks(projectId);
+  if (!marks.length || requestedChanges(projectId)?.confirmed) return true;
+  const changes = marks.map(({ id, note, shape }) => ({ marks: [id], what: note.trim().slice(0, MAX_CHANGE_WORDS) || `what the ${shape} marks`, also_in: [] }));
+  await callTool(tools.set_requested_changes, { changes });
+  return requestedChanges(projectId)?.confirmed === true;
 }
 
 /** What the turn did, from what succeeded: a failed render is named, never counted as made. */

@@ -1,16 +1,17 @@
 import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
-import { addMessage, createApproval, editViews, emitEvent, listViews, resolveInProject, updateProject, VIEW_GROUPS, viewName, waitForApproval } from "@renderism/core";
+import { editViews, emitEvent, listViews, MARK_SHAPES, MAX_CHANGE_WORDS, resolveInProject, updateProject, VIEW_GROUPS, viewName } from "@renderism/core";
 import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, framingChange, renderView, type Box, type RenderResult } from "@renderism/render";
 import { z } from "zod";
 import { checkRender, chooseCheckedRender, findingLine, type Finding } from "./check-render.ts";
+import { askUser, proposeChanges } from "./requested-changes.ts";
 import { failure } from "./tool-failures.ts";
 import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
 
 export const SERVER_NAME = "renderism";
 export const TOOL_NAMES = [
-  "look_at", "set_brief", "set_shot_list", "render_view", "check_render", "set_final_render",
+  "look_at", "set_brief", "set_shot_list", "set_requested_changes", "render_view", "check_render", "set_final_render",
   "scene_info", "blender_exec", "blender_preview", "request_approval", "report_progress",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -199,6 +200,29 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
     },
   );
 
+  const setChanges = tool(
+    "set_requested_changes",
+    "Make the project's one list of requested changes from the marks the user drew on the views, show it to them in plain words with the estimated cost, and wait for their answer. Replaces the list before it. Every mark in <project_state> has to be in one of the changes, and the marks of one change mean the same thing (add, remove or change). Nothing is rendered until the user confirms. Returns their yes, or their correction: then correct the list and call this again.",
+    {
+      changes: z.array(z.object({
+        marks: z.array(z.string()).min(1).describe("The ids of the marks this change is made from, as <project_state> gives them"),
+        what: z.string().max(MAX_CHANGE_WORDS).describe("What it is, in plain words the user reads: material, colour and size, e.g. 'a light stone path, about 1.2 m wide, from the lawn's edge to the entrance'. For a removal, the thing to remove."),
+        also_in: z.array(z.object({
+          view: z.string().describe("The view's file, as the shot list gives it"),
+          shape: z.enum(MARK_SHAPES),
+          points: z.array(z.tuple([z.number(), z.number()])).describe("[x, y] as fractions of that view, 0 to 1, from the top left: a line from its start to its end, a loop around it, a box by two opposite corners, a point by one"),
+        })).default([]).describe("Where the same thing is seen in other views, from the view map. Empty when no other view shows that spot."),
+      })),
+    },
+    async ({ changes }) => {
+      try {
+        return { content: [text(await proposeChanges(projectId, changes.map(({ marks, what, also_in: alsoIn }) => ({ marks, what, alsoIn })), signal))] };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   // render_view and check_render must not get readOnlyHint: the SDK may run read-only tools side by side,
   // and the budget and cap guards (hooks.ts) rely on each paid call being charged before the next is let through.
   const renderViewTool = tool(
@@ -289,10 +313,7 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
       detail: z.string().max(2000).default("").describe("What exactly is being approved and what happens next"),
     },
     async ({ title, detail }) => {
-      const approval = createApproval({ projectId, title, detail });
-      addMessage({ projectId, role: "system", kind: "approval", data: { approvalId: approval.id, title, detail, status: "pending" } });
-      emitEvent(projectId, { type: "agent.status", running: true, activity: "Waiting for your approval" });
-      const answered = await waitForApproval(approval.id, signal);
+      const answered = await askUser(projectId, { title, detail }, signal);
       return { content: [text(`The user's answer: ${answered.status}.${answered.note ? ` Note: ${answered.note}` : ""}`)] };
     },
   );
@@ -308,7 +329,7 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
   );
 
   return {
-    look_at: lookAt, set_brief: setBrief, set_shot_list: setShotList, render_view: renderViewTool, check_render: checkRenderTool, set_final_render: setFinal,
+    look_at: lookAt, set_brief: setBrief, set_shot_list: setShotList, set_requested_changes: setChanges, render_view: renderViewTool, check_render: checkRenderTool, set_final_render: setFinal,
     scene_info: sceneInfoTool, blender_exec: blenderExec, blender_preview: blenderPreview,
     request_approval: requestApproval, report_progress: reportProgress,
   } satisfies Record<ToolName, { name: string }>;
@@ -319,7 +340,7 @@ export function createProjectTools(projectId: string, signal: AbortSignal, turnI
   return createSdkMcpServer({
     name: SERVER_NAME,
     version: "0.1.0",
-    alwaysLoad: true, // eleven tools: keep them in the prompt instead of behind tool search
+    alwaysLoad: true, // twelve tools: keep them in the prompt instead of behind tool search
     tools: Object.values(projectTools(projectId, signal, turnId)),
   });
 }
