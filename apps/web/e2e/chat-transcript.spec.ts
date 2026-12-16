@@ -4,7 +4,7 @@
 // The image model and the assistant are stubbed. Their stand-in does not write its answers word by
 // word, so those events are handed to the page as the server sends them.
 import { readFileSync } from "node:fs";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, sampleViewPath, seedProject, test } from "./support/harness.ts";
 
 type Sources = { __eventSources?: EventSource[] };
@@ -86,4 +86,99 @@ test("chat: a render's picture loads a small file; the transcript stays at its e
   await expect(assistant.getByText("And the door?", { exact: true })).toBeAttached();
   await expect(read, "what the user was reading is still in sight").toBeInViewport();
   await expect(assistant.getByText("And the door?", { exact: true }), "the new message waits at the end").not.toBeInViewport();
+});
+
+// Issue #124: the transcript lost its end when a piece of the answer arrived between the moment the
+// transcript was moved to its end and the moment the page heard of that move. The server's events
+// arrive at any time, so these tests hand the page its pieces at exactly that moment, every time.
+
+const paragraph = (number: number) => `Paragraph ${number} of the answer. ${"The roof, the walls and the windows are described here at some length. ".repeat(6)}`;
+
+/** Pieces of one answer, each some lines high and each arriving between two frames. */
+async function writeBetweenFrames(page: Page, pieces: string[]) {
+  await page.evaluate(async (texts) => {
+    const source = (window as unknown as Sources).__eventSources!.find((candidate) => candidate.readyState === EventSource.OPEN)!;
+    for (const text of texts) {
+      await new Promise((done) => requestAnimationFrame(done));
+      await new Promise((done) => {
+        const afterTheFrame = new MessageChannel();
+        afterTheFrame.port1.onmessage = done;
+        afterTheFrame.port2.postMessage(null);
+      });
+      source.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "assistant.delta", messageId: "answer-being-written", text: `${text}\n\n` }) }));
+    }
+  }, pieces);
+}
+
+/** The server's word that the answer is complete: it is now a message like the others, followed by the line that closes the turn. */
+async function finishAnswer(page: Page, projectId: string, pieces: string[]) {
+  const message = (id: string, role: string, kind: string, data: object) => ({ type: "message.created", message: { id, projectId, role, kind, data, createdAt: 1_900_000_000_000 } });
+  const events = [
+    message("answer-being-written", "assistant", "text", { text: pieces.join("\n\n") }),
+    message("end-of-the-turn", "system", "result", { note: "That was the whole answer." }),
+  ];
+  await page.evaluate(async (all) => {
+    const source = (window as unknown as Sources).__eventSources!.find((candidate) => candidate.readyState === EventSource.OPEN)!;
+    for (const event of all) source.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(event) }));
+  }, events);
+}
+
+/** A conversation longer than its column, open at its end. */
+async function openLongConversation(page: Page, request: APIRequestContext) {
+  const project = await seedProject(request, { title: "Long conversation" });
+  for (let number = 1; number <= 20; number++) await ask(request, project.id, `Question number ${number}`);
+  await watchEvents(page);
+  const stateRead = page.waitForResponse((response) => response.url().endsWith(`/api/projects/${project.id}/state`));
+  await page.goto(`${project.url}?phase=model`);
+  await stateRead;
+  const assistant = page.getByRole("complementary", { name: "Assistant" });
+  await expect(assistant.getByText("Question number 20", { exact: true }), "a long conversation opens at its end").toBeInViewport();
+  return { project, assistant };
+}
+
+/** Turn the mouse wheel over the transcript until `target` is in sight. */
+async function scrollUntilInSight(page: Page, assistant: Locator, target: Locator, step: number) {
+  await assistant.hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, step);
+    await expect(target).toBeInViewport({ timeout: 300 });
+  }).toPass({ timeout: 60_000 });
+}
+
+test("chat: the end of an answer stays in sight when its pieces arrive between two frames, and when the answer is complete", async ({ page, request }) => {
+  const { project, assistant } = await openLongConversation(page, request);
+  const pieces = [...Array.from({ length: 12 }, (_, index) => paragraph(index + 1)), "The roof is darker now."];
+
+  await writeBetweenFrames(page, pieces);
+  await expect(assistant.getByText("The roof is darker now.", { exact: true }), "the end of the answer stays in sight while it is written").toBeInViewport({ timeout: 5_000 });
+
+  await finishAnswer(page, project.id, pieces);
+  await expect(assistant.getByText("That was the whole answer."), "the line that closes the turn is in sight").toBeInViewport({ timeout: 5_000 });
+  await expect(assistant.getByText("The roof is darker now.", { exact: true }), "so is the end of the answer").toBeInViewport({ timeout: 5_000 });
+});
+
+test("chat: a reader who scrolls up while an answer is being written keeps their place (regression guard)", async ({ page, request }) => {
+  const { assistant } = await openLongConversation(page, request);
+  const read = assistant.getByText("Question number 10", { exact: true });
+
+  const writing = writeBetweenFrames(page, Array.from({ length: 90 }, (_, index) => paragraph(index + 1)));
+  await scrollUntilInSight(page, assistant, read, -300);
+  await writing;
+  await writeBetweenFrames(page, ["The windows are larger now."]);
+
+  await expect(assistant.getByText("The windows are larger now.", { exact: true }), "the answer was written to its end").toBeAttached();
+  await expect(read, "what the user was reading is still in sight").toBeInViewport();
+  await expect(assistant.getByText("The windows are larger now.", { exact: true }), "the end of the answer waits further down").not.toBeInViewport();
+});
+
+test("chat: a reader who scrolls back to the end is followed again while the answer is written", async ({ page, request }) => {
+  const { assistant } = await openLongConversation(page, request);
+  await scrollUntilInSight(page, assistant, assistant.getByText("Question number 10", { exact: true }), -300);
+  await writeBetweenFrames(page, [paragraph(1), paragraph(2), "The door is wider now."]);
+  const end = assistant.getByText("The door is wider now.", { exact: true });
+  await expect(end, "the reader is further up").not.toBeInViewport();
+
+  await scrollUntilInSight(page, assistant, end, 5_000);
+  await writeBetweenFrames(page, [...Array.from({ length: 12 }, (_, index) => paragraph(index + 3)), "The roof is darker now."]);
+  await expect(assistant.getByText("The roof is darker now.", { exact: true }), "the end of the answer stays in sight again").toBeInViewport({ timeout: 5_000 });
 });
