@@ -29,6 +29,23 @@ export function temporaryData(): { dir: string; remove(): void } {
 }
 
 /**
+ * Stop Blender and wait until its process is gone, so that the next request starts a new one. Asked at
+ * once, the worker now and then reaches the one that is just ending, and loses the connection.
+ */
+export async function stopBlender(worker: { request(method: string): Promise<{ pid: number }>; stop(): Promise<void> }) {
+  const { pid } = await worker.request("ping");
+  await worker.stop();
+  const runs = () => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  while (runs()) await new Promise((done) => setTimeout(done, 20));
+}
+
+/**
  * What the scripts below have at hand. `corners(o)` are the vertices of a mesh object in the model's
  * own space, in metres; `below(o)` is the object with everything that hangs under it.
  */

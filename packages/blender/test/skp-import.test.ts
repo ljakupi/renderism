@@ -33,7 +33,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { extractSkp, type SkpContents } from "../../skp/src/extract.ts";
-import { HOUSE, outlineMatch, PROBE, sharp, temporaryData, type ImportRecord } from "./support/skp-import.ts";
+import { HOUSE, outlineMatch, PROBE, sharp, stopBlender, temporaryData, type ImportRecord } from "./support/skp-import.ts";
 
 const { dir, remove } = temporaryData();
 const core = await import("@renderism/core");
@@ -59,7 +59,7 @@ async function importHouse(): Promise<Imported> {
   const job = await core.waitForJob(queued.id);
   delay.disable();
   assert.equal(job.status, "succeeded", job.error ?? "");
-  await blender.blenderWorker().stop();
+  await stopBlender(blender.blenderWorker());
   const [artifact, ...more] = core.listArtifactsOfKind(id, "scene_import");
   assert.ok(artifact, "the import is registered");
   assert.equal(more.length, 0);
