@@ -353,6 +353,18 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  packages/skp:
+    devDependencies:
+      '@renderism/core':
+        specifier: workspace:*
+        version: link:../core
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   spikes:
     dependencies:
       '@anthropic-ai/claude-agent-sdk':
