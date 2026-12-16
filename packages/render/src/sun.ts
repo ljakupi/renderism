@@ -1,7 +1,6 @@
 // The project's sun in a render (issue #115): what the request says of it, and what keeps it one sun.
-import { realpathSync } from "node:fs";
-import { posix, relative } from "node:path";
-import { FailureWithReason, getArtifactByPath, madeWithOtherSun, projectDir, requireProject, resolveInProject, sunInView, sunName, viewOfSource, type Project, type RenderSun, type Sun } from "@renderism/core";
+import { FailureWithReason, madeWithOtherSun, requireProject, sunInView, sunName, viewOfSource, type Project, type RenderSun, type Sun } from "@renderism/core";
+import { isRenderFile, renderShownIn } from "./render-file.ts";
 import { originOf } from "./render-source.ts";
 
 /** The project's sun as a request needs it: what the render records, and what it does in the view. */
@@ -23,21 +22,10 @@ ${inView}
 Light, sky and every shadow follow this sun. It goes before THE LOOK: where THE LOOK gives the sun another direction, height or sky, this sun applies instead.
 The shadows and the shading drawn in IMAGE 1 come from the modelling program and are not kept: none of them may appear where this sun does not cast one.`;
 
-/** A file of the project by the name the disk has for it: a Mac opens renders/a.png as "Renders/A.PNG" too. One that is not there keeps the name given, in its normal form. */
-function nameOnDisk(projectId: string, file: string): string {
-  const path = resolveInProject(projectId, file);
-  try {
-    return relative(realpathSync.native(projectDir(projectId)), realpathSync.native(path));
-  } catch {
-    return posix.normalize(file);
-  }
-}
-const isRenderFile = (projectId: string, file: string) => /^renders\//i.test(nameOnDisk(projectId, file));
-
 /** Whether a file shows a render made with another sun than this one, or with none on record: the render itself, its browser copy or its 4K version. */
 function showsOtherSun(projectId: string, file: string, sun: Sun): boolean {
   if (!isRenderFile(projectId, file)) return false;
-  const render = getArtifactByPath(projectId, nameOnDisk(projectId, file).replace(/\.(web\.jpg|4k\.png)$/, ".png"));
+  const render = renderShownIn(projectId, file);
   return !render || madeWithOtherSun(render, sun);
 }
 
