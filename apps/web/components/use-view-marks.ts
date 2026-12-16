@@ -6,7 +6,7 @@ import type { Mark, MarkInput } from "@renderism/core/drawn-changes";
 import { api } from "@/lib/client";
 import { useLive, useLiveProject } from "@/lib/live";
 import { edit, inputOf, startEditing, undo, withViewMarks } from "@/lib/marks";
-import { saveLatest } from "@/lib/save-latest";
+import { saveLatest } from "@/lib/save-queue";
 
 const sameMarks = (a: readonly Mark[], b: readonly Mark[]) => a.length === b.length && a.every((mark, index) => mark === b[index]);
 const contentOf = (marks: readonly MarkInput[]) => JSON.stringify(marks.map(inputOf));
