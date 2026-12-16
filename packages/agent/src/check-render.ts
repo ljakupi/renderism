@@ -145,7 +145,7 @@ export function chooseCheckedRender(projectId: string, relPath: string, caveats:
   if (open.length) {
     throw new FailureWithReason(
       `${relPath} cannot be chosen yet: ${open.length} important finding${open.length > 1 ? "s" : ""} of its check ${open.length > 1 ? "are" : "is"} neither corrected nor noted.\n${open.map(findingLine).join("\n")}\n` +
-      "Correct them with render_view and `fix`, then check and choose the new render; or, after two rounds of corrections or when a finding cannot be corrected, pass a note on each in `notes`.",
+      "Correct them together with render_view and `fix` (or, when the render has two corrections behind it, render from the source again with every correction in view_notes), then check and choose the new render. When a finding cannot be corrected, or is still there after that, pass a note on each in `notes`.",
       "This render still differs from your view. The assistant has to correct that or note it on the render first.",
     );
   }

@@ -2,11 +2,14 @@ import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "./db/client.ts";
 import { emitEvent } from "./events.ts";
 import { newId, now } from "./ids.ts";
+import { requireProject } from "./projects.ts";
 import type { Artifact } from "./types.ts";
 
 const fromRow = (row: typeof schema.artifacts.$inferSelect): Artifact => ({ ...row, meta: JSON.parse(row.meta) });
 
+/** Register a file of a project. Refused when the project is gone: a job can outlive it for a moment. */
 export function addArtifact(a: { projectId: string; kind: string; relPath: string; label?: string; meta?: Record<string, unknown>; jobId?: string }): Artifact {
+  requireProject(a.projectId);
   const artifact: Artifact = {
     id: newId(), projectId: a.projectId, kind: a.kind, relPath: a.relPath, label: a.label ?? "",
     meta: a.meta ?? {}, jobId: a.jobId ?? null, createdAt: now(),

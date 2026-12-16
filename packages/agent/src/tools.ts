@@ -42,7 +42,7 @@ function findingsText(findings: Finding[]): string {
   if (!findings.length) return "The render was compared with its source, area by area: no differences found. It can be chosen, if your own look at it finds none either.";
   const important = findings.filter((finding) => finding.importance === "important").length;
   const next = important
-    ? "Enlarge the same part of both with look_at before you act on a finding. Correct the important ones with render_view and `fix` and check the new render; what cannot be corrected within two rounds needs a note in set_final_render."
+    ? "Enlarge the same part of both with look_at before you act on a finding. Correct the important ones together, in one render_view with `fix`, and check the new render; a render with two corrections behind it is not corrected again but rendered from the source, with every correction in view_notes. What remains in the render you choose needs a note in set_final_render."
     : "None is important, so the render can be chosen; mention a minor one to the user only if they would want to know.";
   return `The render was compared with its source, area by area: ${findings.length} difference${findings.length > 1 ? "s" : ""}, ${important} of them important.\n${findings.map(findingLine).join("\n")}\n${next}`;
 }
@@ -231,19 +231,19 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
   // and the budget and cap guards (hooks.ts) rely on each paid call being charged before the next is let through.
   const renderViewTool = tool(
     "render_view",
-    `Make a photoreal render of one view with the image model (paid, about $${ESTIMATED_PRICE_USD[WORKING_SIZE].toFixed(2)} and a little more with each reference image, about 20 seconds). Renders are working size, about 1400 px wide: enough to judge and to show, and cheap to repeat. \`source\` is the image whose geometry must be kept: an uploaded view or a scene preview. The saved brief (scene and look) is added automatically, so \`view_notes\` only says what this frame shows and where. When the camera moved in the result, the app rejects it and makes the render once more by itself, which is charged as a second render. Returns the source and the render so you can compare them, plus a structure score.`,
+    `Make a photoreal render of one view with the image model (paid, about $${ESTIMATED_PRICE_USD[WORKING_SIZE].toFixed(2)} and a little more with each reference image, about 20 seconds). Renders are working size, about 1400 px wide: enough to judge and to show, and cheap to repeat. \`source\` is the image whose geometry must be kept: an uploaded view or a scene preview. The saved brief (scene and look) is added automatically, so \`view_notes\` only says what this frame shows and where. When the camera moved in the result, the app rejects it and makes the render once more by itself, which is charged as a second render. With \`fix\` it corrects an earlier attempt; a chain holds two corrections at most, and a third is refused, because each one adds to the artefacts of the one before: render from the source again instead, with every correction so far in \`view_notes\` and crops from the best attempt in \`samples\`. Returns the source and the render so you can compare them, plus a structure score.`,
     {
       source: z.string().describe("Project-relative path of the view to render, e.g. inputs/ab12cd34-front.jpg. A render made with another sun or light than now is refused: give the view's own file from the shot list"),
       view_notes: z.string().max(4000).describe("What is where in this frame, by position: ground surfaces by area, which stretches of wall are solid and which are glazed, how many windows per floor, anything easy to get wrong"),
       style_references: z.array(z.string()).max(4).default([]).describe("Style reference images (other buildings) to pass for the look. A render made with another sun or light than now is refused"),
       samples: z.array(z.object({
-        from: z.string().describe("An accepted render of this building from another view, made with the sun and light as they are now"),
+        from: z.string().describe("An accepted render of this building from another view, or the best attempt at this view when it is rendered from the source again; made with the sun and light as they are now"),
         box,
         what: z.string().max(300).describe("What the crop shows, by its name in the view map, and where that element is in THIS frame, e.g. 'neighbouring building's wall: plain smooth concrete, no joints; in this frame it is the long wall along the top left edge, seen from above' or 'facade render'"),
-      })).max(10).default([]).describe("Reference crops from accepted renders of other views: one per material or object that this view shares with them"),
+      })).max(10).default([]).describe("Reference crops from accepted renders of other views: one per material or object that this view shares with them. When this view is rendered from the source again after two corrections, also crops of what was right in the best attempt at it"),
       fix: z.object({
-        render: z.string().describe("The earlier attempt to correct, made with the sun and light as they are now"),
-        problems: z.string().max(3000).describe("Each error as: where in the frame, what it should be (as in the source, or as in the accepted render of another view), what the attempt shows instead"),
+        render: z.string().describe("The earlier attempt to correct, made with the sun and light as they are now. One that is already a correction of a correction is refused"),
+        problems: z.string().max(3000).describe("Every error found, together in this one correction, each as: where in the frame, what it should be (as in the source, or as in the accepted render of another view), what the attempt shows instead"),
       }).optional(),
       label: z.string().max(80).default("").describe("Short name of the view, shown to the user"),
     },

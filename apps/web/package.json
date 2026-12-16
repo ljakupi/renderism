@@ -17,6 +17,7 @@
     "@renderism/blender": "workspace:*",
     "@renderism/core": "workspace:*",
     "@renderism/render": "workspace:*",
+    "@renderism/skp": "workspace:*",
     "better-sqlite3": "^13.2.0",
     "lucide-react": "^1.91.0",
     "next": "^16.5.1",
