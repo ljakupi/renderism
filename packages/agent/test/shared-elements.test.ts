@@ -16,6 +16,10 @@
 //     view, what was compared with the one before is named again, until it is compared with the new one.
 //     A newer render of the view that has been compared stands for it as well, before it is chosen, because views are
 //     compared first and chosen after. An older version that is compared again does not take the place of a newer chosen one.
+//     Between the chosen render and the newer ones, the last act decides: the one last compared with another view, or chosen
+//     after that, stands for the view. So when a correction was compared and the earlier render is then kept with
+//     set_final_render, that one stands again, with all it was compared by, in every later call, also one that shows
+//     other views only; until the correction is compared once more. Compared in the same call, the newer one stands.
 //     A render rejected because its camera moved does not stand for its view, however new and whatever it was compared by,
 //     unless it is chosen all the same (isRejected).
 //     Renders of a view that was deleted have no say; those made from something else than an uploaded view, such as a preview
@@ -232,6 +236,50 @@ test("an older version of a view that is compared again does not take the place 
   assert.deepEqual(await missingAfter(id, ["Wall", "Deck"], [FRONT, ISO]), ["Wall", "Deck"]);
   assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT, ISO_AGAIN]), ["Deck"]);
   assert.deepEqual(await missingAfter(id, ["Wall", "Deck"], [FRONT, ISO]), ["Deck"], "the new one was compared by the wall only");
+});
+
+/** Choose this render for its view, some time after the last act and before the next, so that their order is certain. */
+async function keep(projectId: string, relPath: string) {
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  setFinalRender(projectId, relPath);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+}
+/** The chosen renders compared by everything, then a correction of the first view compared by the wall only. */
+async function withCorrection() {
+  const made = await project(["Wall", "Deck", "Roof"]);
+  assert.deepEqual(await missingAfter(made.id, ["Wall", "Deck", "Roof"], [FRONT, ISO]), []);
+  await tryAgain(made.id, made.front, FRONT_AGAIN);
+  assert.deepEqual(await missingAfter(made.id, ["Wall"], [FRONT_AGAIN, ISO]), ["Deck", "Roof"]);
+  return made;
+}
+
+test("when the earlier render is kept instead of a correction, nothing is named after everything is compared with it again", async () => {
+  const { id } = await withCorrection();
+  await keep(id, FRONT);
+  assert.deepEqual(await missingAfter(id, ["Wall", "Deck", "Roof"], [FRONT, ISO]), []);
+  assert.deepEqual(await missingAfter(id, ["Wall", "Deck", "Roof"], [FRONT, ISO]), [], "nor when that is repeated");
+});
+
+test("what was compared with the render that is kept is not named when one element is compared again, until the correction is compared once more", async () => {
+  const { id } = await withCorrection();
+  await keep(id, FRONT);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT, ISO]), []);
+  assert.deepEqual(await missingAfter(id, ["Deck"], [FRONT, ISO]), []);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT_AGAIN, ISO]), ["Deck", "Roof"], "the correction stands for the view again");
+});
+
+test("what was compared with the render that is kept is not named either when the next call compares other views only", async () => {
+  const { id } = await withCorrection();
+  choose(id, "previews/0a1b2c3d.png", GARDEN);
+  await keep(id, FRONT);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [ISO, GARDEN]), []);
+});
+
+test("when a correction is compared in the same call as the render before it, the correction stands for the view", async () => {
+  const { id, front } = await project(["Wall", "Deck"]);
+  assert.deepEqual(await missingAfter(id, ["Wall", "Deck"], [FRONT, ISO]), []);
+  await tryAgain(id, front, FRONT_AGAIN);
+  assert.deepEqual(await missingAfter(id, ["Wall"], [FRONT_AGAIN, FRONT, ISO]), ["Deck"]);
 });
 
 test("a render rejected because its camera moved does not stand for its view, though it is newer than the chosen one and was compared", async () => {
