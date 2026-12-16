@@ -7,17 +7,23 @@
 //   10 GB when open, are over it. The images beyond it are left out and counted under `skipped`; the rest of
 //   the model is read. What it takes is known from each image's size: none has to be opened for it.
 //
-// The total of the images that SketchUp tints has no test here: without a limit, one takes minutes and gigabytes.
+// - Images that SketchUp tints are opened and tinted here, with a copy for each material that tints one. These
+//   copies may take 1 GB together when open: four of 8192 x 8192 are exactly that. JPEG images beyond it are
+//   handed on untinted and counted. PNG images are tinted inside OpenSKP, which cannot leave one out, so a
+//   file with more of them is refused as too large. Without the limit five take minutes, so these tests end
+//   the reading after a while. That tinting itself works is shown with the sample house
+//   (packages/blender/test/skp-import.test.ts).
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import sharp from "sharp";
-import { m, newModel } from "./support/skp-writer.ts";
+import { m, newModel, rewrite } from "./support/skp-writer.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-skp-textures-"));
 process.env.RENDERISM_DATA_DIR = join(dir, "data");
+const { reasonOf } = await import("@renderism/core");
 const { readSkpModel } = await import("../src/index.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -37,4 +43,52 @@ test("40 textures that would take 10 GB when open are not all handed on: the mod
   const leftOut = skipped.filter(({ what, why }) => /image|texture/i.test(`${what} ${why}`)).reduce((sum, { count }) => sum + count, 0);
   assert.ok(leftOut > 0, `no image was left out: ${JSON.stringify(skipped)}`);
   assert.ok(leftOut < 40, "those within the limit are handed on");
+});
+
+/** What a material with a texture is in its material.xml, and what one is whose texture SketchUp tints. */
+const [PLAIN, TINTED] = ['type="1"', 'type="2"'];
+const A_MINUTE_AND_A_HALF = { timeout: 90_000 };
+
+/** A file in which `count` materials each tint the same image of 8192 x 8192 pixels, on a face each or on none. */
+async function tinting(count: number, format: "png" | "jpeg", onFaces: boolean): Promise<string> {
+  const image = new Uint8Array(await sharp({ create: { width: 8192, height: 8192, channels: 3, background: "#8a5a2b" } }).toFormat(format).toBuffer());
+  const model = newModel();
+  const materials = Array.from({ length: count }, (_, i) =>
+    model.addTextureMaterialBytes(`Material ${i}`, image, { appliedWidth: 10, appliedHeight: 10, averageColor: [40 * i, 90, 43], imageName: `image-${i}.${format}`, filename: `image-${i}.${format}` }));
+  const square = (x: number) => [m(x, 0, 0), m(x + 1, 0, 0), m(x + 1, 1, 0), m(x, 1, 0)];
+  model.addFace(square(-2));
+  if (onFaces) for (const [i, material] of materials.entries()) model.addFace(square(i * 2), { material });
+  let changed = 0;
+  const bytes = await rewrite(model.toBytes(), (entry) => {
+    const xml = entry.name.endsWith("/material.xml") ? Buffer.from(entry.data).toString("utf8") : "";
+    if (!xml.includes(PLAIN)) return entry;
+    changed++;
+    return { ...entry, data: xml.replace(PLAIN, TINTED) };
+  });
+  assert.equal(changed, count, "each material is tinted");
+  const file = join(dir, `${count}-${format}.skp`);
+  writeFileSync(file, bytes);
+  return file;
+}
+const tintsLeftOut = (skipped: { what: string; count: number; why: string }[]) => skipped.filter(({ what }) => /tint/i.test(what)).map(({ count }) => count);
+
+test("four materials that tint a PNG of 8192 x 8192, exactly 1 GB, are not refused", A_MINUTE_AND_A_HALF, async ({ signal }) => {
+  // On no face, so that nothing is really tinted, which would take a minute.
+  const { counts } = await readSkpModel(await tinting(4, "png", false), join(dir, "four"), { signal });
+  assert.equal(counts.materials, 4);
+});
+
+test("five materials that tint a PNG of 8192 x 8192, more than 1 GB, are refused as too large", A_MINUTE_AND_A_HALF, async ({ signal }) => {
+  await assert.rejects(readSkpModel(await tinting(5, "png", true), join(dir, "five-png"), { signal }), (error) => {
+    assert.match(reasonOf(error) ?? String(error), /more than can be opened|too (large|big|much|many)/i);
+    return true;
+  });
+});
+
+test("five materials that tint a JPEG of 8192 x 8192, more than 1 GB, are read with the image as it is in the file, and the tints left out are counted", A_MINUTE_AND_A_HALF, async ({ signal }) => {
+  const { counts, skipped } = await readSkpModel(await tinting(5, "jpeg", true), join(dir, "five-jpeg"), { signal });
+  assert.equal(counts.materials, 5);
+  assert.deepEqual(tintsLeftOut(skipped), [5], JSON.stringify(skipped));
+  const { materials } = JSON.parse(readFileSync(join(dir, "five-jpeg", "model.json"), "utf8")) as { materials: { name: string; image: unknown }[] };
+  assert.deepEqual(materials.filter(({ name, image }) => name.startsWith("Material") && !image), [], "each still has its image");
 });

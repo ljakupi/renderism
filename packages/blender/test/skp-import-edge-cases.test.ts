@@ -5,6 +5,9 @@
 // - A tag that is switched off in the file is a collection like any other, with its objects in it, and the
 //   collection is switched off for pictures of the scene. Neither is anything drawn that lies inside a group
 //   on such a tag, whatever its own tag; each object still is in the collection of its own tag.
+// - `hide_tags(names)`, which scene scripts can call, leaves exactly the tags with these names out of pictures,
+//   with all that lies inside their groups, and brings back what it has hidden for others. What a script has
+//   hidden by itself stays hidden.
 // - `counts.cameras` and `cameras` are the saved scenes that keep a camera. One that keeps none, and one
 //   that also hides single objects, are each counted under `skipped`.
 // - A texture that cannot be shown does not stop the import: its material arrives without an image, and the
@@ -173,6 +176,31 @@ test("what lies inside a group on a switched-off tag is not drawn either, whatev
     { Outer: drawn(-4), Inner: drawn(-2), Innermost: drawn(0), Shown: drawn(2), "Inner off": drawn(4) },
     { Outer: false, Inner: false, Innermost: false, Shown: true, "Inner off": false },
   );
+});
+
+test("switching tags with hide_tags brings back what lay inside a hidden group, but not what was hidden by hand", async () => {
+  const model = newModel();
+  const off = model.addLayer("Off", { hidden: true });
+  const on = model.addLayer("On");
+  model.addGroup("Outer", (outer) => {
+    box(outer, [1, 1, 1]);
+    outer.addGroup("Inner", (inner) => box(inner, [1, 1, 1]), { layer: on, translation: m(2, 0, 0) });
+    outer.addGroup("By hand", (inner) => box(inner, [1, 1, 1]), { layer: on, translation: m(4, 0, 0) });
+  }, { layer: off });
+  const { id } = await imported(model.toBytes());
+  /** Run a step and say what a picture of the scene would show after it. */
+  const shownAfter = async (step: string) => {
+    const result = await blender.sceneExec(id, { code: `${PROBE}
+${step}
+print(json.dumps(sorted(o.name for o in bpy.context.scene.objects if not o.hide_render and not any(c.hide_render for c in o.users_collection))))` });
+    assert.equal(result.ok, true, result.error);
+    return JSON.parse(result.stdout.trim().split("\n").at(-1)!) as string[];
+  };
+  assert.deepEqual(await shownAfter(""), [], "as imported");
+  assert.deepEqual(await shownAfter("hide_tags(set())"), ["By hand", "Inner", "Outer"], "every tag on");
+  assert.deepEqual(await shownAfter(`bpy.context.scene.objects["By hand"].hide_render = True`), ["Inner", "Outer"], "one hidden by hand");
+  assert.deepEqual(await shownAfter(`hide_tags({"Off"})`), [], "the outer tag off");
+  assert.deepEqual(await shownAfter("hide_tags(set())"), ["Inner", "Outer"], "every tag on again");
 });
 
 for (const name of ["model.dat", "meta/meta.dat"]) {
