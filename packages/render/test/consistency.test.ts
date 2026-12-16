@@ -193,6 +193,72 @@ test("the same side in another colour and in another light is told as both, each
   ]);
 });
 
+// The sample building's own brightnesses, measured in its two views (CIE lightness, 0 to 100): the front
+// wall, which the light falls on, 78; the side turned away from it 65, which is 0.81 of the front's pixel
+// values. The front wall at 0.92 of them, "a little lighter from above", has 73. So the two are told apart by
+// brightness. What lies between (the side seen from above, 70 or 0.88, which may be lit at a slant) is left open.
+test("the same side with the brightness of the sample building's lit facade in one render and of its shaded facade in another is sunlit and in shade: a mismatch, and the sun says which view departs", async () => {
+  const [sunny, shady] = [await wall("Sunny view", BEIGE, street), await wall("Shady view", BEIGE_SHADED_SIDE, { ...ABOVE, ...street })];
+  for (const [against, departs] of [[BEFORE_THE_STREET, "Shady view"], [BEHIND_IT, "Sunny view"]] as const) {
+    for (const regions of [[sunny, shady], [shady, sunny]]) {
+      assert.deepEqual(await compareElement(regions, against), { matches: false, differences: [{ kind: "sunlight", mismatch: true, departs: [departs] }] });
+    }
+  }
+});
+
+test("two different sides with the brightnesses of the sample building's lit and shaded facades are no mismatch", async () => {
+  const { matches, differences } = await compareElement([await wall("Street", BEIGE, street), await wall("From above", BEIGE_SHADED_SIDE, { ...ABOVE, side: "garden side" })], BEFORE_THE_STREET);
+  assert.equal(matches, true);
+  assert.deepEqual(differences.filter(({ kind, mismatch }) => mismatch || kind === "sunlight"), []);
+});
+
+test("under an overcast sky one side that is sunlit in one render and in shade in another is still a mismatch, and where the sun stands does not decide which view departs", async () => {
+  const regions = [await wall("Street", BEIGE, street), await wall("From above", IN_SHADE, { ...ABOVE, ...street })];
+  const overcast = ({ sun, sides }: Against): Against => ({ sun: sun && { ...sun, light: "overcast" }, sides });
+  const result = await compareElement(regions, overcast(BEFORE_THE_STREET));
+  assert.equal(result.matches, false);
+  assert.deepEqual(result.differences.map(({ kind, mismatch, departs }) => ({ kind, mismatch, named: departs.length })), [{ kind: "sunlight", mismatch: true, named: 1 }]);
+  assert.deepEqual(await compareElement(regions, overcast(BEHIND_IT)), result);
+});
+
+// --- Nearly black surfaces, and more than three views --------------------------------------------------
+
+test("two nearly black surfaces with slightly different tints match, also on one side of the building", async () => {
+  for (const side of [undefined, "street side"]) {
+    const result = await compareElement([await wall("Street", [12, 12, 14], { side }), await wall("From above", [16, 15, 13], { ...ABOVE, side })], BEFORE_THE_STREET);
+    assert.deepEqual(result, { matches: true, differences: [] }, String(side));
+  }
+});
+
+test("two dark surfaces that are plainly of different colours are a mismatch of colour", async () => {
+  const result = await compareElement([await wall("Street", [30, 34, 46]), await wall("From above", [62, 28, 22], ABOVE)]);
+  assert.deepEqual(result.differences.find(({ kind }) => kind === "colour"), { kind: "colour", mismatch: true, departs: ["From above"] });
+});
+
+test("of four views, two against two, one of the two pairs departs, whole", async () => {
+  const regions = [await wall("One", BEIGE), await wall("Two", COOL_GREY), await wall("Three", BEIGE, ABOVE), await wall("Four", COOL_GREY, ABOVE)];
+  const { matches, differences } = await compareElement(regions);
+  assert.equal(matches, false);
+  const departs = differences.find(({ kind }) => kind === "colour")?.departs ?? [];
+  // Which pair is right cannot be known from the colours; naming a part of a pair would leave a mismatch behind.
+  assert.ok(["One,Three", "Four,Two"].includes([...departs].sort().join()), departs.join());
+});
+
+test("a drift over three views is a mismatch when the first and the last differ, and one of those two is named, but not all three", async () => {
+  const halfway = BEIGE.map((channel, c) => Math.round((channel + NEUTRAL_GREY[c]!) / 2)) as Colour;
+  const { matches, differences } = await compareElement([await wall("First", BEIGE), await wall("Middle", halfway, ABOVE), await wall("Last", NEUTRAL_GREY)]);
+  assert.equal(matches, false);
+  const departs = differences.find(({ kind }) => kind === "colour")?.departs ?? [];
+  assert.ok(departs.length < 3 && (departs.includes("First") || departs.includes("Last")), departs.join());
+});
+
+test("a side that gets darker over three views, from sun to shade, is a mismatch: the shaded view departs while the sun stands before the side, and the sunlit one does not", async () => {
+  const { matches, differences } = await compareElement([await wall("First", BEIGE, street), await wall("Middle", lit(BEIGE, 0.8), { ...ABOVE, ...street }), await wall("Last", IN_SHADE, street)], BEFORE_THE_STREET);
+  assert.equal(matches, false);
+  const departs = differences.find(({ kind }) => kind === "sunlight")?.departs ?? [];
+  assert.ok(departs.includes("Last") && !departs.includes("First"), departs.join());
+});
+
 // --- What cannot be compared -------------------------------------------------------------------------
 
 test("fewer than two regions, and a box that is none, are refused", async () => {

@@ -10,11 +10,13 @@
 //     others. With a mismatch the answer also says what becomes of it: correct it with render_view, or
 //     report it in the caveats of set_final_render. It holds no measured numbers, so none can reach the user.
 //   Refused, with the render, element or side at fault in the message: a file that is not a render of the
-//     project, an element seen in fewer than two renders, a side that is not among the saved ones.
+//     project, an element seen in fewer than two renders or twice in one, a side that is not among the saved ones. While the
+//     project has no saved sides, any name will do: regions with the same one are of the same side.
+//   The tool log (logs/agent-tools.jsonl) keeps the name of every element of a call, however many.
 //   The turn that renders views again with another sun may call it; the turn that only works out the sides may not.
 import { replyEnds, replyStarts, scriptTurn, turnEnds } from "./support/live-sdk.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -150,6 +152,24 @@ test("what cannot be compared is refused with a message that says what is wrong"
   assert.equal(failed, true, "one render is nothing to compare");
 });
 
+test("an element given twice in the same render is refused, with or without another render, and the message names the element", async () => {
+  const { id } = await project(BEIGE, BEIGE);
+  const [inStreet, fromAbove] = frontWall().seen as [Seen, Seen];
+  const elsewhere = { ...inStreet, box: [0.3, 0.43, 0.4, 0.47] };
+  for (const seen of [[inStreet, elsewhere], [inStreet, elsewhere, fromAbove]]) {
+    const { failed, text } = await compare(id, [{ element: "front wall", seen }]);
+    assert.equal(failed, true, text);
+    assert.ok(text.includes("front wall"), text);
+  }
+});
+
+test("while the project has no saved sides, a side can still be named: sunlit in one render and in shade in the other, it is a mismatch, and a render is named", async () => {
+  const { id } = await project(BEIGE, IN_SHADE);
+  const { line } = await lineOf(id, [frontWall("street side")], "front wall");
+  assert.match(line, /mismatch/i);
+  assert.ok(line.includes(STREET) !== line.includes(ABOVE), line);
+});
+
 test("the assistant has the check among its tools, and it is free: no request, no charge, not a paid step", async () => {
   assert.ok((TOOL_NAMES as readonly string[]).includes("compare_elements"));
   assert.ok(!("compare_elements" in PAID_TOOLS));
@@ -200,6 +220,19 @@ test("in the transcript the check has a description instead of its internal name
   assert.equal(ran, true, "the tool ran");
   assert.doesNotMatch(String(row.data.summary), /compare_elements/);
   assert.deepEqual(row.data.images, []);
+});
+
+test("the tool log keeps the name of every element of a large call", async () => {
+  const { id } = core.createProject({ title: "Log" });
+  const elements = Array.from({ length: 50 }, (_, i) => ({ ...frontWall("street side"), element: `shared element number ${i + 1} of the site` }));
+  const call = { hook_event_name: "PostToolUse", tool_name: "mcp__renderism__compare_elements", tool_input: { elements }, tool_response: {}, tool_use_id: "t", session_id: "s", transcript_path: "", cwd: "" };
+  for (const hook of (projectHooks(id, { turnId: "turn", capUsd: 3 }).PostToolUse ?? []).flatMap((matcher) => matcher.hooks)) {
+    await hook(call as Parameters<typeof hook>[0], "t", { signal: new AbortController().signal });
+  }
+  const lines = readFileSync(core.resolveInProject(id, "logs/agent-tools.jsonl"), "utf8").trim().split("\n");
+  assert.equal(lines.length, 1);
+  const logged = String((JSON.parse(lines[0]!) as { input: unknown }).input);
+  assert.deepEqual(elements.map(({ element }) => element).filter((name) => !logged.includes(name)), []);
 });
 
 // --- The instructions -----------------------------------------------------------------------------------
