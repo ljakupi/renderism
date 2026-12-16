@@ -646,5 +646,26 @@ Known limits:
 - What finding the sides and the sun costs was never measured. The button states a ceiling, and the server pauses the turn at the same figure (`findSidesLimit`): the upper end of the estimate for rendering the views, at most the turn's cap and what is left of the budget. Spending is known only when a reply of the assistant ends, so the last reply can go a little over it.
 - The card is about 235 to 315 px tall with up to four sides and an explanation of usual length; at 1280 px with both panels open and eight long-named sides it is about 410 px.
 
+## Materials from the SketchUp file (#30, 2026-12-16)
+
+Adding a SketchUp file to a project now reads what its surfaces are made of, without SketchUp, Blender or the geometry. Nothing in the app shows or uses the list yet (#31, #34).
+
+What exists:
+- **`packages/skp`**: `extractSkp(file, folder)` gives the format version, the model's thumbnail, the materials (name as SketchUp shows it, colour, opacity, texture image with the real size of one repeat in metres, the physically based values the file switches on) and the tag colours, which the file keeps among its materials. `container.ts` reads the header and the zip, `material-xml.ts` one material, `extract.ts` puts them together, `jobs.ts` is the job.
+- **The job `skp.materials`** starts when a `.skp` is uploaded, or added by `node evals/seed.ts`, and runs in a lane of its own, so it waits for no render or scene job. It writes to `materials/<reading>/` in the project folder (`materials.json`, `thumbnail.png`, `textures/`) and registers the list as an artifact of the kind `materials`, with the model file in `meta.source`. The upload's answer does not wait for it.
+- **Files that cannot be read** stay in the project, and the job says why in plain words: not a SketchUp file, damaged or incomplete, saved in the format before SketchUp 2021, contents with names that lead out of the folder, or over the limits. What a failed reading had written is removed.
+- **Limits**, checked from the archive's own list before anything is unpacked: 50,000 entries and 4 GB unpacked together; 16 MB for one material's description. An entry that unpacks to more or less than it claims, or does not match its checksum, is refused as damaged. Textures get new, numbered names; a texture path in the file is only looked up in the archive, never on the disk.
+- **Dependency**: `yauzl` 3.4.0 (MIT; brings `pend` 1.2.0), pinned and read before it was added. It reads the zip; inflating and checksums are Node's own. The reader chosen in #29 is not used here: it also parses the geometry (600 MB of memory), which #32 needs and this does not.
+
+Measured on the fixture (4.9 MB): version 26.2.0, 27 materials, 4 tag colours, 16 materials with a texture (15 image files, two carpets share one). In the running app, without Blender and with the machine busy with other work, the list was there 1.1 and 1.8 s after the file was saved. In a run of 400 copies of the fixture with random bytes changed, each was read or refused with a reason; none crashed or hung.
+
+Known limits:
+- Only one file was available, of SketchUp 2026. Files of 2021 to 2025, and the physically based values, are covered by small files made for the tests, not by real ones.
+- The images of physically based materials (roughness, normals and so on) are not extracted, only their values. A texture that SketchUp tints (3 materials of the fixture) is extracted as it is in the file, untinted.
+- A name such as "[Metal]2" is given as "Metal2"; that SketchUp shows it so was not checked in SketchUp.
+- Removing the model file leaves its material list in the project. Whoever reads the lists must match `meta.source` with the files that are there.
+- A reading that fails, or that a restart breaks off, is not tried again: the file has to be added again. SketchUp files added before this change have no list.
+- The assistant does not know of the list and still says that model files cannot be opened.
+
 ## Next
-Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
+Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
