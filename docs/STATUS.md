@@ -646,5 +646,19 @@ Known limits:
 - What finding the sides and the sun costs was never measured. The button states a ceiling, and the server pauses the turn at the same figure (`findSidesLimit`): the upper end of the estimate for rendering the views, at most the turn's cap and what is left of the budget. Spending is known only when a reply of the assistant ends, so the last reply can go a little over it.
 - The card is about 235 to 315 px tall with up to four sides and an explanation of usual length; at 1280 px with both panels open and eight long-named sides it is about 410 px.
 
+## Corrections restart from the source (#28, 2026-12-16)
+
+What exists:
+- **Every render records the length of its chain of corrections** (`corrections` in its record): 0 for a first attempt, one more than the attempt it corrects for a correction. Both attempts of a render whose camera moved have the same length. Renders from before this are counted by what they corrected. A render that was made from another render as its source brings that render's corrections along; only a render from the view itself starts at 0.
+- **At most two corrections in a chain** (`packages/render/src/correction-chain.ts`). A third is refused before a job or a charge, also by the render's browser copy, its 4K version or another spelling of its path. The message tells the assistant to render from the source again, with every correction so far in the view notes and crops of what was right in the best attempt.
+- **The assistant's instructions** ask it to collect the errors and correct them together, to start again from the source at the limit, and to do that once for the same errors before it keeps the best attempt and says what is off. This also holds when the user marks a view as needing changes.
+
+Measured: nothing yet. The limit was tested with the image model stubbed; whether the chosen renders of a real run stay within two corrections is to be read from the paid run shared with #24.
+
+Known limits:
+- The limit of two comes from guidance for the image model, not from a measurement of ours.
+- A view can now cost up to six renders (an attempt with two corrections, twice), not counting cross-view rounds and repeats after a moved camera, before the assistant gives up. Starting again only once is an instruction, not enforced.
+- The request calls every crop one "taken from other cameras", which is not so for a crop from the best attempt at the same view. The sentence was left as it is, since the effect of another one was not measured.
+
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, S2 and then the import (#32) by the route in `docs/skp-reader.md`. The order is in `PLAN.md`, section 6.
