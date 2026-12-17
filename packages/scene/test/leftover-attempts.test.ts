@@ -72,3 +72,17 @@ test("1: the leftovers are removed and the published revisions of earlier import
   assert.deepEqual(scenesFolder(id), [first, second].sort());
   assert.equal(existsSync(core.resolveInProject(id, `scenes/${first}/scene.json`)), true);
 });
+
+test("1: a refused import (a picture named .skp) also removes the leftovers", async () => {
+  const scene = await setup();
+  const id = project();
+  const left = leaveAttempt(id, ".attempt-0ddba11a");
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const job = scene.startSceneImport(core.saveInput(id, { filename: "house.skp", mime: "", bytes: png }));
+  assert.ok(job, "an import is started");
+  const done = await core.waitForJob(job.id);
+  assert.equal(done.status, "failed");
+  assert.match(done.error ?? "", /format-mismatch/);
+  assert.equal(existsSync(left), false, "the leftover attempt is removed");
+  assert.deepEqual(scenesFolder(id), []);
+});

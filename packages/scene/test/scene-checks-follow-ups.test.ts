@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { after, test } from "node:test";
+import type { Finding } from "../src/index.ts";
 import { buildScene, cubeMesh, cubeScene, IDENTITY, temporaryData, temporaryFolder, writeSceneFolder, type OccurrenceSpec, type SceneFiles } from "./support/scene-files.ts";
 
 const { remove } = temporaryData();
@@ -35,7 +36,7 @@ const SQUASHED = new Array(16).fill(0);
 /** A row-major matrix that scales by `s` and translates by (x, y, z). */
 const placed = (x: number, y = 0, z = 0, s = 1) => [s, 0, 0, x, 0, s, 0, y, 0, 0, s, z, 0, 0, 0, 1];
 const sceneOf = (occurrences: OccurrenceSpec[]) => buildScene({ meshes: [cubeMesh()], occurrences });
-const singularHolds = (findings: { code: string }[]) => findings.filter((f) => f.code === "singular-transform");
+const singularHolds = (findings: Finding[]) => findings.filter((f) => f.code === "singular-transform");
 
 // ---------------------------------------------------------------------------------------------
 // 2. singular-transform
@@ -67,7 +68,7 @@ test("2: a group with determinant 0 and no mesh of its own, whose child has a me
   ])));
   const holds = singularHolds(findings);
   assert.ok(holds.length >= 1, `the group squashes the geometry under it: ${JSON.stringify(findings)}`);
-  assert.ok(holds.every((h) => (h as { severity: string }).severity === "hold"));
+  assert.ok(holds.every((h) => h.severity === "hold"));
 });
 
 test("2: a mesh occurrence with determinant 0 and no children still raises the hold (regression guard)", async () => {
@@ -87,13 +88,52 @@ test("2: the hold for one of two same-named occurrences identifies which one, in
   scene.json.occurrences[2]!.sourcePath = "/North wing/Stair";
   scene.json.occurrences[3]!.sourcePath = "/South wing/Stair";
   const { findings } = await readScene(folderWith(scene));
-  const holds = singularHolds(findings) as { message: string; resolve: string }[];
+  const holds = singularHolds(findings);
   assert.equal(holds.length, 1, JSON.stringify(findings));
   const words = `${holds[0]!.message} ${holds[0]!.resolve}`;
   assert.match(words, /Stair/);
   assert.match(words, /South wing/, `says which Stair: ${words}`);
   assert.doesNotMatch(words, /North wing/, `does not point at the other Stair: ${words}`);
   assert.doesNotMatch(words, /occurrence|sourcePath|matrix|determinant/i, `in plain words: ${words}`);
+});
+
+test("2: a group with determinant 0 whose children and grandchildren have no geometry raises no hold", async () => {
+  const { readScene } = await load();
+  const { findings } = await readScene(folderWith(sceneOf([
+    { name: "House", parent: null, matrix: IDENTITY, mesh: 0 },
+    { name: "Squashed group", parent: null, matrix: SQUASHED, mesh: null },
+    { name: "Empty part", parent: 1, matrix: IDENTITY, mesh: null },
+    { name: "Empty subgroup", parent: 1, matrix: IDENTITY, mesh: null },
+    { name: "Empty inner part", parent: 3, matrix: IDENTITY, mesh: null },
+  ])));
+  assert.deepEqual(singularHolds(findings), [], JSON.stringify(findings));
+});
+
+test("2: of two same-named parts in two same-named groups, the hold for one is not the hold the other would get", async () => {
+  const { readScene } = await load();
+  /** Two groups “Wing”, each with a “Stair”; the stair of the group at `squashed` (0 or 1) is squashed flat. */
+  const twins = (squashed: 0 | 1) => {
+    const scene = sceneOf([
+      { name: "Wing", parent: null, matrix: IDENTITY, mesh: null },
+      { name: "Wing", parent: null, matrix: placed(20), mesh: null },
+      { name: "Stair", parent: 0, matrix: squashed === 0 ? SQUASHED : IDENTITY, mesh: 0 },
+      { name: "Stair", parent: 1, matrix: squashed === 1 ? SQUASHED : IDENTITY, mesh: 0 },
+    ]);
+    scene.json.occurrences[0]!.sourcePath = "/12";
+    scene.json.occurrences[1]!.sourcePath = "/13";
+    scene.json.occurrences[2]!.sourcePath = "/12/40";
+    scene.json.occurrences[3]!.sourcePath = "/13/40";
+    return scene;
+  };
+  const words: string[] = [];
+  for (const squashed of [0, 1] as const) {
+    const holds = singularHolds((await readScene(folderWith(twins(squashed)))).findings);
+    assert.equal(holds.length, 1, JSON.stringify(holds));
+    words.push(`${holds[0]!.message} ${holds[0]!.resolve}`);
+    assert.match(words.at(-1)!, /Stair/);
+    assert.doesNotMatch(words.at(-1)!, /occurrence|sourcePath|matrix|determinant/i, `in plain words: ${words.at(-1)}`);
+  }
+  assert.notEqual(words[0], words[1], "the two holds say which Stair each is");
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -206,4 +246,22 @@ test("5: a child whose parent brings it back within 1,000,000 m is read", async 
     { name: "Shed", parent: 0, matrix: placed(400_000), mesh: 0 },
   ])));
   assert.equal(scene.occurrences.length, 3);
+});
+
+test("5: a world placement that overflows to Infinity through its parents is refused", async () => {
+  const big = [1e308, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  await assertRefused(folderWith(sceneOf([
+    { name: "Huge", parent: null, matrix: big, mesh: null },
+    { name: "Huger", parent: 0, matrix: big, mesh: null },
+    { name: "House", parent: 1, matrix: placed(1), mesh: 0 },
+  ])), "buffer-invalid", "1e308 × 1e308 × 1 m");
+});
+
+test("5: a world placement that comes out as NaN through its parents is refused", async () => {
+  // The parents together give a first row of (Infinity, -Infinity): the child's 1 m along x and 1 m along y make Infinity - Infinity.
+  await assertRefused(folderWith(sceneOf([
+    { name: "Sheared", parent: null, matrix: [1e308, 1e308, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], mesh: null },
+    { name: "Mirrored", parent: 0, matrix: [1e308, 0, 0, 0, 0, -1e308, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], mesh: null },
+    { name: "House", parent: 1, matrix: placed(1, 1), mesh: 0 },
+  ])), "buffer-invalid", "Infinity - Infinity");
 });
