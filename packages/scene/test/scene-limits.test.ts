@@ -5,12 +5,12 @@ import assert from "node:assert/strict";
 import { closeSync, openSync, rmSync, ftruncateSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { buildScene, cubeMesh, cubeScene, IDENTITY, NO_MATERIAL, temporaryFolder, writeSceneFolder, type MeshSpec } from "./support/scene-files.ts";
+import { buildScene, cubeMesh, cubeScene, IDENTITY, NO_MATERIAL, temporaryFolder, writeSceneFolder, type MeshSpec, type SceneFiles } from "./support/scene-files.ts";
 
 const load = () => import("../src/index.ts");
 const folders: string[] = [];
 after(() => { for (const folder of folders) rmSync(folder, { recursive: true, force: true }); });
-function folderWith(scene: { json: any; bin: Buffer }) {
+function folderWith(scene: SceneFiles) {
   const folder = temporaryFolder();
   folders.push(folder);
   writeSceneFolder(folder, scene);
@@ -18,8 +18,9 @@ function folderWith(scene: { json: any; bin: Buffer }) {
 }
 async function assertRefused(folder: string, code: string) {
   const { readScene } = await load();
-  await assert.rejects(async () => readScene(folder), (error: any) => {
-    assert.equal(error?.code, code, `refused with ${error?.code}: ${error?.message}`);
+  await assert.rejects(async () => readScene(folder), (error: unknown) => {
+    assert.ok(error instanceof Error && "code" in error, `refused with an error that has a code: ${String(error)}`);
+    assert.equal(error.code, code, `refused with ${String(error.code)}: ${error.message}`);
     return true;
   });
 }

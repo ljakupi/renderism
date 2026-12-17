@@ -82,7 +82,7 @@ test("two mock readers write the same 1 m cube, one in metres with Z up and one 
     }
     results.push(published.scene.units);
   }
-  assert.deepEqual(results.map((u: any) => [u.metresPerUnit, u.upAxis, u.sourceUnit, u.sourceUpAxis]), [[1, "z", "m", "z"], [1, "z", "cm", "y"]]);
+  assert.deepEqual(results.map((u) => [u.metresPerUnit, u.upAxis, u.sourceUnit, u.sourceUpAxis]), [[1, "z", "m", "z"], [1, "z", "cm", "y"]]);
   assert.equal(revisions(id).length, 2);
 });
 
@@ -153,10 +153,10 @@ test("an occurrence matrix with determinant 0 is published with the hold singula
   assert.equal(revisions(id).length, 1);
   const published = await scene.publishedScene(id, revision);
   assert.ok(published);
-  assert.deepEqual(published.scene.occurrences.map((o: any) => o.name), ["Garden wall", "Broken stair", "Chimney"]);
+  assert.deepEqual(published.scene.occurrences.map((o) => o.name), ["Garden wall", "Broken stair", "Chimney"]);
   assert.deepEqual(published.scene.occurrences[0]!.matrix, IDENTITY);
   assert.deepEqual(published.scene.occurrences[2]!.matrix, [1, 0, 0, 2, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-  const holds = published.findings.filter((f: any) => f.severity === "hold");
+  const holds = published.findings.filter((f) => f.severity === "hold");
   assert.equal(holds.length, 1, JSON.stringify(published.findings));
   assert.equal(holds[0]!.code, "singular-transform");
   assert.match(holds[0]!.message, /Broken stair/);

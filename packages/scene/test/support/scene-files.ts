@@ -5,7 +5,11 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SniffedFormat } from "../../src/index.ts";
+import type { Scene, SniffedFormat } from "../../src/index.ts";
+
+/** scene.json as a reader writes it. */
+export type SceneJson = Scene;
+export type SceneFiles = { json: SceneJson; bin: Buffer };
 
 export const NO_MATERIAL = 0xffffffff;
 export const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -53,7 +57,7 @@ const pad4 = (n: number) => (n + 3) & ~3;
  * scene.json and scene.bin for `spec`, every field of version 1 filled. Buffers are laid out one after
  * the other, each at an offset aligned to 4 bytes; the `side` buffer of the last mesh ends the file.
  */
-export function buildScene(spec: SceneSpec): { json: any; bin: Buffer } {
+export function buildScene(spec: SceneSpec): SceneFiles {
   const parts: Buffer[] = [];
   let size = 0;
   const place = (bytes: Buffer) => {
@@ -81,7 +85,7 @@ export function buildScene(spec: SceneSpec): { json: any; bin: Buffer } {
     };
   });
   const materialCount = spec.materialCount ?? 1;
-  const json = {
+  const json: SceneJson = {
     version: 1,
     source: { formatVersion: "26.2.0", exporter: null, ...(spec.source ?? { product: "sketchup", format: "skp", fileSha256: "0".repeat(64), filename: "cube.skp" }) },
     units: { metresPerUnit: 1, upAxis: "z", ...(spec.units ?? { sourceUnit: "m", sourceUpAxis: "z" }) },
@@ -109,14 +113,14 @@ export function buildScene(spec: SceneSpec): { json: any; bin: Buffer } {
 }
 
 /** The import record that goes with a scene. */
-export function importRecord(json: any, adapter: { id: string; version: string; settings: Record<string, unknown> }, sceneRevision: string) {
+export function importRecord(json: SceneJson, adapter: { id: string; version: string; settings: Record<string, unknown> }, sceneRevision: string) {
   return {
     sceneRevision,
     adapter: { id: adapter.id, version: adapter.version, settings: adapter.settings },
     counts: {
       occurrences: json.occurrences.length, meshes: json.meshes.length,
-      triangles: json.meshes.reduce((n: number, m: any) => n + m.triangles, 0),
-      placedTriangles: json.occurrences.reduce((n: number, o: any) => n + (o.mesh === null ? 0 : json.meshes[o.mesh].triangles), 0),
+      triangles: json.meshes.reduce((n, m) => n + m.triangles, 0),
+      placedTriangles: json.occurrences.reduce((n, o) => n + (o.mesh === null ? 0 : json.meshes[o.mesh]?.triangles ?? 0), 0),
       materials: json.materials.length, texturedMaterials: 0, layers: json.layers.length, views: json.views.length,
     },
     boundsM: [[0, 0, 0], [1, 1, 1]],
@@ -128,7 +132,7 @@ export function importRecord(json: any, adapter: { id: string; version: string; 
 }
 
 /** Write a scene folder: scene.json, scene.bin and textures/ (import.json too when a record is given). */
-export function writeSceneFolder(folder: string, scene: { json: any; bin: Buffer }, record?: unknown) {
+export function writeSceneFolder(folder: string, scene: SceneFiles, record?: unknown) {
   mkdirSync(join(folder, "textures"), { recursive: true });
   writeFileSync(join(folder, "scene.json"), JSON.stringify(scene.json, null, 2));
   writeFileSync(join(folder, "scene.bin"), scene.bin);
@@ -142,7 +146,7 @@ export const cubeScene = () => buildScene({ meshes: [cubeMesh()], occurrences: [
  * The six ways a scene's buffers can be broken that #150 names, each applied to a valid cube scene.
  * `readScene` refuses each with the code `buffer-invalid`.
  */
-export const BROKEN: Record<string, () => { json: any; bin: Buffer }> = {
+export const BROKEN: Record<string, () => SceneFiles> = {
   "a scene.bin cut short by 1 byte": () => {
     const scene = cubeScene();
     return { json: scene.json, bin: scene.bin.subarray(0, scene.bin.length - 1) };
@@ -159,7 +163,7 @@ export const BROKEN: Record<string, () => { json: any; bin: Buffer }> = {
   },
   "a buffer whose offset + length overflows the file": () => {
     const scene = cubeScene();
-    scene.json.meshes[0].buffers.positions.offset = scene.bin.length - 4; // aligned, its length unchanged
+    scene.json.meshes[0]!.buffers.positions.offset = scene.bin.length - 4; // aligned, its length unchanged
     return scene;
   },
   "a material index equal to materials.length": () => {
@@ -176,7 +180,7 @@ export const BROKEN: Record<string, () => { json: any; bin: Buffer }> = {
 
 /** The bounds of every vertex in a scene folder whose occurrences are all placed with the identity matrix. */
 export function positionBounds(folder: string): [number[], number[]] {
-  const json = JSON.parse(readFileSync(join(folder, "scene.json"), "utf8"));
+  const json = JSON.parse(readFileSync(join(folder, "scene.json"), "utf8")) as SceneJson;
   const bin = readFileSync(join(folder, "scene.bin"));
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
@@ -219,7 +223,7 @@ export const fbxFile = (instructions: Instructions = { do: "cube" }) => modelFil
 function instructionsOf(file: string): Instructions {
   const bytes = readFileSync(file);
   const at = bytes.indexOf(MARKER);
-  return at < 0 ? { do: "cube" } : JSON.parse(bytes.subarray(at + MARKER.length).toString("utf8"));
+  return at < 0 ? { do: "cube" } : JSON.parse(bytes.subarray(at + MARKER.length).toString("utf8")) as Instructions;
 }
 
 /** A point a test and a mock reader meet at: the reader says it got there with its folder, the test lets it go on. */
@@ -270,7 +274,7 @@ export function mockAdapter(options: {
         ? { product: "sketchup" as const, format: "skp" as const, fileSha256, filename: "model.skp" }
         : { product: "archicad" as const, format: "fbx" as const, fileSha256, filename: "model.fbx" };
       const units = sketchup ? { sourceUnit: "m", sourceUpAxis: "z" as const } : { sourceUnit: "cm", sourceUpAxis: "y" as const };
-      const write = (scene: { json: any; bin: Buffer }) => writeSceneFolder(folder, scene, importRecord(scene.json, adapter, revision));
+      const write = (scene: SceneFiles) => writeSceneFolder(folder, scene, importRecord(scene.json, adapter, revision));
       const placed = (mesh: MeshSpec, occurrences: OccurrenceSpec[] = [{ name: "Cube", parent: null, matrix: IDENTITY, mesh: 0 }]) =>
         buildScene({ meshes: [mesh], occurrences, units, source });
       progress(0.2, "Reading");

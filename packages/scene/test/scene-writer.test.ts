@@ -22,7 +22,7 @@ test("SceneWriter writes meshes, one with normals, that readScene reads back as 
   const { json } = cubeScene();
   const { version: _v, materials, meshes: _m, occurrences: _o, views, ...header } = json;
   const writer = new SceneWriter(header);
-  const material = writer.addMaterial(materials[0]);
+  const material = writer.addMaterial(materials[0]!);
 
   // One triangle: its side buffer is 1 byte long, so the next mesh's buffers have to be aligned again.
   const triangle = {
@@ -48,7 +48,7 @@ test("SceneWriter writes meshes, one with normals, that readScene reads back as 
   const second = writer.addMesh(quad);
   writer.addOccurrence({ id: "o-0", sourcePath: "/Roof light", name: "Roof light", parent: null, matrix: IDENTITY, mesh: first, layer: null, hidden: false });
   writer.addOccurrence({ id: "o-1", sourcePath: "/Terrace", name: "Terrace", parent: null, matrix: IDENTITY, mesh: second, layer: null, hidden: false });
-  writer.addView(views[0]);
+  writer.addView(views[0]!);
 
   const folder = temporaryFolder();
   folders.push(folder);

@@ -4,12 +4,12 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { rmSync } from "node:fs";
-import { BROKEN, buildScene, cubeMesh, cubeScene, IDENTITY, temporaryFolder, writeSceneFolder } from "./support/scene-files.ts";
+import { BROKEN, buildScene, type SceneFiles, cubeMesh, cubeScene, IDENTITY, temporaryFolder, writeSceneFolder } from "./support/scene-files.ts";
 
 const load = () => import("../src/index.ts");
 const folders: string[] = [];
 after(() => { for (const folder of folders) rmSync(folder, { recursive: true, force: true }); });
-function folderWith(scene: { json: any; bin: Buffer }) {
+function folderWith(scene: SceneFiles) {
   const folder = temporaryFolder();
   folders.push(folder);
   writeSceneFolder(folder, scene);
@@ -18,8 +18,9 @@ function folderWith(scene: { json: any; bin: Buffer }) {
 
 async function assertRefused(folder: string, code: string) {
   const { readScene } = await load();
-  await assert.rejects(async () => readScene(folder), (error: any) => {
-    assert.equal(error?.code, code, `refused with ${error?.code}: ${error?.message}`);
+  await assert.rejects(async () => readScene(folder), (error: unknown) => {
+    assert.ok(error instanceof Error && "code" in error, `refused with an error that has a code: ${String(error)}`);
+    assert.equal(error.code, code, `refused with ${String(error.code)}: ${error.message}`);
     return true;
   });
 }
@@ -33,8 +34,8 @@ test("a valid scene is read: its materials, meshes, occurrences and views as wri
   assert.equal(read.meshes.length, 1);
   assert.equal(read.meshes[0]!.vertices, 8);
   assert.equal(read.meshes[0]!.triangles, 12);
-  assert.deepEqual(read.occurrences.map((o: any) => o.name), ["Cube"]);
-  assert.deepEqual(read.views.map((v: any) => v.name), ["Street"]);
+  assert.deepEqual(read.occurrences.map((o) => o.name), ["Cube"]);
+  assert.deepEqual(read.views.map((v) => v.name), ["Street"]);
   assert.deepEqual(findings, []);
 });
 
@@ -74,19 +75,19 @@ test("an infinite coordinate is refused", async () => {
 
 test("a buffer at an offset not aligned to 4 bytes is refused", async () => {
   const scene = cubeScene();
-  scene.json.meshes[0].buffers.indices.offset += 2;
+  scene.json.meshes[0]!.buffers.indices.offset += 2;
   await assertRefused(folderWith(scene), "buffer-invalid");
 });
 
 test("a buffer whose length is not its count times its element size is refused, also when it lies inside the file", async () => {
   const scene = cubeScene();
-  scene.json.meshes[0].buffers.positions.length -= 12; // one vertex short; still inside the file
+  scene.json.meshes[0]!.buffers.positions.length -= 12; // one vertex short; still inside the file
   await assertRefused(folderWith(scene), "buffer-invalid");
 });
 
 test("a buffer at an offset far past the file is refused, without the sum going wrong", async () => {
   const scene = cubeScene();
-  scene.json.meshes[0].buffers.indices.offset = 2 ** 52;
+  scene.json.meshes[0]!.buffers.indices.offset = 2 ** 52;
   await assertRefused(folderWith(scene), "buffer-invalid");
 });
 
@@ -98,14 +99,15 @@ test("an occurrence whose parent comes after it, or whose mesh does not exist, i
   ] });
   const missingMesh = buildScene({ meshes: [cubeMesh()], occurrences: [{ name: "Cube", parent: null, matrix: IDENTITY, mesh: 1 }] });
   for (const scene of [forward, missingMesh]) {
-    await assert.rejects(async () => readScene(folderWith(scene)), (error: any) => typeof error?.code === "string" && error.code.length > 0);
+    await assert.rejects(async () => readScene(folderWith(scene)), (error: unknown) => error instanceof Error && "code" in error && typeof error.code === "string" && error.code.length > 0);
   }
 });
 
 test("an occurrence matrix that is not finite is refused", async () => {
   const scene = cubeScene();
-  scene.json.occurrences[0].matrix = [...IDENTITY];
-  scene.json.occurrences[0].matrix[3] = null; // JSON has no NaN: a damaged writer leaves null
+  const matrix: (number | null)[] = [...IDENTITY];
+  matrix[3] = null; // JSON has no NaN: a damaged writer leaves null
+  scene.json.occurrences[0]!.matrix = matrix as number[];
   const { readScene } = await load();
   await assert.rejects(async () => readScene(folderWith(scene)));
 });
@@ -117,9 +119,9 @@ test("a matrix with determinant 0 gives the hold singular-transform naming that 
     { name: "Broken stair", parent: null, matrix: new Array(16).fill(0), mesh: 0 },
   ] });
   const { scene: read, findings } = await readScene(folderWith(scene));
-  assert.deepEqual(read.occurrences.map((o: any) => o.name), ["Garden wall", "Broken stair"]);
+  assert.deepEqual(read.occurrences.map((o) => o.name), ["Garden wall", "Broken stair"]);
   assert.deepEqual(read.occurrences[0]!.matrix, IDENTITY);
-  const holds = findings.filter((f: any) => f.code === "singular-transform");
+  const holds = findings.filter((f) => f.code === "singular-transform");
   assert.equal(holds.length, 1, JSON.stringify(findings));
   assert.equal(holds[0]!.severity, "hold");
   assert.match(holds[0]!.message, /Broken stair/);
@@ -134,7 +136,7 @@ test("determinant just above 1e-12 is not singular; just below it is", async () 
     return buildScene({ meshes: [cubeMesh()], occurrences: [{ name: "Tiny", parent: null, matrix: [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1], mesh: 0 }] });
   };
   const above = await readScene(folderWith(scaled(1e-11)));
-  assert.deepEqual(above.findings.filter((f: any) => f.code === "singular-transform"), []);
+  assert.deepEqual(above.findings.filter((f) => f.code === "singular-transform"), []);
   const below = await readScene(folderWith(scaled(1e-13)));
-  assert.equal(below.findings.filter((f: any) => f.code === "singular-transform").length, 1);
+  assert.equal(below.findings.filter((f) => f.code === "singular-transform").length, 1);
 });

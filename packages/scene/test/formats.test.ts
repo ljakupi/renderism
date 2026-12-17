@@ -3,6 +3,7 @@
 // plain words before any reader is started.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Refusal, SceneAdapter } from "../src/index.ts";
 import { fbxBinaryHeader, INTERNAL_WORDS, mockAdapter, PNG_MAGIC, skpFile, skpHeader, type MockAdapter } from "./support/scene-files.ts";
 
 const load = () => import("../src/index.ts");
@@ -18,8 +19,8 @@ const adapters = () => (registered ??= (async () => {
   return { skp, fbx };
 })());
 
-function assertRefusal(result: any, code: string): { code: string; message: string } {
-  assert.ok(result && !("extract" in result), `refused, not given to ${result?.id}`);
+function assertRefusal(result: SceneAdapter | Refusal, code: string): Refusal {
+  assert.ok(!("extract" in result), `refused, not given to ${"id" in result ? result.id : "a reader"}`);
   assert.equal(result.code, code, result.message);
   assert.match(result.message, /^[A-Z].{14,}[.!]$/s, "the reason is a sentence");
   assert.doesNotMatch(result.message, INTERNAL_WORDS, "in plain words");
