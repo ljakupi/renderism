@@ -5,6 +5,10 @@
 //   ModelFile is what modelFiles(projectId) of @renderism/blender gives (packages/blender/test/model-files.test.ts),
 //   ModelAudit what auditModel of @renderism/skp gives (packages/skp/test/model-audit.test.ts); null when the surfaces
 //   were not read. `work` is "exterior" as soon as one view of the project is, "interior" when all its views are, else null.
+// - Of a long list of materials at most 200 are told (all files together), the ones with unclear names first and otherwise
+//   in the file's order; `materialsNotListed` says how many are missing, and is not there when none is. The audit is of all
+//   materials; in such a cut answer each of its lists has at most 100 names, and then one entry that says how many more.
+// - It may be called in a turn of the sun card (SunTurn) as well.
 // - While a file is still being read the tool waits for it, so that the first message can say what is in it. It stops
 //   waiting when the turn is stopped.
 // - look_at shows the thumbnail and the textures by the paths model_info gives.
@@ -273,4 +277,105 @@ test("regression guard: a texture of the file is not a view, so rendering from i
 test("regression guard: look_at still shows pictures only, not the list itself or the 3D scene", async () => {
   const { id } = await withFile();
   for (const artifact of core.listArtifacts(id)) assert.equal((await call(id, "look_at", { images: [{ file: artifact.relPath }] })).isError, true, artifact.relPath);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Very long lists of materials
+// ---------------------------------------------------------------------------------------------
+
+type Listed = { name: string; opacity?: number; textured?: boolean };
+/** A project with a file whose materials are these, as the job that reads them leaves the list. */
+function withMaterials(materials: Listed[]): string {
+  const id = project();
+  const input = add(id);
+  core.ensureProjectDirs(id);
+  const relPath = "materials/list.json";
+  writeFileSync(core.resolveInProject(id, relPath), JSON.stringify({
+    version: "26.2.0", thumbnail: null, tags: [],
+    materials: materials.map(({ name, opacity = 1, textured = true }) => ({ name, opacity, color: { r: 1, g: 2, b: 3 }, texture: textured ? { file: "materials/wall.jpg", widthM: 1, heightM: 1 } : null, pbr: null })),
+  }));
+  core.addArtifact({ projectId: id, kind: "materials", relPath, label: "house.skp", meta: { source: input.relPath } });
+  imported(id, input.relPath);
+  return id;
+}
+const numbered = (count: number, word: string, more: Partial<Listed> = {}): Listed[] => Array.from({ length: count }, (_, i) => ({ name: `${word} ${i + 1}`, ...more }));
+const names = (list: { name: string }[]) => list.map(({ name }) => name);
+
+test("up to 200 materials are all told of; of 201, 200 are, and one is counted as not listed", async () => {
+  const all = (await infoOf(withMaterials(numbered(200, "Oak")))).files[0];
+  assert.deepEqual(names(all.surfaces.materials), names(numbered(200, "Oak")));
+  assert.equal(all.materialsNotListed, undefined);
+  const cut = (await infoOf(withMaterials(numbered(201, "Oak")))).files[0];
+  assert.deepEqual([cut.surfaces.materials.length, cut.materialsNotListed], [200, 1]);
+});
+
+test("of a long list the materials with unclear names are told first, and the rest in the file's order", async () => {
+  const { surfaces, materialsNotListed } = (await infoOf(withMaterials([...numbered(300, "Oak"), ...numbered(20, "images")]))).files[0];
+  assert.deepEqual(names(surfaces.materials), names([...numbered(20, "images"), ...numbered(180, "Oak")]));
+  assert.equal(materialsNotListed, 120);
+});
+
+test("the audit of a long list is of all its materials, also of those that are not told", async () => {
+  const { audit, surfaces } = (await infoOf(withMaterials([...numbered(300, "Oak"), { name: "Window pane", opacity: 0, textured: false }]))).files[0];
+  assert.ok(!names(surfaces.materials).includes("Window pane"), "it is not among the materials told of");
+  assert.deepEqual([audit.clearGlass, audit.untextured], [["Window pane"], ["Window pane"]]);
+});
+
+test("of a long list each list of the audit has its first 100 names, and says how many more there are", async () => {
+  const { audit } = (await infoOf(withMaterials(numbered(250, "images", { opacity: 0, textured: false })))).files[0];
+  for (const list of ["unclearNames", "untextured", "clearGlass"]) {
+    assert.deepEqual(audit[list].slice(0, 100), names(numbered(100, "images")), list);
+    assert.equal(audit[list].length, 101, list);
+    assert.match(audit[list][100], /\b150\b/, list);
+  }
+});
+
+test("two files share the 200: no more are told of both together, and each says how many are missing", async () => {
+  const id = withMaterials(numbered(300, "Oak"));
+  const [list] = core.listArtifactsOfKind(id, "materials");
+  const second = add(id);
+  core.addArtifact({ projectId: id, kind: "materials", relPath: list!.relPath, label: "house.skp", meta: { source: second.relPath } });
+  const { files } = await infoOf(id);
+  assert.equal(files.length, 2);
+  assert.ok(files[0].surfaces.materials.length + files[1].surfaces.materials.length <= 200);
+  for (const file of files) {
+    assert.ok(file.surfaces.materials.length > 0);
+    assert.equal(file.surfaces.materials.length + file.materialsNotListed, 300);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Turns of the sun card, and readings that left nothing to open
+// ---------------------------------------------------------------------------------------------
+
+test("model_info may be called in a turn that was started at the sun card", async () => {
+  const { id } = await withFile();
+  const view = addView(id, "street.jpg", "exterior");
+  for (const sunTurn of [{ task: "render", views: [{ source: view.relPath, name: "Street" }] }, { task: "sides", limitUsd: 1 }] as const) {
+    let answer = { ran: false, text: "not called" };
+    scriptTurn(async function* ({ guardedCall }) {
+      yield replyStarts("reply-1", 0.001);
+      yield replyEnds(0.001);
+      answer = await guardedCall("model_info", {});
+      yield turnEnds(0.002);
+    });
+    await agent.startAgentTurn(id, "Use this sun.", "", sunTurn as Parameters<typeof agent.startAgentTurn>[3]).done;
+    assert.ok(answer.ran, `${sunTurn.task}: ${answer.text}`);
+  }
+});
+
+test("when the import was stopped, or its record can no longer be opened, the scenes and the site are unknown, not missing", async (t) => {
+  const stopped = project();
+  heldImports(t);
+  const input = add(stopped);
+  await core.waitForJob(skp.startSkpMaterials(input)!.id);
+  core.cancelJob(core.enqueueJob({ projectId: stopped, type: "blender.import", payload: { source: input.relPath, label: "house.skp" } }).id);
+  const { id: lost } = await withFile();
+  rmSync(core.resolveInProject(lost, core.listArtifactsOfKind(lost, "scene_import")[0]!.relPath));
+  for (const id of [stopped, lost]) {
+    const { files: [file] } = await infoOf(id);
+    assert.equal(file.geometry.status, "failed");
+    assert.match(file.geometry.reason, /^[A-Z].{14,}[.!]$/s);
+    assert.deepEqual([file.audit.savedScenes, file.audit.site], ["unknown", "unknown"]);
+  }
 });

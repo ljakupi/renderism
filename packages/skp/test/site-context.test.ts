@@ -74,3 +74,62 @@ test("a terrace against the house is not ground, and garden furniture is not a n
 test("fixture: the Modern House stands on its own, with neither surroundings nor neighbours", async () => {
   assert.deepEqual(await siteOf(FIXTURE), { ground: false, neighbours: false });
 });
+
+// --- What can be taken for a building or for ground, and is not; and what can hide one ---------------
+//
+// Two cases have no test, because the issue does not settle them: a small garage that stands apart (the project's own,
+// or a neighbour's?), and a street along one side only (some ground, with nothing on the other three sides).
+
+/** A tree as modelling programs draw them: two upright pictures that cross, `width` across and 8 m tall, its trunk at (x, y). */
+function tree(model: Model, x: number, y: number, width = 6) {
+  const half = width / 2;
+  model.addGroup("Tree", (group) => {
+    group.addFace([m(x - half, y, 0), m(x + half, y, 0), m(x + half, y, 8), m(x - half, y, 8)]);
+    group.addFace([m(x, y - half, 0), m(x, y + half, 0), m(x, y + half, 8), m(x, y - half, 8)]);
+  });
+}
+/** A closed wall of 2.5 m that stands 10 m from the house on every side. */
+function gardenWall(model: Model) {
+  model.addGroup("Garden wall", (group) => {
+    for (const y of [-10.3, 18]) box(group, [30.6, 0.3, 2.5], undefined, [-10.3, y, 0]);
+    for (const x of [-10.3, 20]) box(group, [0.3, 28, 2.5], undefined, [x, -10, 0]);
+  });
+}
+
+test("a tree of two crossed pictures is not a neighbour, on its own or in a row", async () => {
+  assert.deepEqual(await houseWith((model) => tree(model, 25, 4)), { ground: false, neighbours: false }, "one tree");
+  assert.deepEqual(await houseWith((model) => [0, 5, 10].forEach((y) => tree(model, 25, y))), { ground: false, neighbours: false }, "a row of three");
+});
+
+test("a tall garden wall round the plot is not a neighbour", async () => {
+  assert.deepEqual(await houseWith(gardenWall), { ground: false, neighbours: false });
+});
+
+test("the garden between the house and a tall wall round the plot is ground", async () => {
+  const site = await houseWith((model) => {
+    gardenWall(model);
+    model.addFace([m(-10, -10, 0), m(20, -10, 0), m(20, 18, 0), m(-10, 18, 0)]);
+  });
+  assert.deepEqual(site, { ground: true, neighbours: false });
+});
+
+test("a neighbouring building that is turned by 45 degrees is found", async () => {
+  const site = await houseWith((model) => model.addGroup("B", (group) => {
+    // 10 x 10 m on plan, its middle at (30, 4).
+    const corner = (i: number, z: number) => m(30 + 7.07 * Math.cos((i * Math.PI) / 2), 4 + 7.07 * Math.sin((i * Math.PI) / 2), z);
+    for (let i = 0; i < 4; i++) group.addFace([corner(i, 0), corner(i + 1, 0), corner(i + 1, 6), corner(i, 6)]);
+    group.addFace([0, 1, 2, 3].map((i) => corner(i, 6)));
+  }));
+  assert.deepEqual(site, { ground: false, neighbours: true });
+});
+
+test("stray geometry 5 km away is no site, and does not hide the one that is there", async () => {
+  const stray = (model: Model) => model.addGroup("Stray", (group) => box(group, [0.5, 0.5, 0.5]), { translation: m(5000, 5000, 0) });
+  assert.deepEqual(await houseWith(stray), { ground: false, neighbours: false });
+  const site = await houseWith((model) => {
+    stray(model);
+    model.addFace([m(-30, -30, 0), m(60, -30, 0), m(60, 40, 0), m(-30, 40, 0)]);
+    model.addGroup("B", (group) => box(group, [9, 8, 6]), { translation: m(25, 0, 0) });
+  });
+  assert.deepEqual(site, { ground: true, neighbours: true });
+});

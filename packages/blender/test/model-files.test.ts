@@ -11,9 +11,10 @@
 // `surfaces` comes from the job "skp.materials" and its artifact, `geometry` from "blender.import" and its record, each
 // matched to its file by `meta.source`. `scenes` are the names as in SketchUp. The record of an import has `site` from
 // now on (packages/skp/test/site-context.test.ts); a record made before has none: null. `reason` is the job's
-// reason in plain words; a file that was never read, or whose reading was stopped, has one too.
+// reason in plain words; a file that was never read, whose reading was stopped, or whose stored list can no longer be
+// opened, has one too.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { NOT_SKETCHUP, smallSkp } from "../../skp/test/support/skp-files.ts";
 import { HOUSE, temporaryData } from "./support/skp-import.ts";
@@ -136,3 +137,47 @@ test("a project with hundreds of newer renders still knows what is in its file",
   const [file] = blender.modelFiles(id);
   assert.deepEqual([file!.surfaces.status, file!.geometry.status], ["read", "read"]);
 });
+
+/** A part that could not be read: a sentence for the architect, without paths or a program's words. */
+function assertFailedPlainly(part: { status: string; reason?: string }, what: string) {
+  assert.equal(part.status, "failed", what);
+  assert.match(part.reason ?? "", SENTENCE, what);
+  assert.doesNotMatch(part.reason ?? "", /ENOENT|JSON|undefined|\.json\b|\w\/\w/, what);
+}
+
+test("a reading and an import that were stopped are told with a reason, not as still going on or as nothing found", async (t) => {
+  const id = project();
+  let end = () => {};
+  const ended = new Promise<void>((done) => (end = done));
+  t.after(end);
+  for (const type of ["skp.materials", "blender.import"]) core.registerJobHandler(type, () => ended);
+  t.after(() => skp.registerSkpJobs());
+  const input = add(id);
+  const jobs = [skp.startSkpMaterials(input)!, blender.startSkpImport(input)!];
+  for (const job of jobs) core.cancelJob(job.id);
+  end();
+  for (const job of jobs) assert.equal((await core.waitForJob(job.id)).status, "canceled");
+  const [file] = blender.modelFiles(id);
+  assertFailedPlainly(file!.surfaces, "surfaces");
+  assertFailedPlainly(file!.geometry, "geometry");
+});
+
+for (const [what, spoil] of [
+  ["is gone", (path: string) => rmSync(path)],
+  ["is cut off", (path: string) => writeFileSync(path, readFileSync(path, "utf8").slice(0, 20))],
+  ["holds something else", (path: string) => writeFileSync(path, "{}")],
+] as const) {
+  test(`a stored list that ${what} is told with a reason, and the project's other file is still told of`, async () => {
+    const id = project();
+    const [spoilt, whole] = [add(id), add(id)];
+    for (const input of [spoilt, whole]) {
+      assert.equal((await core.waitForJob(skp.startSkpMaterials(input)!.id)).status, "succeeded");
+      record(id, input.relPath, ["Street"]);
+    }
+    for (const artifact of core.listArtifacts(id)) if (artifact.meta.source === spoilt.relPath) spoil(core.resolveInProject(id, artifact.relPath));
+    const [first, second] = blender.modelFiles(id);
+    assertFailedPlainly(first!.surfaces, "surfaces");
+    assertFailedPlainly(first!.geometry, "geometry");
+    assert.deepEqual([second!.surfaces.status, second!.geometry.status], ["read", "read"]);
+  });
+}
