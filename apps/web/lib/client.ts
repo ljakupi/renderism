@@ -20,8 +20,8 @@ export const fileUrl = (projectId: string, relPath: string) => `/api/projects/${
 export const downloadUrl = (projectId: string, relPath: string, size: "working" | "4k" = "working") =>
   `/api/projects/${projectId}/renders?render=${encodeURIComponent(relPath)}${size === "4k" ? "&size=4k" : ""}`;
 
-/** A small JPEG of a view or a render, in one of the sizes of THUMBNAIL_SIZES (packages/render). */
-export type ThumbnailSize = "panel" | "tile" | "tile-large" | "reference" | "reference-large";
+/** A small JPEG of a view, a render or a texture, in one of the sizes of THUMBNAIL_SIZES (packages/render). */
+export type ThumbnailSize = "panel" | "tile" | "tile-large" | "reference" | "reference-large" | "swatch";
 export const thumbUrl = (projectId: string, size: ThumbnailSize, relPath: string) => `/api/projects/${projectId}/thumbs/${size}/${encodePath(relPath)}`;
 
 /** Have the browser save a file of the app, as a click on a download link would, under `name` when given. */

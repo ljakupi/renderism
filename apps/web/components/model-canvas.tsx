@@ -1,17 +1,16 @@
 "use client";
 
-import { Box, Images, Trash2 } from "lucide-react";
+import { Box, Images } from "lucide-react";
 import { memo, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import type { Artifact, InputFile, Project, View } from "@renderism/core";
-import { fileExtension } from "@renderism/core/files";
-import { count, fileSize } from "@/lib/client";
+import { count } from "@/lib/client";
 import type { FileSection } from "@/lib/model-files";
 import type { Uploads } from "@/lib/uploads";
 import { PhaseHeader } from "./canvas";
 import { ContactSheet, type SheetActions } from "./contact-sheet";
-import { PendingTiles } from "./pending-tiles";
+import { ModelFiles } from "./model-files";
 import { Previews } from "./previews";
-import { Badge, Button, ErrorNote, IconButton } from "./ui";
+import { Badge, Button, ErrorNote } from "./ui";
 
 export type ModelActions = SheetActions & { chooseModelFile: () => void };
 
@@ -55,7 +54,7 @@ export const ModelCanvas = memo(function ModelCanvas({ project, inputs, views, l
       ) : (
         <div className="space-y-8">
           <ContactSheet projectId={project.id} views={views} listed={listed} uploads={uploads} actions={actions} />
-          {(modelFiles.length > 0 || addingModelFiles) && <ModelFiles files={modelFiles} uploads={uploads} onRemove={actions.remove} />}
+          {(modelFiles.length > 0 || addingModelFiles) && <ModelFiles projectId={project.id} files={modelFiles} uploads={uploads} onRemove={actions.remove} />}
         </div>
       )}
       <Previews projectId={project.id} artifacts={previews} onOpen={actions.open} />
@@ -86,7 +85,7 @@ function StartScreen({ scratchComesLater, chooseViews, chooseModelFile }: StartS
         <WayIn
           icon={<Box className="size-5" aria-hidden />}
           title="A SketchUp file"
-          text="Kept with your project beside the views. Its materials and saved scenes are not read yet, so add images of the views too."
+          text="Its materials and saved scenes are read and shown here. Renders are still made from images, so add images of the views too."
           action={<Button onClick={chooseModelFile}>Add a model file</Button>}
         />
       </div>
@@ -110,41 +109,6 @@ function WayIn({ icon, title, text, action }: { icon: ReactNode; title: string; 
       <h4 className="mt-1 text-[15px] font-semibold">{title}</h4>
       <p className="mb-2 flex-1 text-[13px] text-ink-soft">{text}</p>
       {action}
-    </div>
-  );
-}
-
-const FILE_TYPES: Record<string, string> = { ".skp": "SketchUp file", ".ifc": "IFC file", ".dwg": "CAD drawing", ".dxf": "CAD drawing", ".pdf": "PDF" };
-
-type ModelFilesProps = { files: InputFile[]; uploads: Uploads; onRemove: (file: InputFile) => Promise<boolean> };
-
-/** The model file, one card each. Reading the file (materials, saved scenes) adds to the card later. */
-function ModelFiles({ files, uploads, onRemove }: ModelFilesProps) {
-  return (
-    <div>
-      <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <h3 id="model-file-heading" className="text-[15px] font-semibold">Model file</h3>
-        <p className="text-[13px] text-ink-soft">Optional. Kept with the project beside the views</p>
-      </div>
-      <ul aria-labelledby="model-file-heading" className="space-y-2.5">
-        {files.map((file) => (
-          <li key={file.id} className="flex items-center gap-3.5 rounded-2xl border border-line bg-surface px-4 py-3.5">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-              <Box className="size-5" aria-hidden />
-            </span>
-            <div className="min-w-0 flex-1 leading-tight">
-              <p className="truncate text-[15px] font-medium" title={file.filename}>{file.filename}</p>
-              <p className="figures mt-1 text-xs text-ink-faint">{FILE_TYPES[fileExtension(file.filename)] ?? "Model file"} · {fileSize(file.sizeBytes)}</p>
-            </div>
-            <IconButton label={`Remove ${file.filename}`} danger onClick={() => void onRemove(file)}>
-              <Trash2 className="size-4" aria-hidden />
-            </IconButton>
-          </li>
-        ))}
-      </ul>
-      <ul aria-label="Model files being added" className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5 empty:hidden">
-        <PendingTiles uploads={uploads} section="model-file" />
-      </ul>
     </div>
   );
 }

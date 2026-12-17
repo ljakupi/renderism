@@ -25,13 +25,15 @@ export const THUMBNAIL_SIZES = {
    */
   reference: { width: 200, height: 150 },
   "reference-large": { width: 300, height: 225 },
+  /** A material's 40 x 40 px swatch in Model: its texture. */
+  swatch: { width: 80, height: 80 },
 } as const satisfies Record<string, { width: number; height: number; fit?: "inside" }>;
 export type ThumbnailSize = keyof typeof THUMBNAIL_SIZES;
 
 export const isThumbnailSize = (size: string): size is ThumbnailSize => Object.hasOwn(THUMBNAIL_SIZES, size);
 
-/** Only uploaded views and renders have thumbnails, and only image files among them. */
-const THUMBNAIL_SOURCE = /^(inputs|renders)\/.+\.(png|jpe?g|webp|avif|gif|tiff?)$/i;
+/** Only uploaded views, renders and the textures of a SketchUp file have thumbnails, and only image files among them. */
+const THUMBNAIL_SOURCE = /^(inputs|renders|materials)\/.+\.(png|jpe?g|webp|avif|gif|tiff?)$/i;
 
 /** Why a thumbnail cannot be had: the size, the path or the file. Anything else is a fault. */
 export class ThumbnailRefused extends Error {}
@@ -40,7 +42,7 @@ export class ThumbnailRefused extends Error {}
  * The path of an image's thumbnail, made on the first request and kept under the project's
  * `thumbs/` folder. Views added without the upload route (the seed script, older projects) get
  * theirs the same way. Throws `ThumbnailRefused` for a size not in `THUMBNAIL_SIZES`, a path that
- * leaves the project or is not an image under `inputs/` or `renders/`, and a file that cannot be read.
+ * leaves the project or is not an image under `inputs/`, `renders/` or `materials/`, and a file that cannot be read.
  */
 export async function ensureThumbnail(projectId: string, relPath: string, size: string): Promise<string> {
   if (!isThumbnailSize(size)) throw new ThumbnailRefused(`"${size}" is not a thumbnail size; the sizes are ${Object.keys(THUMBNAIL_SIZES).join(", ")}.`);
@@ -51,7 +53,7 @@ export async function ensureThumbnail(projectId: string, relPath: string, size: 
     throw new ThumbnailRefused("The path leaves the project's folder.");
   }
   const inProject = relative(projectDir(projectId), source).split(sep).join("/");
-  if (!THUMBNAIL_SOURCE.test(inProject)) throw new ThumbnailRefused("Only images under inputs/ or renders/ have thumbnails.");
+  if (!THUMBNAIL_SOURCE.test(inProject)) throw new ThumbnailRefused("Only images under inputs/, renders/ or materials/ have thumbnails.");
 
   const out = resolveInProject(projectId, thumbnailRelPath(size, inProject));
   if (existsSync(out)) return out;
