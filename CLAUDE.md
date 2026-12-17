@@ -1,8 +1,8 @@
 # Renderism
 
-A single-user, local tool that turns a building design into photographs of it: an agent (Claude Agent SDK, `claude-opus-5-5`) drives an image model (Nano Banana 3) and checks the results. Inputs are views exported from a modelling program (images) and SketchUp files.
+A single-user, local tool that turns a building design into photographs of it. An agent (Claude Agent SDK, `claude-opus-5-5`) runs two routes. The **model route** reads a SketchUp or Archicad FBX file into a 3D scene, has each view confirmed by the architect, renders it physically with Mitsuba 3, and lets an image model (Nano Banana 3) turn it into a photograph with the geometry locked. The **image route** renders from exported views and says what it cannot promise.
 
-**Current focus: static renders only.** They must be indistinguishable from photographs and consistent across views. A project may be exteriors only, interiors only (one apartment in a building), or both; the two are independent and neither waits for the other. Video, the tour website, floor-plan reading and other file formats are parked; do not build towards them. Roadmap: `docs/PLAN.md`. What exists and what was measured: `docs/STATUS.md`.
+**Current focus: the model route, static renders only.** Accuracy first (geometry, camera, openings and materials the same in every view), then photographic realism. Phase 1 (milestone 5) makes accurate physical renders; Phase 2 (milestone 6) adds the AI photographic pass. No Blender on the model route; it is removed once nothing uses it. A project may be exteriors only, interiors only (one apartment in a building), or both; the two are independent and neither waits for the other. Video, the tour website, floor-plan reading, formats other than SketchUp and FBX, and the Archicad add-on are parked; do not build towards them. Roadmap: `docs/PLAN.md`. Layout and shared definitions of the model route: `docs/architecture/model-route.md`. Why: `docs/decisions/`. What exists and what was measured: `docs/STATUS.md`.
 
 ## Commands
 
@@ -30,8 +30,10 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 | `packages/core` | SQLite schema and migrations, projects, inputs, artifacts, job queue, approvals, cost ledger, events |
 | `packages/render` | Image handling (`images.ts`), image model client (`nano-banana.ts`), render prompt (`prompt.ts`), render jobs and the 4K delivery (`jobs.ts`) |
 | `packages/agent` | The agent: instructions (`prompt.ts`), tools (`tools.ts`), budget and audit hooks (`hooks.ts`), turn runner and cost accounting (`session.ts`) |
-| `packages/blender` | Persistent headless Blender worker and its client |
+| `packages/blender` | Persistent headless Blender worker and its client; removed by M19, no new code depends on it |
+| `packages/scene`, `fbx`, `physical`, `verification`, `ai`, `images`; `workers/`; `contracts/` | Added by the model-route issues; each one's place is fixed in `docs/architecture/model-route.md` §2. Put new code where that table says |
 | `evals` | Fixtures (`fixtures/`), the seed script, and (as they are built) the benchmark runner, judge and results |
+| `docs` | `PLAN.md`, `STATUS.md`, `architecture/` (layout and shared definitions), `decisions/` (why, one record per choice) |
 | `.claude` | How Claude works here: coding standards by path (`rules/`), the agents of the test-first workflow (`agents/`), skills (`skills/`; third-party ones are listed in `THIRD_PARTY.md`), and the hook that keeps the implementer out of test files (`hooks/`) |
 | `spikes` | Throwaway scripts from the first experiments; not maintained |
 | `data/` | Local database, uploads and renders. Not in git |

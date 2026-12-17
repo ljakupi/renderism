@@ -35,7 +35,7 @@ flowchart LR
 5. **Lock the geometry.** Every AI image is checked against the passes: camera, outlines, openings, thin elements and silhouette. A lost element is repaired locally or the image is blocked. The same material is compared across views by its material ID.
 6. **Deliver.** Work happens at a working size of 1400 px on the long edge. The 4K image is made only when the architect asks for it, and is checked again against native 4K passes.
 
-Shared definitions (scene format, coordinates, keys, passes, findings): [docs/model-route.md](docs/model-route.md).
+Shared definitions (scene format, coordinates, keys, passes, findings): [docs/architecture/model-route.md](docs/architecture/model-route.md).
 
 ## Principles
 
@@ -101,13 +101,14 @@ Tests run locally; nothing is checked on GitHub. Work is done issue by issue and
 | `packages/skp` | SketchUp file reading: container, materials, geometry, audit |
 | `packages/blender` | Headless Blender worker, being replaced by the model route |
 | `evals` | Fixtures, seeding, the benchmark runner |
-| `docs` | Plan, status, design notes |
+| `docs` | Plan, status, architecture, decisions |
 
-The model route adds `packages/scene` (the 3D scene format and checks), `packages/fbx` (Rust FBX worker) and `packages/physical` (Mitsuba worker).
+The model route adds `packages/scene` (the 3D scene format), `packages/fbx` and `packages/physical` (clients of the FBX and Mitsuba workers), `packages/verification` (every check), `packages/ai` (model clients) and `packages/images` (image files and pixels); `workers/` for the Python and Rust processes, with a root Cargo workspace; and `contracts/`, JSON Schema generated from the scene format. The full layout is in [docs/architecture/model-route.md](docs/architecture/model-route.md).
 
 ## Documentation
 
-- [docs/model-route.md](docs/model-route.md): shared definitions of the model route
+- [docs/architecture/model-route.md](docs/architecture/model-route.md): layout and shared definitions of the model route
+- [docs/decisions/](docs/decisions/): why the main choices were made
 - [docs/PLAN.md](docs/PLAN.md): direction and plan
 - [docs/STATUS.md](docs/STATUS.md): what exists, what was measured, known limits
 - [CLAUDE.md](CLAUDE.md): rules for agents working in this repository
