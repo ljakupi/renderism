@@ -1,6 +1,7 @@
 import { registerBlenderJobs } from "@renderism/blender";
 import { getProject, type Project } from "@renderism/core";
 import { registerRenderJobs } from "@renderism/render";
+import { registerSceneJobs } from "@renderism/scene";
 import { registerSkpJobs } from "@renderism/skp";
 import { ZodError } from "zod";
 
@@ -8,6 +9,7 @@ import { ZodError } from "zod";
 registerBlenderJobs();
 registerRenderJobs();
 registerSkpJobs();
+registerSceneJobs();
 
 export class HttpError extends Error {
   status: number;

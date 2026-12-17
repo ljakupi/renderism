@@ -783,5 +783,21 @@ Measured (free): the request the stubbed image model gets for the sample buildin
 
 Known limits: none of behaviour. `@renderism/render` still depends on `sharp` for drawing requested changes.
 
+## One scene contract for every model file (M1, #150, 2026-12-17)
+
+The model route has its scene contract: one format that every reader of a model file writes and everything after the reader works on, without opening the source file again.
+
+What exists:
+- **`packages/scene`** (`@renderism/scene`, depends on `core` and `zod` only). `sceneSchema` (`scene.json` version 1) and `importRecordSchema` (`import.json`) in `schema.ts`; `SceneWriter` and `readScene` in `buffers.ts`; `canonicalJson` and `sceneRevision` in `revision.ts`; `geometryKey`, `cameraKey`, `lookKey`, `recipeKey` in `keys.ts`; the finding shape, its codes and `hold`/`warn`/`info` in `findings.ts`; `WORKING_LONG_EDGE` (1400), `DELIVERY_LONG_EDGE` (3840) and `frameSize` in `sizes.ts`; the reader registry, `sniffFormat` and `adapterFor` in `adapters.ts`; the job `scene.import`, `startSceneImport` and `publishedScene` in `import-job.ts`.
+- **`readScene`** checks a scene folder before anything uses it: `scene.json` against the contract, the limits (100,000 occurrences, 50,000,000 placed triangles, 10,000 materials, `scene.bin` at most 4 GiB), parents and meshes, and every buffer of `scene.bin` (inside the file, aligned, of the length its count needs, indices, material indices, sides, finite values, coordinates within 1,000,000 m). It refuses with `buffer-invalid`, `scene-invalid` or `scene-too-large`. A placement whose matrix has |det| < 1e-12 gives the hold `singular-transform` naming it. `scene.bin` is read in chunks of 12 MiB, never whole.
+- **The job `scene.import`** (lane `scene`) hashes the file, picks the reader by the file's content, lets it write into `scenes/.attempt-<job>/`, checks the result and `import.json`, and renames it to `scenes/<revision>/` with one artifact `scene_revision` only if the file is still in the project. The attempt folder goes in every outcome. A second import of the same bytes with the same reader finds the published revision. Refusals (`format-mismatch`, `format-unsupported` for `.pln`, `.pla`, `.rvt`, `.dae`, `.ifc`, `.3dm`, `reader-unavailable`) say in plain words what to do.
+- **Contracts**: `contracts/scene/scene.schema.json` and `import.schema.json`, written by `corepack pnpm contracts` (`packages/scene/scripts/contracts.ts`); a test fails when they differ from the zod schemas.
+- `scenes` is a project folder. The app registers the job, and every upload calls `startSceneImport`; no reader is registered yet (M3 adds SketchUp, M4 FBX), so nothing changes for users.
+
+Measured (free): the package's 65 tests run in about 1 s, with mock readers only.
+
+Known limits:
+- `publishedScene` checks every buffer each time it is called; for a large scene that reads all of `scene.bin`. Callers that read it often will want to keep the result.
+
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, drawing views from the scene (#33). The order is in `PLAN.md`, section 6.

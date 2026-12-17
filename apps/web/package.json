@@ -19,6 +19,7 @@
     "@renderism/core": "workspace:*",
     "@renderism/images": "workspace:*",
     "@renderism/render": "workspace:*",
+    "@renderism/scene": "workspace:*",
     "@renderism/skp": "workspace:*",
     "@renderism/verification": "workspace:*",
     "better-sqlite3": "^13.2.0",
