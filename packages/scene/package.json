@@ -2,11 +2,17 @@
   "name": "@renderism/scene",
   "private": true,
   "type": "module",
+  "exports": { ".": "./src/index.ts" },
   "scripts": {
-    "test": "node --test --test-timeout=120000 test/*.test.ts"
+    "test": "node --test --test-timeout=120000 test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@renderism/core": "workspace:*",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
   }
 }

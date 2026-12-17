@@ -207,6 +207,9 @@ importers:
       '@renderism/render':
         specifier: workspace:*
         version: link:../../packages/render
+      '@renderism/scene':
+        specifier: workspace:*
+        version: link:../../packages/scene
       '@renderism/skp':
         specifier: workspace:*
         version: link:../../packages/skp
@@ -381,6 +384,13 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
 
   packages/skp:
     dependencies:
