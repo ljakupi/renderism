@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { FailureWithReason, findRoot } from "@renderism/core";
 import { z } from "zod";
 import { tooLarge, unreadableGeometry } from "../refusals.ts";
-import { summarySchema, type ModelSummary } from "./format.ts";
+import { summarySchema, type ModelSummary, type ReadLimits } from "./format.ts";
 
 /** The sample house (4.9 MB) takes about 2 s and 600 MB. */
 const MAX_MINUTES = 5;
@@ -19,9 +19,9 @@ const outcomeSchema = z.union([
 export type Outcome = z.infer<typeof outcomeSchema>;
 
 /** Read the .skp at `file` and write the model into `outDir` (format.ts), in a process of its own. */
-export function readSkpModel(file: string, outDir: string, { signal }: { signal?: AbortSignal } = {}): Promise<ModelSummary> {
+export function readSkpModel(file: string, outDir: string, { signal, limits = {} }: { signal?: AbortSignal; limits?: ReadLimits } = {}): Promise<ModelSummary> {
   return new Promise((done, failed) => {
-    const child = spawn(process.execPath, [`--max-old-space-size=${MAX_HEAP_MB}`, resolve(findRoot(), "packages/skp/src/model/child.ts"), file, outDir], {
+    const child = spawn(process.execPath, [`--max-old-space-size=${MAX_HEAP_MB}`, resolve(findRoot(), "packages/skp/src/model/child.ts"), file, outDir, JSON.stringify(limits)], {
       stdio: ["ignore", "ignore", "pipe", "ipc"],
       env: { NODE_ENV: process.env.NODE_ENV }, // and no keys: it reads a file from outside
       timeout: MAX_MINUTES * 60_000, killSignal: "SIGKILL", signal,

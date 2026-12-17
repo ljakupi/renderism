@@ -27,7 +27,7 @@ export type ImportRecord = {
   cameras: (ModelSummary["cameras"][number] & { object: string })[];
   /** What is not in the scene, and why, in plain words. */
   skipped: ModelSummary["skipped"];
-  /** What stands round the building. Imports recorded before this was looked at have none. */
+  /** What stands round the building. Null when it could not be told; imports recorded before this was looked at have none. */
   site?: ModelSummary["site"];
 };
 
