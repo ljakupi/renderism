@@ -782,7 +782,7 @@ What exists:
 - **Contracts**: `contracts/scene/scene.schema.json` and `import.schema.json`, written by `corepack pnpm contracts` (`packages/scene/scripts/contracts.ts`); a test fails when they differ from the zod schemas.
 - `scenes` is a project folder. The app registers the job, and every upload calls `startSceneImport`; no reader is registered yet (M3 adds SketchUp, M4 FBX), so nothing changes for users.
 
-Measured (free): the package's 58 tests run in about 1 s, with mock readers only.
+Measured (free): the package's 65 tests run in about 1 s, with mock readers only.
 
 Known limits:
 - `publishedScene` checks every buffer each time it is called; for a large scene that reads all of `scene.bin`. Callers that read it often will want to keep the result.
