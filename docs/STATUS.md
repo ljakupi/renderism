@@ -786,7 +786,6 @@ Measured (free): the package's 58 tests run in about 1 s, with mock readers only
 
 Known limits:
 - `publishedScene` checks every buffer each time it is called; for a large scene that reads all of `scene.bin`. Callers that read it often will want to keep the result.
-- The tests of `packages/scene` are not type-checked (its `tsconfig.json` leaves out `test/`): as written they do not pass the strict settings.
 
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, drawing views from the scene (#33). The order is in `PLAN.md`, section 6.
