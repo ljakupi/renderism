@@ -1,6 +1,6 @@
 // Whether a model has any site context, told from its geometry: names say too little. Walls give the
 // buildings: where tall upright faces close round a footprint, as seen from above. A building that
-// stands apart from the largest one is a neighbour; a surface that lies round a building is ground.
+// stands apart from another, and not within its walls, is a neighbour; a surface that lies round a building is ground.
 import type { Matrix, ModelMesh, ModelObject, SiteContext } from "./format.ts";
 
 /** The grid that walls are drawn into, seen from above, in metres. */
@@ -16,14 +16,16 @@ const MAX_WALL_M = 1000;
 const REACH_M = 5;
 /** How far below the foot of the walls ground may lie, on a slope. */
 const MAX_DROP_M = 10;
+/** A surface above a place that comes this near the top of the walls, or lies over it, is a roof. */
+const ROOF_M = 0.5;
 /** The places round a building, on each of its sides, where ground is looked for; at half of all places it counts. */
 const PLACES_PER_SIDE = 12;
 /** The largest buildings ground is looked for at: the one it was drawn for is among them. */
 const MAX_CHECKED = 4;
 
 type Corners = [x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, x2: number, y2: number, z2: number];
-/** A footprint on the grid: its place, its size, and which of its cells are in it. */
-type Building = { x: number; y: number; width: number; depth: number; cells: Uint8Array; area: number; bottom: number; top: number };
+/** A footprint on the grid: its place, its size, and which of its cells are in it. `enclosed`: it stands within the walls of a larger one, as a house behind a garden wall does. */
+type Building = { x: number; y: number; width: number; depth: number; cells: Uint8Array; area: number; bottom: number; top: number; enclosed: boolean };
 
 export function siteContext(objects: ModelObject[], meshes: ModelMesh[], data: Buffer): SiteContext {
   const walls = new Walls();
@@ -35,13 +37,19 @@ export function siteContext(objects: ModelObject[], meshes: ModelMesh[], data: B
     eachTriangle(objects, meshes, data, (corners, slope) => {
       if (slope < 0.1) return;
       for (const { places, bottom, top } of rings) {
-        for (const place of places) place.covered ||= heightIsBetween(corners, place, bottom - MAX_DROP_M, top);
+        for (const place of places) {
+          const height = heightAt(corners, place);
+          if (height === null) continue;
+          if (height > top - ROOF_M) place.roofed = true;
+          if (height >= bottom - MAX_DROP_M && height <= top) place.covered = true;
+        }
       }
     });
   }
   return {
-    ground: rings.some(({ places }) => places.filter(({ covered }) => covered).length >= places.length / 2),
-    neighbours: buildings.length > 1,
+    // Inside a larger building the surface round a lift shaft is a floor, with a roof over it; a garden is open.
+    ground: rings.some(({ places, enclosed }) => places.filter(({ covered, roofed }) => covered && !(enclosed && roofed)).length >= places.length / 2),
+    neighbours: buildings.filter(({ enclosed }) => !enclosed).length > 1,
   };
 }
 
@@ -132,8 +140,8 @@ class Walls {
       const building = footprint(group);
       if (building) buildings.push(building);
     }
-    // What stands inside the walls of another (a house behind a garden wall) does not stand apart from it.
-    return buildings.sort((a, b) => b.area - a.area).filter((building, i, all) => !all.slice(0, i).some((larger) => isInside(building, larger)));
+    buildings.sort((a, b) => b.area - a.area);
+    return buildings.map((building, i) => ({ ...building, enclosed: buildings.slice(0, i).some((larger) => isInside(building, larger)) }));
   }
 }
 
@@ -181,7 +189,7 @@ function footprint(walls: { x: number; y: number; bottom: number; top: number }[
     }
   }
   const isBuilding = area >= MIN_FOOTPRINT && area >= MIN_FILLED * (width - 4) * (depth - 4);
-  return isBuilding ? { x, y, width, depth, cells, area, bottom: bounds.bottom, top: bounds.top } : null;
+  return isBuilding ? { x, y, width, depth, cells, area, bottom: bounds.bottom, top: bounds.top, enclosed: false } : null;
 }
 
 /** Whether the middle of a footprint lies in another. */
@@ -191,27 +199,26 @@ function isInside(building: Building, larger: Building): boolean {
   return column >= 0 && row >= 0 && column < larger.width && row < larger.depth && larger.cells[row * larger.width + column] === 1;
 }
 
-type Place = { x: number; y: number; covered: boolean };
+type Place = { x: number; y: number; covered: boolean; roofed: boolean };
 
 /** Places all round the rectangle of a building, REACH_M from its walls. */
 function placesRound({ x, y, width, depth }: Building): Place[] {
   const [left, right] = [(x + 2) * CELL_M - REACH_M, (x + width - 2) * CELL_M + REACH_M];
   const [front, back] = [(y + 2) * CELL_M - REACH_M, (y + depth - 2) * CELL_M + REACH_M];
   return Array.from({ length: PLACES_PER_SIDE }, (_, i) => i / PLACES_PER_SIDE).flatMap((part) => [
-    { x: left + (right - left) * part, y: front, covered: false },
-    { x: right, y: front + (back - front) * part, covered: false },
-    { x: right - (right - left) * part, y: back, covered: false },
-    { x: left, y: back - (back - front) * part, covered: false },
+    { x: left + (right - left) * part, y: front, covered: false, roofed: false },
+    { x: right, y: front + (back - front) * part, covered: false, roofed: false },
+    { x: right - (right - left) * part, y: back, covered: false, roofed: false },
+    { x: left, y: back - (back - front) * part, covered: false, roofed: false },
   ]);
 }
 
-/** Whether a triangle that is not upright passes over or under a place, at a height between the two given. */
-function heightIsBetween([x0, y0, z0, x1, y1, z1, x2, y2, z2]: Corners, { x, y }: Place, low: number, high: number): boolean {
-  if ((x < x0 && x < x1 && x < x2) || (x > x0 && x > x1 && x > x2) || (y < y0 && y < y1 && y < y2) || (y > y0 && y > y1 && y > y2)) return false;
+/** The height at which a triangle that is not upright passes over or under a place; null when it does not. */
+function heightAt([x0, y0, z0, x1, y1, z1, x2, y2, z2]: Corners, { x, y }: Place): number | null {
+  if ((x < x0 && x < x1 && x < x2) || (x > x0 && x > x1 && x > x2) || (y < y0 && y < y1 && y < y2) || (y > y0 && y > y1 && y > y2)) return null;
   const whole = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
   const b = ((x - x0) * (y2 - y0) - (x2 - x0) * (y - y0)) / whole;
   const c = ((x1 - x0) * (y - y0) - (x - x0) * (y1 - y0)) / whole;
-  if (b < 0 || c < 0 || b + c > 1) return false;
-  const z = z0 + b * (z1 - z0) + c * (z2 - z0);
-  return z >= low && z <= high;
+  if (b < 0 || c < 0 || b + c > 1) return null;
+  return z0 + b * (z1 - z0) + c * (z2 - z0);
 }
