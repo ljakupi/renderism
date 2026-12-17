@@ -1,8 +1,9 @@
 import { addArtifact, ensureProjectDirs, newId, registerJobHandler, resolveInProject, runJob, type Job } from "@renderism/core";
 import { z } from "zod";
+import { SCENE_FILE } from "./scene-file.ts";
+import { registerSkpImportJob } from "./skp-import.ts";
 import { blenderWorker } from "./worker.ts";
 
-export const SCENE_FILE = "scene/scene.blend";
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 
 export const execPayload = z.object({
@@ -34,6 +35,8 @@ const blend = (projectId: string) => resolveInProject(projectId, SCENE_FILE);
 
 /** Register the Blender job types. Safe to call more than once. */
 export function registerBlenderJobs() {
+  registerSkpImportJob();
+
   registerJobHandler("blender.exec", async (job: Job, ctx) => {
     const payload = execPayload.parse(job.payload);
     ctx.progress(0.1, "Running scene script");

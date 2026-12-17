@@ -61,6 +61,29 @@ def ensure_open(path, create=True):
     return True
 
 
+def hide_tags(hidden):
+    """Leave the tags of an imported model with these names out of pictures, and have all its others in them.
+
+    As in SketchUp, a tag that is switched off takes with it everything inside its groups, whatever tag
+    that is on. An object is in the collection of its own tag only, so what is inside is hidden by itself,
+    and marked: it is shown again when its tags are, and what a script has hidden stays hidden."""
+    off = set()
+    for collection in bpy.data.collections:
+        if "tag" in collection:
+            collection.hide_render = collection["tag"] in hidden
+            if collection.hide_render:
+                off.update(collection.objects)
+    for obj in bpy.context.scene.objects:
+        around = obj.parent
+        while around and around not in off:
+            around = around.parent
+        if around and not obj.hide_render:
+            obj.hide_render = obj["hidden_by_tag"] = True
+        elif not around and "hidden_by_tag" in obj:
+            obj.hide_render = False
+            del obj["hidden_by_tag"]
+
+
 def revert():
     if current_file() and os.path.exists(current_file()):
         bpy.ops.wm.open_mainfile(filepath=current_file())
@@ -169,7 +192,7 @@ def run_code(code, project_dir, save):
     try:
         tree = check_code(code)
         scope = {"__name__": "__scene_script__", "bpy": bpy, "Vector": Vector, "math": math,
-                 "PROJECT_DIR": project_dir, "open": guarded_open(project_dir)}
+                 "PROJECT_DIR": project_dir, "hide_tags": hide_tags, "open": guarded_open(project_dir)}
         previous_cwd = os.getcwd()
         os.chdir(project_dir)
         try:
@@ -270,8 +293,9 @@ def preview(params):
             if existing is None or existing.type != "CAMERA":
                 raise RuntimeError("no camera named '%s' in the scene" % params["camera"])
             cam.matrix_world = existing.matrix_world.copy()
-            cam_data.lens = existing.data.lens
-            cam_data.sensor_width = existing.data.sensor_width
+            cam_data = existing.data.copy()  # its lens or height, its frame and how far it sees
+            cam.data = cam_data
+            temp_data.append(cam_data)
         else:
             eye, target = Vector(params["eye"]), Vector(params["target"])
             if (target - eye).length < 1e-4:
@@ -383,6 +407,11 @@ def handle(method, params):
     if method == "exec":
         ensure_open(blend, True)
         return run_code(params["code"], params["project_dir"], params.get("save", True))
+    if method == "close":
+        # The file is about to be removed: what was open is not what the next request for it finds.
+        if current_file() and os.path.abspath(current_file()) == os.path.abspath(blend):
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+        return {}
     if method == "preview":
         ensure_open(blend, False)
         return preview(params)

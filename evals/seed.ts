@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { blenderWorker, registerBlenderJobs, startSkpImport } from "@renderism/blender";
 import { createProject, INPUT_KINDS, saveInput, waitForJob, type InputKind } from "@renderism/core";
 import { measureImage } from "@renderism/render";
 import { registerSkpJobs, startSkpMaterials } from "@renderism/skp";
@@ -48,15 +49,18 @@ export async function seedFixture(name: string): Promise<string> {
   const { dir, fixture } = readFixture(name);
   const project = createProject({ title: `${fixture.title} (fixture)` });
   registerSkpJobs();
+  registerBlenderJobs();
   for (const input of fixture.inputs) {
     const bytes = readFileSync(resolve(dir, input.file));
     const saved = saveInput(project.id, { filename: input.file.split("/").pop()!, mime: "", bytes, kind: input.kind, size: await measureImage(bytes) });
     // Read as in the app when a SketchUp file is added, but waited for, so that everything is there when
     // the command ends. As there, a file that cannot be read stays in the project.
-    const reading = startSkpMaterials(saved);
-    const read = reading && await waitForJob(reading.id);
-    if (read?.status === "failed") console.warn(`${input.file}: ${read.reason}`);
+    for (const started of [startSkpMaterials(saved), startSkpImport(saved)]) {
+      const job = started && await waitForJob(started.id);
+      if (job?.status === "failed") console.warn(`${input.file}: ${job.reason}`);
+    }
   }
+  await blenderWorker().stop(); // it would keep the command running
   return project.id;
 }
 

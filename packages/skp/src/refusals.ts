@@ -17,7 +17,7 @@ export const olderFormat = (version: string) =>
 export const damaged = (what: string, cause?: unknown) =>
   new FailureWithReason(
     `the SketchUp file is damaged: ${what}`,
-    "This SketchUp file is damaged or incomplete, so its materials could not be read. Save it again in SketchUp and add the new file.",
+    "This SketchUp file is damaged or incomplete, so it could not be read. Save it again in SketchUp and add the new file.",
     { cause },
   );
 
@@ -31,4 +31,17 @@ export const tooLarge = (what: string) =>
   new FailureWithReason(
     `the SketchUp file is over a limit: ${what}`,
     "This SketchUp file holds more than can be opened here. Remove what the model does not use (in SketchUp: Model Info, Statistics, Purge Unused), save it and add it again.",
+  );
+
+export const unreadableGeometry = (cause: unknown) =>
+  new FailureWithReason(
+    `the geometry of the SketchUp file cannot be read: ${cause instanceof Error ? cause.message : String(cause)}`,
+    "The 3D model in this SketchUp file could not be read. Save it again in SketchUp and add the new file.",
+    { cause },
+  );
+
+export const noGeometry = () =>
+  new FailureWithReason(
+    "the SketchUp file has no face that is not hidden",
+    "There is no 3D model to see in this SketchUp file: it is empty, or everything in it is hidden. Show what belongs to the design in SketchUp, save it and add it again.",
   );

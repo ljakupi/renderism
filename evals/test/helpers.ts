@@ -30,8 +30,8 @@ export function tempDir(prefix: string): string {
 
 /**
  * Points the data folder at a fresh temporary directory, points the owner's local folder (in place of
- * evals/local) at an empty temporary one, and removes any API key. Call before importing @renderism/core or
- * anything under evals/.
+ * evals/local) at an empty temporary one, removes any API key, and lets no test here start Blender (tests that
+ * do are in packages/blender/test). Call before importing @renderism/core or anything under evals/.
  */
 export function isolate(prefix: string): string {
   const dir = tempDir(prefix);
@@ -39,6 +39,7 @@ export function isolate(prefix: string): string {
   process.env.RENDERISM_EVALS_LOCAL = tempDir(`${prefix}local-`);
   delete process.env.GEMINI_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;
+  process.env.BLENDER_BIN = join(dir, "no-blender");
   return dir;
 }
 

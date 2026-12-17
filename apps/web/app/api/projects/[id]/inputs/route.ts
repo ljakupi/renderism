@@ -1,3 +1,4 @@
+import { startSkpImport } from "@renderism/blender";
 import { INPUT_KINDS, MAX_UPLOAD_BYTES, saveInput, type InputKind } from "@renderism/core";
 import { measureImage } from "@renderism/render";
 import { startSkpMaterials } from "@renderism/skp";
@@ -18,7 +19,9 @@ export const POST = route<IdParams>(async (request, { params }) => {
     // Measured before saving, so the event that announces the view already carries its size.
     const size = await measureImage(bytes);
     const input = saveInput(project.id, { filename: file.name, mime: file.type, bytes, kind: (kind as InputKind | null) ?? undefined, size });
-    startSkpMaterials(input); // runs on its own; the answer does not wait for it
+    // Both run on their own; the answer does not wait for them.
+    startSkpMaterials(input);
+    startSkpImport(input);
     inputs.push(input);
   }
   return Response.json({ inputs }, { status: 201 });
