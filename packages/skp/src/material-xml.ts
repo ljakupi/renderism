@@ -1,10 +1,8 @@
 // A material as the file describes it in its `material.xml`. Only the few values needed are read, so
 // the elements are walked in order instead of bringing in an XML library.
 import { z } from "zod";
+import type { Color, PbrValues } from "./contents.ts";
 
-export type Color = { r: number; g: number; b: number };
-/** The physically based values the file switches on; one it leaves off is not there. */
-export type PbrValues = { metalness?: number; roughness?: number; normalScale?: number; occlusionStrength?: number };
 export type MaterialDescription = {
   /** As the file has it: a material of SketchUp's own library is "[Oak]", a tag's colour "Layer_roof". */
   name: string;

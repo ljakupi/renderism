@@ -48,6 +48,10 @@ const skippedSchema = z.object({ what: z.string(), count: z.number().int().posit
 /** Something of the file that is not in the model, in plain words. */
 export type Skipped = z.infer<typeof skippedSchema>;
 
+/** What stands round the building: `ground` it is on, reaching well beyond it, and `neighbours`, other buildings. */
+export const siteSchema = z.object({ ground: z.boolean(), neighbours: z.boolean() });
+export type SiteContext = z.infer<typeof siteSchema>;
+
 const cameraBase = z.object({ name: z.string(), hiddenTags: z.array(z.string()) });
 export const summarySchema = z.object({
   /** What the file has: placements, materials, saved scenes with a view. */
@@ -57,6 +61,7 @@ export const summarySchema = z.object({
     cameraBase.extend({ projection: z.literal("parallel"), heightM: z.number() }),
   ])),
   skipped: z.array(skippedSchema),
+  site: siteSchema,
 });
 /** What was read, for the record of an import. */
 export type ModelSummary = z.infer<typeof summarySchema>;

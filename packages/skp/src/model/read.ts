@@ -12,6 +12,7 @@ import type { ModelCamera, ModelFile, ModelSummary } from "./format.ts";
 import { measureImages, type ImageSize } from "./image-sizes.ts";
 import { readMaterials, writeImages } from "./materials.ts";
 import { placeObjects } from "./objects.ts";
+import { siteContext } from "./site.ts";
 import { prepareTinting, type Tinting } from "./tint.ts";
 
 /** What the file may unpack to. The reader holds all of it in memory, beside what it makes of it. */
@@ -42,6 +43,7 @@ export async function readModel(bytes: Buffer, outDir: string): Promise<ModelSum
       { what: "Saved scenes without a view of their own", count: model.pages.length - cameras.length, why: "They keep other settings, but no camera." },
       { what: "Saved scenes that leave out single objects", count: model.pages.filter(leavesOutObjects).length, why: "Their camera and tags are imported, but not which single objects they leave out." },
     ].filter((entry) => entry.count > 0),
+    site: siteContext(objects, meshes, data),
   };
 }
 
