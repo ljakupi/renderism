@@ -1,0 +1,276 @@
+// Issue #31 (S3 · Model audit and "what's in your file"), the assistant's side.
+//
+// - A tool without arguments, `model_info`, in TOOL_NAMES. It is free. It returns one text, which is JSON:
+//     { files: [{ ...ModelFile, work: "exterior" | "interior" | null, audit: ModelAudit | null }] }
+//   ModelFile is what modelFiles(projectId) of @renderism/blender gives (packages/blender/test/model-files.test.ts),
+//   ModelAudit what auditModel of @renderism/skp gives (packages/skp/test/model-audit.test.ts); null when the surfaces
+//   were not read. `work` is "exterior" as soon as one view of the project is, "interior" when all its views are, else null.
+// - While a file is still being read the tool waits for it, so that the first message can say what is in it. It stops
+//   waiting when the turn is stopped.
+// - look_at shows the thumbnail and the textures by the paths model_info gives.
+// - <project_state> lists a SketchUp file under a heading of its own that names model_info, and no longer among the files that cannot be opened.
+// - SYSTEM_PROMPT has a section ("# ...") with "SketchUp" in its heading, on what to do with such a file.
+import { replyEnds, replyStarts, scriptTurn, turnEnds } from "./support/live-sdk.ts";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test, type TestContext } from "node:test";
+import { materialEntry, skpFile, smallSkp } from "../../skp/test/support/skp-files.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "renderism-model-info-"));
+process.env.RENDERISM_DATA_DIR = dir;
+process.env.BLENDER_BIN = join(dir, "no-blender");
+for (const key of ["RENDERISM_STUB_AGENT", "RENDERISM_STUB_IMAGE_MODEL"]) delete process.env[key];
+process.env.ANTHROPIC_API_KEY = "unit-test-placeholder-the-sdk-is-replaced";
+process.env.GEMINI_API_KEY = "unit-test-placeholder-nothing-is-sent";
+const realFetch = globalThis.fetch;
+let requests = 0;
+globalThis.fetch = (async () => {
+  requests++;
+  throw new Error("network access is not allowed in tests");
+}) as typeof fetch;
+const core = await import("@renderism/core");
+const { registerRenderJobs } = await import("@renderism/render");
+const skp = await import("../../skp/src/index.ts");
+const agent = await import("../src/index.ts");
+const { projectTools } = await import("../src/tools.ts");
+skp.registerSkpJobs();
+registerRenderJobs();
+after(() => {
+  globalThis.fetch = realFetch;
+  core.closeDb();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+type Result = { isError?: boolean; content: { type: string; text?: string }[] };
+const call = (projectId: string, name: string, input: unknown = {}, signal = new AbortController().signal) => {
+  const found = (projectTools(projectId, signal) as unknown as Record<string, { handler: (input: unknown, extra: unknown) => Promise<Result> }>)[name];
+  assert.ok(found, `there is a tool ${name}`);
+  return found.handler(input, {});
+};
+const said = (result: Result) => result.content.map((part) => part.text ?? "").join("\n");
+async function infoOf(projectId: string) {
+  const result = await call(projectId, "model_info");
+  assert.ok(!result.isError, said(result));
+  return JSON.parse(result.content[0]!.text!) as { files: any[] };
+}
+
+const PICTURE = readFileSync(new URL("./fixtures/front.jpg", import.meta.url));
+const FIXTURE = readFileSync(new URL("../../../evals/fixtures/modern-house/modern-house-furnished.skp", import.meta.url));
+const project = () => core.createProject({ title: "A house" }).id;
+const add = (projectId: string, bytes: Uint8Array = smallSkp()) => core.saveInput(projectId, { filename: "house.skp", mime: "", bytes });
+const addView = (projectId: string, name: string, group?: "exterior" | "interior") => {
+  const input = core.saveInput(projectId, { filename: name, mime: "image/jpeg", bytes: PICTURE, kind: "snapshot", size: { width: 400, height: 200 } });
+  if (group) core.updateView(core.listViews(projectId).find((view) => view.inputId === input.id)!.id, { group });
+  return input;
+};
+/** The record of an import, as the job leaves it. */
+function imported(projectId: string, source: string, site = { ground: false, neighbours: false }) {
+  core.ensureProjectDirs(projectId);
+  const relPath = `scene/import-${core.newId().slice(0, 8)}.json`;
+  const cameras = [{ name: "Scene 1", object: "Scene 1", projection: "perspective", fovDeg: 35, hiddenTags: [] }];
+  writeFileSync(core.resolveInProject(projectId, relPath), JSON.stringify({ source, counts: { objects: 1, materials: 1, cameras: 1 }, cameras, skipped: [], site }));
+  core.addArtifact({ projectId, kind: "scene_import", relPath, label: "house.skp", meta: { source } });
+}
+/** Imports that go on until the returned function is called, or the test is over: one that fails must not hold up the next. */
+function heldImports(t: TestContext): () => void {
+  let end = () => {};
+  const ended = new Promise<void>((done) => (end = done));
+  core.registerJobHandler("blender.import", () => ended);
+  t.after(end);
+  return end;
+}
+/** A project whose file has been read and imported. */
+async function withFile(bytes?: Uint8Array) {
+  const id = project();
+  const input = add(id, bytes);
+  await core.waitForJob(skp.startSkpMaterials(input)!.id);
+  imported(id, input.relPath);
+  return { id, input };
+}
+
+test("the assistant may call model_info, and it is not a paid tool", () => {
+  assert.ok((agent.TOOL_NAMES as readonly string[]).includes("model_info"));
+  assert.ok(!("model_info" in agent.PAID_TOOLS));
+});
+
+test("fixture: model_info gives the 27 materials, the tags apart from them, the saved scene and the audit", async () => {
+  const { id, input } = await withFile(FIXTURE);
+  const { files: [file, ...more] } = await infoOf(id);
+  assert.equal(more.length, 0);
+  assert.deepEqual([file.filename, file.source, file.surfaces.version], ["house.skp", input.relPath, "26.2.0"]);
+  assert.deepEqual([file.surfaces.materials.length, file.surfaces.tags.length], [27, 4]);
+  assert.deepEqual(file.geometry.scenes, ["Scene 1"]);
+  assert.ok(file.audit.unclearNames.includes("images-11") && !file.audit.unclearNames.includes("Modern Siding"), file.audit.unclearNames.join(", "));
+  assert.equal(file.audit.untextured.length, 11);
+  assert.deepEqual(file.audit.savedScenes, { count: 1, names: ["Scene 1"] });
+  assert.deepEqual([file.work, file.audit.site], [null, { ground: false, neighbours: false }]);
+});
+
+test("the site is audited as soon as one view is an exterior, and not for a project of interiors only", async () => {
+  const { id } = await withFile();
+  addView(id, "kitchen.jpg", "interior");
+  const interior = (await infoOf(id)).files[0];
+  assert.deepEqual([interior.work, interior.audit.site], ["interior", "not needed"]);
+  addView(id, "street.jpg");
+  const unsorted = (await infoOf(id)).files[0];
+  assert.deepEqual([unsorted.work, unsorted.audit.site], [null, { ground: false, neighbours: false }], "a view that is not sorted yet may be an exterior");
+  addView(id, "garden.jpg", "exterior");
+  const both = (await infoOf(id)).files[0];
+  assert.deepEqual([both.work, both.audit.site], ["exterior", { ground: false, neighbours: false }]);
+});
+
+test("look_at shows an unnamed material's texture and the thumbnail, by the paths model_info gives", async () => {
+  const { id } = await withFile(FIXTURE);
+  const { surfaces } = (await infoOf(id)).files[0];
+  const texture = surfaces.materials.find((material: { name: string }) => material.name === "images-11").texture.file;
+  const result = await call(id, "look_at", { images: [{ file: texture }, { file: surfaces.thumbnail }] });
+  assert.ok(!result.isError, said(result));
+  assert.equal(result.content.filter((part) => part.type === "image").length, 2);
+});
+
+test("the folders of the file's author are not in what the assistant is told", async () => {
+  // The test file's material.xml names its texture "C:/Users/somebody/textures/wall.jpg".
+  const { id } = await withFile(skpFile([
+    materialEntry("wall", { name: "Plaster", texture: { path: "./wall.jpg", xScale: 10, yScale: 10 } }),
+    { name: "materials/wall/wall.jpg", data: PICTURE },
+  ]));
+  const told = said(await call(id, "model_info")) + agent.projectStateBlock(id);
+  assert.match(told, /Plaster/);
+  assert.ok(!/somebody|C:[\\/]/.test(told) && !told.includes(dir), told);
+});
+
+test("model_info waits for a file that is still being read, and then says what is in it", async (t) => {
+  const id = project();
+  const end = heldImports(t);
+  const input = add(id);
+  skp.startSkpMaterials(input);
+  core.enqueueJob({ projectId: id, type: "blender.import", payload: { source: input.relPath, label: "house.skp" } });
+  let answered = false;
+  const info = infoOf(id).finally(() => (answered = true));
+  info.catch(() => {});
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(answered, false, "it does not answer before the import has ended");
+  imported(id, input.relPath);
+  end();
+  const { files: [file] } = await info;
+  assert.deepEqual([file.surfaces.status, file.audit.savedScenes], ["read", { count: 1, names: ["Scene 1"] }]);
+});
+
+test("model_info stops waiting when the turn is stopped", { timeout: 30_000 }, async (t) => {
+  const id = project();
+  const end = heldImports(t);
+  const input = add(id);
+  const job = core.enqueueJob({ projectId: id, type: "blender.import", payload: { source: input.relPath, label: "house.skp" } });
+  const stop = new AbortController();
+  const answer = call(id, "model_info", {}, stop.signal);
+  stop.abort();
+  await answer.catch(() => {});
+  assert.equal(core.getJob(job.id)!.finishedAt, null, "the import itself goes on");
+  end();
+  await core.waitForJob(job.id);
+});
+
+test("a file that could not be read is told with its reason, and nothing is claimed about what is in it", async () => {
+  const id = project();
+  const job = await core.waitForJob(skp.startSkpMaterials(add(id, Buffer.from("Notes about the house.")))!.id);
+  const { files: [file] } = await infoOf(id);
+  assert.deepEqual(file.surfaces, { status: "failed", reason: job.reason });
+  assert.equal(file.audit, null);
+});
+
+test("when only the import failed the materials are audited all the same, and the scenes and the site are unknown", async () => {
+  const id = project();
+  core.registerJobHandler("blender.import", async () => {
+    throw new core.FailureWithReason("no Blender", "The 3D model was not imported, because Blender is not installed.");
+  });
+  const input = add(id);
+  await core.waitForJob(skp.startSkpMaterials(input)!.id);
+  await core.waitForJob(core.enqueueJob({ projectId: id, type: "blender.import", payload: { source: input.relPath, label: "house.skp" } }).id);
+  const { files: [file] } = await infoOf(id);
+  assert.equal(file.geometry.reason, "The 3D model was not imported, because Blender is not installed.");
+  assert.deepEqual([file.audit.untextured, file.audit.savedScenes, file.audit.site], [["Oak"], "unknown", "unknown"]);
+});
+
+test("a project without a SketchUp file has no files to tell of", async () => {
+  const id = project();
+  addView(id, "street.jpg");
+  assert.deepEqual(await infoOf(id), { files: [] });
+});
+
+// ---------------------------------------------------------------------------------------------
+// What the assistant is told
+// ---------------------------------------------------------------------------------------------
+
+test("project state: a SketchUp file is listed with the way to read it, and other model files still as ones that cannot be opened", () => {
+  const id = project();
+  const input = add(id);
+  const ifc = core.saveInput(id, { filename: "ground.ifc", mime: "", bytes: Buffer.from("ISO-10303-21;") });
+  const lines = agent.projectStateBlock(id).split("\n");
+  const headingOf = (path: string) => {
+    const at = lines.findIndex((line) => line.includes(path));
+    assert.ok(at > 0, `${path} is listed`);
+    return lines.slice(0, at).findLast((line) => !/^\s*-/.test(line))!;
+  };
+  assert.match(headingOf(input.relPath), /model_info/);
+  assert.doesNotMatch(headingOf(input.relPath), /cannot be opened/);
+  assert.match(headingOf(ifc.relPath), /cannot be opened/);
+});
+
+test("the instructions no longer say that SketchUp files cannot be opened; the other formats still cannot", () => {
+  const list = /opening model and CAD files \(([^)]*)\)/.exec(agent.SYSTEM_PROMPT)?.[1] ?? "";
+  assert.doesNotMatch(list, /SKP|SketchUp/i);
+  assert.doesNotMatch(agent.SYSTEM_PROMPT, /If the user uploads a model file, say it cannot be opened yet/);
+  for (const format of ["IFC", "DWG", "PLN"]) assert.match(agent.SYSTEM_PROMPT, new RegExp(`\\b${format}\\b`));
+});
+
+test("the instructions for a SketchUp file: the first message reports the unclear materials, the saved scenes and the site, the site for exteriors only, after looking at the textures", () => {
+  const section = agent.SYSTEM_PROMPT.split(/^(?=# )/m).find((part) => /^# .*SketchUp/.test(part)) ?? "";
+  for (const needed of [/model_info/, /first (message|reply|answer)/i, /\bmaterials?\b/i, /\bsaved scenes?\b/i, /\bneighbours?\b/i, /\binterior/i, /look_at/]) assert.match(section, needed);
+});
+
+test("the instructions do not offer that the assistant models the building or a missing view itself", () => {
+  assert.doesNotMatch(agent.SYSTEM_PROMPT, /confirm that you should model/i);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Money
+// ---------------------------------------------------------------------------------------------
+
+test("a first turn that reads the file and looks at a texture leaves no image cost in the ledger", async () => {
+  const { id, input } = await withFile(FIXTURE);
+  let told = "";
+  let [read, looked] = [false, false];
+  scriptTurn(async function* ({ prompt, guardedCall }) {
+    told = prompt;
+    yield replyStarts("reply-1", 0.01);
+    yield replyEnds(0.01);
+    const info = await guardedCall("model_info", {});
+    read = info.ran;
+    const file = JSON.parse(info.text).files[0].surfaces.materials.find((material: { name: string }) => material.name === "images-11").texture.file;
+    looked = (await guardedCall("look_at", { images: [{ file }] })).ran;
+    yield turnEnds(0.02);
+  });
+  await agent.startAgentTurn(id, "Here is my model.").done;
+  assert.ok(told.includes(input.relPath), "the first message comes with the file's name");
+  assert.deepEqual([read, looked], [true, true]);
+  const rows = core.db().select().from(core.schema.costLedger).all().filter((row) => row.projectId === id);
+  assert.deepEqual(rows.filter((row) => row.provider !== "anthropic" || row.kind !== "agent_turn"), []);
+  assert.equal(requests, 0);
+});
+
+test("regression guard: a texture of the file is not a view, so rendering from it is refused and nothing is sent or charged", async () => {
+  const { id } = await withFile(FIXTURE);
+  const [list] = core.listArtifactsOfKind(id, "materials");
+  const { materials } = JSON.parse(readFileSync(core.resolveInProject(id, list!.relPath), "utf8"));
+  const result = await call(id, "render_view", { source: materials[0].texture.file, view_notes: "", style_references: [], samples: [], label: "" });
+  assert.equal(result.isError, true);
+  assert.equal(requests, 0);
+  assert.equal(core.costSummary(id).spentUsd, 0);
+});
+
+test("regression guard: look_at still shows pictures only, not the list itself or the 3D scene", async () => {
+  const { id } = await withFile();
+  for (const artifact of core.listArtifacts(id)) assert.equal((await call(id, "look_at", { images: [{ file: artifact.relPath }] })).isError, true, artifact.relPath);
+});
