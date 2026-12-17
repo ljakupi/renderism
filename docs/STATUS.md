@@ -799,5 +799,10 @@ Measured (free): the package's 65 tests run in about 1 s, with mock readers only
 Known limits:
 - `publishedScene` checks every buffer each time it is called; for a large scene that reads all of `scene.bin`. Callers that read it often will want to keep the result.
 
+### The scene check can be cancelled (#173, 2026-12-18)
+- `readScene(folder, { signal })` checks the signal before it starts, before it opens `scene.bin`, and before each 12 MiB chunk; an abort rejects with the signal's reason (an `AbortError`, not a `SceneFailure`). Without a signal it reads as before. `scene.import` passes the job's signal, so a cancel during the check ends the job as cancelled (no reason, no attempt folder, no artifact). `publishedScene(projectId, revision, { signal })` passes it through.
+- Measured (free): the package's 74 tests, among them a cancel 300 ms into the check of a sparse `scene.bin` of about 2.45 GiB that stops within one chunk's time (the test's limit is the larger of 1 s and the time to check about two chunks).
+- Known limit: one chunk's check is not interrupted; a cancel waits for it (well under a second).
+
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, drawing views from the scene (#33). The order is in `PLAN.md`, section 6.
