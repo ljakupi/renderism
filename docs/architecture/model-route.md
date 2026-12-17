@@ -1,6 +1,6 @@
 # Model route: shared definitions
 
-The definitions every part of the model route relies on: packages, coordinates, the scene format, keys, passes, findings, jobs and fixtures. The model-route issues (IDs M1–M20 and H1–H10, the first word of their titles) copy the parts they need into their own design notes. Change a definition here first, then in every open issue that copied it.
+The definitions every part of the model route relies on: packages, coordinates, the scene format, keys, passes, findings, jobs and fixtures. The model-route issues (IDs M1–M21 and H1–H10, the first word of their titles) copy the parts they need into their own design notes. Change a definition here first, then in every open issue that copied it.
 
 ## 1. The two routes
 
@@ -11,19 +11,53 @@ The definitions every part of the model route relies on: packages, coordinates, 
 
 A view belongs to one route for its whole life (M2). A model view is never rendered through the image route by accident; making an image-route copy of it is an explicit action that creates a new view.
 
-## 2. Packages and processes
+## 2. Repository layout
+
+```
+renderism/
+├── apps/web                Next.js app: pages, API routes, events, browser tests
+├── packages/
+│   ├── core                database, projects, views, inputs, artifacts, jobs, costs
+│   ├── scene               scene contract, adapter registry, camera maths, keys, sizes, findings, projection
+│   ├── skp                 SketchUp adapter (OpenSKP in its own Node process)
+│   ├── fbx                 Archicad FBX adapter: TypeScript client of workers/fbx
+│   ├── physical            Mitsuba client, its jobs and the stand-in worker
+│   ├── render              image-route requests, the AI photographic pass and its repairs, delivery
+│   ├── verification        view confirmation checks, structural checks, geometry lock, cross-view consistency
+│   ├── ai                  clients of the image model and of one-off model calls (M21)
+│   ├── images              image files and pixels: sizes, encoding, crops, web copies (M21)
+│   └── agent               the agent's instructions, tools, hooks and turn runner
+├── workers/                processes in other languages, each with its own pinned environment
+│   ├── mitsuba             Python 3.13 + Mitsuba 3 (uv)
+│   ├── fbx                 Rust + ufbx (Cargo, member of the root workspace)
+│   └── skp-metadata        Python 3.13 + skppy (uv)
+├── contracts/              JSON Schema generated from the zod schemas; read by the workers' tests
+├── evals/                  fixtures, seeding, benchmark, compatibility harness; evals/local is private
+├── docs/                   architecture/, decisions/, PLAN.md, STATUS.md
+└── Cargo.toml              Rust workspace
+```
 
 | Path | Language | Holds |
 |---|---|---|
-| `packages/scene` (new) | TypeScript | The scene contract (zod schema, reader and validator of `scene.json` and `scene.bin`), the adapter registry, camera maths, the independent projection used by checks (M15), the pass file format. Pure functions; no native code. |
-| `packages/skp` (exists) | TypeScript | SketchUp adapter: OpenSKP in its own Node process (exists, #32) writing the scene contract (M3). Materials from the container (exists, #30). |
-| `packages/fbx` (new) | TypeScript client + Rust worker in `packages/fbx/worker/` | Archicad FBX adapter (M4). The worker is a Cargo crate using the `ufbx` crate (0.11.8 at the time of writing, pinned exactly with `Cargo.lock`, read before it is added), built with `cargo build --release --locked`. |
-| `packages/physical` (new) | TypeScript client + Python worker in `packages/physical/worker/` | The Mitsuba 3 worker (M6): a persistent process, its jobs (inspection passes, physical renders), its client. Python 3.13, `mitsuba==3.9.1`, `numpy` and the denoiser pinned in `pyproject.toml` with a committed `uv.lock`; installed with `uv sync --frozen`; run as `python -I`. **Tests that start the real Mitsuba worker live in `packages/physical/test` only**, the way Blender's do today. |
-| `packages/render` (exists) | TypeScript | Image-model requests, structural and consistency checks, delivery (`deliveryVersion`), the AI photographic pass (H3) and its checks (H4). |
+| `packages/scene` (new, M1) | TypeScript | The scene contract (zod schemas, reader and validator of `scene.json` and `scene.bin`), the adapter registry, camera maths, keys, sizes, findings, the pass file format and the independent projection (M15). Pure functions; no native code. Depends on `core` only. |
+| `packages/skp` (exists) | TypeScript | SketchUp adapter: OpenSKP in its own Node process (exists, #32) writing the scene contract (M3); materials from the container (exists, #30). Calls `workers/skp-metadata` for sun and site settings. |
+| `packages/fbx` (new, M4) | TypeScript | The FBX adapter: starts `workers/fbx`, applies limits, validates its output with `readScene`. |
+| `packages/physical` (new, M6) | TypeScript | The client of `workers/mitsuba`, its jobs (inspection passes, physical renders), the stand-in worker `RENDERISM_PHYSICAL_STUB`. **Tests that start the real Mitsuba worker live in `packages/physical/test` only.** |
+| `packages/verification` (new, M21) | TypeScript | Every check that compares images, passes and the scene. M21 moves today's comparisons here unchanged (`checkCamera`, framing, `outlineMaps`, `edgeMap`, `compareStructure`, `compareElement`, the check areas); then confirmation evidence (M10), structural checks (M15), the geometry lock (H4) and cross-view consistency (H5) are added. Pure and free. Depends on `images`, `scene` and `core`, never on `render`, `ai` or `agent`. |
+| `packages/ai` (new, M21) | TypeScript | The image-model client (`nano-banana.ts`: `generateImage`, `upscaleImage`, sizes, `SUPPORTED_ASPECTS`) and one-off model calls (`ask-model.ts`: `askModel`, with the model id and `usageCost`), with their stubs. Depends on `images` and `core`. No request text: that stays with its domain (`buildRenderText` in `render`). |
+| `packages/images` (new, M21) | TypeScript | Image files and pixels with `sharp`: `Box`, `EncodedImage`, `imageSize`, `encodeImage`, `readPart`, `writeWebCopy`, thumbnails, `pixels.ts`. A leaf: depends on nothing of ours. |
+| `packages/render` (exists) | TypeScript | Image-route requests and jobs, the AI photographic pass (H3) and its repairs (H4), finish (H6), delivery (`deliveryVersion`). |
 | `packages/core` (exists) | TypeScript | Database, views, inputs, artifacts, jobs, costs. Migrations are appended with the `add-migration` skill. |
+| `packages/agent` (exists) | TypeScript | Instructions, tools, hooks, sessions. |
 | `packages/blender` (exists) | TypeScript + Python | Removed by M19, after every use is replaced. No new code depends on it. |
+| `workers/mitsuba` (new, M6) | Python 3.13 | `mitsuba==3.9.1`, `numpy`, the denoiser and `jsonschema` pinned in `pyproject.toml` with a committed `uv.lock`; installed with `uv sync --frozen`; run as `python -I`. |
+| `workers/fbx` (new, M4) | Rust | Crate `fbx-worker` with the `ufbx` crate (0.11.8, pinned exactly, read before it is added). Member of the root `Cargo.toml` workspace with one `Cargo.lock`; built with `cargo build --release --locked -p fbx-worker`. |
+| `workers/skp-metadata` (new, M3) | Python 3.13 | skppy 0.10.0 (commit `cdefeb7`), pinned with `uv.lock`; reads sun, shadow and location settings only. |
+| `contracts/` (new, M1) | JSON Schema | Generated from the zod schemas by `corepack pnpm contracts` (`scene/`, `worker/`); never edited by hand. A test fails when a committed schema differs from what the zod schema generates. The workers' own tests validate what they read and write against it. |
 
-New native or Python dependencies are pinned to an exact version, read before they are added, and named with their licence in the pull request (CLAUDE.md, "Third-party code"). `CLAUDE.md` gains the setup commands (`uv sync --frozen` in `packages/physical/worker`, `cargo build --release --locked` in `packages/fbx/worker`) in the issue that adds each worker.
+New native or Python dependencies are pinned to an exact version, read before they are added, and named with their licence in the pull request (CLAUDE.md, "Third-party code"). Each issue that adds a worker adds its setup command to `CLAUDE.md` (`uv sync --frozen` in `workers/mitsuba` and `workers/skp-metadata`; `cargo build --release --locked -p fbx-worker` at the root).
+
+Decisions behind this layout and the route: `docs/decisions/`.
 
 **Platform.** macOS on Apple silicon first. The Mitsuba variant is chosen in this order: `metal_ad_rgb`, `llvm_ad_rgb` (needs the LLVM library; on a machine without it, initialisation fails and the next variant is tried), `scalar_rgb`. `RENDERISM_MITSUBA_VARIANT` overrides the order. The variant used is recorded on every artifact the worker makes. Linux with an NVIDIA GPU (`cuda_ad_rgb`) comes later behind the same setting; nothing may assume Metal.
 
@@ -63,7 +97,7 @@ One **scene revision** per (source file bytes, adapter, adapter version, adapter
 ## 5. Views, cameras and locks
 
 - A **model view** (M2) points at `{ sceneRevision, camera, visibility, group }`. Its camera comes from a saved view of the source or is placed by hand (M7, M8).
-- **Aspect:** a model view's frame aspect is one of the ratios the image model supports, listed once as `SUPPORTED_ASPECTS` in `packages/render/src/nano-banana.ts` (added there if missing), so the AI output (H3) lines up with the physical render pixel for pixel after one uniform resize.
+- **Aspect:** a model view's frame aspect is one of the ratios the image model supports, listed once as `SUPPORTED_ASPECTS` in `packages/ai/src/nano-banana.ts` (added there if missing), so the AI output (H3) lines up with the physical render pixel for pixel after one uniform resize.
 - **Working size of a physical render:** long edge **1400 px**, the other edge from the aspect, rounded to an even integer. **Delivery size:** long edge **3840 px**, same rule. Both constants live in `packages/scene/src/sizes.ts`. Delivery-size work starts only from `deliveryVersion` on the user's click (rule 2).
 - **Keys** (all SHA-256 over canonical JSON, first 16 hex):
   - `geometryKey` = sceneRevision + visibility + section state
@@ -125,6 +159,6 @@ File format: one folder per image, `passes.json` (`{ width, height, cameraKey, r
 ## 10. Fixtures
 
 - `evals/fixtures/modern-house/modern-house-furnished.skp` (exists).
-- Generated fixtures are built in the tests (small meshes from code; small FBX files written by a generator script committed under `packages/fbx/test/fixtures/`, with the script that made them).
+- Generated fixtures are built in the tests (small meshes from code; small FBX files written by a generator script committed under `packages/fbx/test/fixtures/`, with the script that made them; the Rust worker's own tests use the same files).
 - The owner's real files (Archicad exports with their original PNG and a measured distance, client projects) live in `evals/local/models/<name>/` with a `model.json` describing them (format in M20), never in git.
 - A test that needs the real Mitsuba worker or the Rust worker and cannot find it skips itself with a reason (testing rule).
