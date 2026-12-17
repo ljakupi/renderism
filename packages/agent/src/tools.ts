@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
 import { buildingSidesInput, editViews, emitEvent, listViews, MARK_SHAPES, MAX_CHANGE_WORDS, resolveInProject, setSharedElements, sharedElementsInput, sunInput, updateProject, VIEW_GROUPS, viewName } from "@renderism/core";
-import { ESTIMATED_PRICE_USD, WORKING_SIZE, encodeImage, imagePath, imageSize, framingChange, renderView, type Box, type RenderResult } from "@renderism/render";
+import { CHECK_ESTIMATE_USD, ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/ai";
+import { encodeImage, imageSize, type Box } from "@renderism/images";
+import { imagePath, renderView, type RenderResult } from "@renderism/render";
+import { framingChange } from "@renderism/verification";
 import { z } from "zod";
 import { checkRender, chooseCheckedRender, findingLine, type Finding } from "./check-render.ts";
 import { compareElements } from "./compare-elements.ts";
@@ -10,7 +13,6 @@ import { modelInfo } from "./model-info.ts";
 import { askUser, proposeChanges } from "./requested-changes.ts";
 import { saveSun } from "./sun.ts";
 import { failure } from "./tool-failures.ts";
-import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
 
 export const SERVER_NAME = "renderism";
 export const TOOL_NAMES = [

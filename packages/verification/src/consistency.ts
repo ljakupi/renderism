@@ -1,8 +1,7 @@
 // Does one element of the design look the same in every render that shows it? (issue #24) The colour of the
 // element is measured in each picture, and what light does to a colour is told apart from another colour.
 import { apart, sameName, type BuildingSides, type Sun } from "@renderism/core";
-import { readPart, type Box } from "./images.ts";
-import type { Pixels } from "./pixels.ts";
+import { readPart, type Box, type Pixels } from "@renderism/images";
 
 /** Where one element is seen: the view's name, the picture's path, the part that shows the element, and for an outer wall the side of the building it belongs to. */
 export type ElementRegion = { view: string; image: string; box: Box; side?: string };

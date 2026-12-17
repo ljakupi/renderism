@@ -1,5 +1,5 @@
 import { listInputs, resolveInProject, setInputSize } from "@renderism/core";
-import { imageSize } from "./images.ts";
+import { imageSize } from "@renderism/images";
 
 /**
  * Views that could not be measured, by id. Kept for the life of the process only: the file of a

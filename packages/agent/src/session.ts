@@ -1,5 +1,6 @@
 import { query, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { registerBlenderJobs } from "@renderism/blender";
+import { MODEL, mergeUsage, usageCost } from "@renderism/ai";
 import { registerRenderJobs } from "@renderism/render";
 import {
   addMessage, clearAgentSession, closeTurn, costSummary, emitEvent, ensureProjectDirs, getAgentSessionId, lastSdkRunningTotal,
@@ -8,16 +9,15 @@ import {
 import { TURN_CAP_USD } from "@renderism/core/estimates";
 import { logCostGap, sdkTurnCost } from "./cost-check.ts";
 import { atCap, projectHooks, type OnlyView } from "./hooks.ts";
-import { MODEL, SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
+import { SYSTEM_PROMPT, projectStateBlock } from "./prompt.ts";
 import { runScriptedTurn } from "./scripted-agent.ts";
 import type { SunTurn } from "./sun-turn.ts";
 import { splitToolOutput } from "./tool-failures.ts";
 import { SERVER_NAME, TOOL_NAMES, createProjectTools, qualified } from "./tools.ts";
-import { mergeUsage, usageCost } from "./usage-cost.ts";
 
 const MAX_TURNS = 60;
 
-export { mergeUsage, TURN_CAP_USD, usageCost };
+export { TURN_CAP_USD };
 
 type Running = { abort: AbortController; done: Promise<void> };
 // Runs live in this process, also across Next.js dev reloads.

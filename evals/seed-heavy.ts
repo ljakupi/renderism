@@ -5,7 +5,9 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { addArtifact, addMessage, createProject, newId, resolveInProject, saveInput, type InputFile } from "@renderism/core";
-import { DELIVERY_SIZE, webCopyPath, WORKING_SIZE, writeWebCopy, type Hires } from "@renderism/render";
+import { DELIVERY_SIZE, WORKING_SIZE } from "@renderism/ai";
+import { writeWebCopy } from "@renderism/images";
+import { webCopyPath, type Hires } from "@renderism/render";
 import { drawnPng } from "./drawn-image.ts";
 
 const VIEWS = 20;

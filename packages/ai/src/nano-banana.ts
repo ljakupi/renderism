@@ -2,7 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { FailureWithReason, IMAGE_MODEL, stubSwitchedOn } from "@renderism/core";
 import { PRICE_4K_USD, PRICE_RENDER_USD } from "@renderism/core/estimates";
 import { stubImage } from "./image-model-stub.ts";
-import type { EncodedImage } from "./images.ts";
+import type { EncodedImage } from "@renderism/images";
 
 export { IMAGE_MODEL };
 export const IMAGE_SIZES = ["1K", "2K", "4K"] as const;

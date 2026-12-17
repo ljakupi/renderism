@@ -12,8 +12,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHECK_ESTIMATE_USD, findDifferences, type Finding } from "@renderism/agent";
-import { checkCamera, pngFromPixels, readPixels, type Box, type Pixels } from "@renderism/render";
+import { findDifferences, type Finding } from "@renderism/agent";
+import { CHECK_ESTIMATE_USD } from "@renderism/ai";
+import { pngFromPixels, readPixels, type Box, type Pixels } from "@renderism/images";
+import { checkCamera } from "@renderism/verification";
 import { z } from "zod";
 import { evalsDir, relativeFile } from "./benchmark.ts";
 import { askOnStdin } from "./run.ts";

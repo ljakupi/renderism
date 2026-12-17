@@ -3,10 +3,10 @@
 // its chosen render. 4K versions are made here only after the user said yes to their number and
 // price, through deliveryVersion, which charges each once.
 import { existsSync } from "node:fs";
+import { DELIVERY_SIZE, ESTIMATED_PRICE_USD } from "@renderism/ai";
 import { checkBudget, chosenRender, listArtifactsOfKind, listViews, renderNotes, requireProject, resolveInProject, type Artifact, type View } from "@renderism/core";
 import { downloadName, extensionOf } from "./file-names.ts";
 import { deliveryVersion, storedDeliveryVersion } from "./jobs.ts";
-import { DELIVERY_SIZE, ESTIMATED_PRICE_USD } from "./nano-banana.ts";
 import { zipStream, type ZipSource } from "./zip.ts";
 
 /** A request for the zip that was refused before anything was made or charged; the message says why in plain words. */

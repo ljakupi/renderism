@@ -1,7 +1,9 @@
 // The comparison of shared elements between renders (issue #24), as the assistant asks for it and reads it.
-// What counts as a mismatch is decided by compareElement in @renderism/render.
+// What counts as a mismatch is decided by compareElement in @renderism/verification.
 import { FailureWithReason, reasonOf, renderSun, requireProject, sameName, sameSun, type BuildingSides, type RenderSun } from "@renderism/core";
-import { compareElement, imagePath, type Box, type ElementDifference } from "@renderism/render";
+import type { Box } from "@renderism/images";
+import { imagePath } from "@renderism/render";
+import { compareElement, type ElementDifference } from "@renderism/verification";
 import { asText } from "./block-text.ts";
 import { notCompared, recordComparisons } from "./compared-elements.ts";
 import { renderOf } from "./check-render.ts";

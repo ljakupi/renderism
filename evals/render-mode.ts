@@ -1,9 +1,8 @@
 // Render mode: the frozen brief through the app's own render job, hero view first, no agent.
 import { basename } from "node:path";
 import { listInputs, resolveInProject, updateProject } from "@renderism/core";
-import {
-  ESTIMATED_PRICE_USD, WORKING_SIZE, buildRenderText, generateImage, recordRequest, registerRenderJobs, renderView, type GenerateImage,
-} from "@renderism/render";
+import { ESTIMATED_PRICE_USD, WORKING_SIZE, generateImage } from "@renderism/ai";
+import { buildRenderText, recordRequest, registerRenderJobs, renderView, type GenerateImage } from "@renderism/render";
 import { groupOf, type BenchmarkView } from "./benchmark.ts";
 import { usd } from "./run-options.ts";
 import { writeBrowserCopy, type ViewRecord } from "./run-output.ts";

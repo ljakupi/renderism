@@ -2,13 +2,12 @@
 import {
   addCost, FailureWithReason, getArtifactByPath, listApprovals, listArtifactsOfKind, listMessages, newId, renderSun, requireProject, storedChanges, sunInView, updateArtifactMeta, viewOfSource, type Artifact, type FindingNote,
 } from "@renderism/core";
-import { checkCamera, checkPairs, framingChange, imagePath, setFinalRender, storedCameraReport, type Framing } from "@renderism/render";
+import { askModel, CHECK_ESTIMATE_USD, MODEL } from "@renderism/ai";
+import { imagePath, setFinalRender } from "@renderism/render";
+import { checkCamera, checkPairs, framingChange, storedCameraReport, type Framing } from "@renderism/verification";
 import { z } from "zod";
-import { askModel } from "./ask-model.ts";
 import { checkAnswer, checkQuestion, CHECKER_INSTRUCTIONS, type Allowed } from "./check-request.ts";
-import { MODEL } from "./prompt.ts";
 import { changeLines } from "./requested-changes.ts";
-import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
 
 const { kind, confidence, importance } = checkAnswer.shape.findings.element.shape;
 const finding = z.object({
