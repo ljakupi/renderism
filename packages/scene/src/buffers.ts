@@ -40,6 +40,11 @@ const tooLarge = (what: string, has: number, limit: number) => new SceneFailure(
   `This model is too large to render here: it has ${has.toLocaleString("en")} ${what}, and at most ${limit.toLocaleString("en")} can be used. Remove or hide what the views do not need (furniture, trees, far surroundings), save, and add the file again.`,
 );
 
+export type ReadSceneOptions = {
+  /** Checked before scene.bin is opened and before each chunk of it; an abort rejects with its reason (an AbortError). */
+  signal?: AbortSignal;
+};
+
 export type ReadScene = {
   scene: Scene;
   /** The scene's own findings, then what the check found (a hold for every part squashed flat). */
@@ -49,18 +54,21 @@ export type ReadScene = {
 /**
  * Read a scene folder and check all of it: scene.json against the contract, the limits, every
  * reference, and every buffer of scene.bin (place, size and values). Throws a SceneFailure with the
- * finding code; nothing in the folder is used before this returns.
+ * finding code; nothing in the folder is used before this returns. Scanning scene.bin can take a
+ * minute for a large model, so `signal` is checked before each chunk of it.
  */
-export async function readScene(folder: string): Promise<ReadScene> {
+export async function readScene(folder: string, { signal }: ReadSceneOptions = {}): Promise<ReadScene> {
+  signal?.throwIfAborted();
   const scene = await readSceneJson(folder);
   checkLimitsAndReferences(scene);
   const binPath = join(folder, SCENE_BIN);
   const size = await stat(binPath).then((s) => s.size, () => { throw damaged(`${SCENE_BIN} is missing`); });
   if (size > SCENE_LIMITS.binBytes) throw tooLarge("bytes of geometry", size, SCENE_LIMITS.binBytes);
   for (const mesh of scene.meshes) for (const name of BUFFER_NAMES) checkPlace(mesh, name, size);
+  signal?.throwIfAborted();
   const handle = await open(binPath, "r");
   try {
-    for (const mesh of scene.meshes) await checkValues(handle, mesh, scene.materials.length);
+    for (const mesh of scene.meshes) await checkValues(handle, mesh, scene.materials.length, signal);
   } finally {
     await handle.close();
   }
@@ -127,7 +135,7 @@ function checkPlace(mesh: Mesh, name: BufferName, fileSize: number) {
 /** A multiple of every element size (12, 8, 4, 1), so that no element is split between two reads. */
 const CHUNK_BYTES = 12 * 1024 * 1024;
 
-async function checkValues(handle: Awaited<ReturnType<typeof open>>, mesh: Mesh, materialCount: number) {
+async function checkValues(handle: Awaited<ReturnType<typeof open>>, mesh: Mesh, materialCount: number, signal: AbortSignal | undefined) {
   const where = (name: string) => `mesh ${mesh.id} (${mesh.name}): ${name}`;
   const finite = (name: string, limit: number) => (view: DataView) => {
     for (let i = 0; i < view.byteLength; i += 4) {
@@ -162,6 +170,7 @@ async function checkValues(handle: Awaited<ReturnType<typeof open>>, mesh: Mesh,
     const range = mesh.buffers[name];
     if (!range) continue;
     for (let done = 0; done < range.length; done += CHUNK_BYTES) {
+      signal?.throwIfAborted();
       const bytes = new Uint8Array(Math.min(CHUNK_BYTES, range.length - done));
       const { bytesRead } = await handle.read(bytes, 0, bytes.length, range.offset + done);
       if (bytesRead !== bytes.length) throw damaged(`${where(name)} could not be read to its end`);
