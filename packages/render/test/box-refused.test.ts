@@ -24,9 +24,9 @@ const source = join(dir, "view.png");
 await sharp({ create: { width: 200, height: 100, channels: 3, background: "#b8a999" } }).png().toFile(source);
 
 /** The error a call throws; the test fails if it does not throw. */
-async function refusal(call: Promise<unknown>): Promise<unknown> {
+async function refusal(call: () => Promise<unknown>): Promise<unknown> {
   try {
-    await call;
+    await call();
   } catch (error) {
     return error;
   }
@@ -42,9 +42,9 @@ const BAD_BOXES: [number, number, number, number][] = [
 test("regression guard: a refused box keeps its plain reason for the architect, from encodeImage, readPart and boxSize", async () => {
   for (const box of BAD_BOXES) {
     for (const [name, call] of [
-      ["encodeImage", encodeImage(source, { maxEdge: 100, box })],
-      ["readPart", readPart(source, box)],
-      ["boxSize", boxSize(source, box)],
+      ["encodeImage", () => encodeImage(source, { maxEdge: 100, box })],
+      ["readPart", () => readPart(source, box)],
+      ["boxSize", () => boxSize(source, box)],
     ] as const) {
       const error = await refusal(call);
       assert.ok(error instanceof Error, `${name} ${box}: an Error`);
