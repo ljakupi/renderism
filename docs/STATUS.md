@@ -762,10 +762,12 @@ What exists:
 
 Measured (free): in the fixture 27 materials and 4 tags, 11 materials without a texture, no clear glass, 1 saved scene, no ground and no neighbours. Finding the site takes 0.1 s of the 2 s that reading the file takes; made-up models of 20 million triangles took 3 to 9 s of processor time. The card of the fixture loads 17 images, about 60 KB together; scrolling through a made-up file with 400 materials gave no task over 50 ms (development server).
 
+Paid run (2026-12-17, $0.1584): one real turn on the Modern House, 4 replies in 16 s, with the first message "I added the SketchUp file of my house. Please make photoreal renders of it." The assistant called `model_info` once and `look_at` twice, then reported images-11, images-12, *1, *26 and *27 with what their textures show; *5, Color_000, Color_008, Color_B20 and Color_C09 as colour only; one saved scene, "Scene 1"; no ground and no neighbouring buildings. It asked for exported views. The ledger held only the turn's own row, with no image cost, and no render job was made.
+
 Known limits:
-- That the first message really reports the audit needs a paid turn.
+- The first message was tried in one paid run on one file (above). That the assistant leaves out the site for a file that is only an interior was not tried.
 - Names are judged by a list of words, mostly English with a few German ones; a name that gives only a colour ("DarkGray") counts as saying something.
-- The site is a judgement with thresholds, tried on the fixture and on written files only. A building whose walls are lower than 2.2 m or do not close is not seen, and then no ground is found either. A house on a solid of ground about as thick as the house is high is taken for a storey on a roof, and its neighbours are not found. A tall hedge or wall that closes round a small area can count as a building.
+- The site is a judgement with thresholds, tried on the fixture and on written files only. A building whose walls are lower than 2.2 m or do not close is not seen, and then no ground is found either. On a flat solid of ground thicker than about 70 % of the house's height, the house is taken for a storey on a roof, and neither ground nor neighbours are found (6 m houses on a base of 4.5 or 6 m: no ground, alone or with neighbours). Sloping solids that rise 3, 6 or 8 m across 80 m came out right; one whose underside lay 6 m below a 6 m house had its ground found, but not the neighbour. The opposite happens too: two 30 m towers on a shared 4 m podium are reported as having ground and neighbours. A tall hedge or wall that closes round a small area can count as a building.
 - Files imported before this change have no site ("unknown"), and SketchUp files added before they were read at all have to be added again.
 - A texture that SketchUp tints is shown as it is in the file, untinted.
 
