@@ -11,7 +11,7 @@ import type { ExecResult, SceneInfo } from "./jobs.ts";
 import { SCENE_FILE } from "./scene-file.ts";
 import { blenderBin, blenderWorker } from "./worker.ts";
 
-const IMPORT_JOB = "blender.import";
+export const IMPORT_JOB = "blender.import";
 /** `source` is the .skp in the project; `label` is the name the user knows it by. */
 const payloadSchema = z.object({ source: z.string(), label: z.string() });
 /** What worker/import_model.py says about what it built. */
@@ -27,6 +27,8 @@ export type ImportRecord = {
   cameras: (ModelSummary["cameras"][number] & { object: string })[];
   /** What is not in the scene, and why, in plain words. */
   skipped: ModelSummary["skipped"];
+  /** What stands round the building. Imports recorded before this was looked at have none. */
+  site?: ModelSummary["site"];
 };
 
 /** Register the job type that imports a SketchUp file. Safe to call more than once. */
@@ -111,8 +113,8 @@ async function orEmptyScene<T>(projectId: string, fill: () => Promise<T>): Promi
   }
 }
 
-const recordOf = (source: string, { counts, cameras, skipped }: ModelSummary, built: z.infer<typeof builtSchema>): ImportRecord => ({
-  source, counts,
+const recordOf = (source: string, { counts, cameras, skipped, site }: ModelSummary, built: z.infer<typeof builtSchema>): ImportRecord => ({
+  source, counts, site,
   cameras: cameras.map((camera, i) => ({ ...camera, object: built.cameras[i] ?? camera.name })),
   skipped: built.unreadableImages
     ? [...skipped, { what: "Damaged texture images", count: built.unreadableImages, why: "They could not be opened. Their materials have their average colour instead." }]
