@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SniffedFormat } from "../../src/index.ts";
 
 export const NO_MATERIAL = 0xffffffff;
 export const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -234,7 +235,7 @@ export function gate(name: string): Gate {
 }
 
 export type MockAdapter = {
-  id: string; version: string; settings: Record<string, unknown>; extensions: string[]; formats: string[];
+  id: string; version: string; settings: Record<string, unknown>; extensions: string[]; formats: SniffedFormat[];
   available(): { ok: true } | { ok: false; reason: string };
   extract(file: string, folder: string, ctx: { signal: AbortSignal; progress(v: number, m?: string): void }): Promise<void>;
   /** Every call of `extract`: the file and the folder it was given. */

@@ -31,8 +31,8 @@ test("a valid scene is read: its materials, meshes, occurrences and views as wri
   assert.equal(read.version, 1);
   assert.deepEqual(read.units, { metresPerUnit: 1, upAxis: "z", sourceUnit: "m", sourceUpAxis: "z" });
   assert.equal(read.meshes.length, 1);
-  assert.equal(read.meshes[0].vertices, 8);
-  assert.equal(read.meshes[0].triangles, 12);
+  assert.equal(read.meshes[0]!.vertices, 8);
+  assert.equal(read.meshes[0]!.triangles, 12);
   assert.deepEqual(read.occurrences.map((o: any) => o.name), ["Cube"]);
   assert.deepEqual(read.views.map((v: any) => v.name), ["Street"]);
   assert.deepEqual(findings, []);
@@ -118,12 +118,12 @@ test("a matrix with determinant 0 gives the hold singular-transform naming that 
   ] });
   const { scene: read, findings } = await readScene(folderWith(scene));
   assert.deepEqual(read.occurrences.map((o: any) => o.name), ["Garden wall", "Broken stair"]);
-  assert.deepEqual(read.occurrences[0].matrix, IDENTITY);
+  assert.deepEqual(read.occurrences[0]!.matrix, IDENTITY);
   const holds = findings.filter((f: any) => f.code === "singular-transform");
   assert.equal(holds.length, 1, JSON.stringify(findings));
-  assert.equal(holds[0].severity, "hold");
-  assert.match(holds[0].message, /Broken stair/);
-  assert.doesNotMatch(holds[0].message, /Garden wall/);
+  assert.equal(holds[0]!.severity, "hold");
+  assert.match(holds[0]!.message, /Broken stair/);
+  assert.doesNotMatch(holds[0]!.message, /Garden wall/);
 });
 
 test("determinant just above 1e-12 is not singular; just below it is", async () => {

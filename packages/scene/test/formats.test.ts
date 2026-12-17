@@ -103,3 +103,11 @@ test(".pla, .rvt and .3dm are refused with format-unsupported as well", async ()
   await adapters();
   for (const filename of ["library.pla", "house.rvt", "house.3dm"]) assertRefusal(adapterFor(filename, new Uint8Array([1, 2, 3, 4])), "format-unsupported");
 });
+
+test("a file no reader takes, such as .obj, or a file with no extension, is refused with format-unsupported in plain words", async () => {
+  const { adapterFor } = await load();
+  const { skp, fbx } = await adapters();
+  assertRefusal(adapterFor("house.obj", bytes("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")), "format-unsupported");
+  assertRefusal(adapterFor("house", new Uint8Array(skpHeader())), "format-unsupported");
+  assert.deepEqual([skp.calls, fbx.calls], [[], []]);
+});

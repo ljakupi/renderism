@@ -106,7 +106,7 @@ test("importing the same bytes twice gives the same scene revision, one folder a
   assert.equal(artifacts.length, 1);
   const fileSha256 = (await import("node:crypto")).createHash("sha256").update(bytes).digest("hex");
   assert.equal(revision, scene.sceneRevision({ fileSha256, adapterId: skp.id, adapterVersion: skp.version, settings: skp.settings }));
-  assert.deepEqual(artifacts[0]!.meta, { source: first.payload.source, sceneRevision: revision, adapter: skp.id, adapterVersion: skp.version });
+  assert.deepEqual(artifacts[0]!.meta, { source: (first.payload as { source: string }).source, sceneRevision: revision, adapter: skp.id, adapterVersion: skp.version });
   assert.equal(existsSync(core.resolveInProject(id, `scenes/${revision}/scene.json`)), true);
   assert.equal(existsSync(core.resolveInProject(id, `scenes/${revision}/scene.bin`)), true);
 });
@@ -154,13 +154,13 @@ test("an occurrence matrix with determinant 0 is published with the hold singula
   const published = await scene.publishedScene(id, revision);
   assert.ok(published);
   assert.deepEqual(published.scene.occurrences.map((o: any) => o.name), ["Garden wall", "Broken stair", "Chimney"]);
-  assert.deepEqual(published.scene.occurrences[0].matrix, IDENTITY);
-  assert.deepEqual(published.scene.occurrences[2].matrix, [1, 0, 0, 2, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  assert.deepEqual(published.scene.occurrences[0]!.matrix, IDENTITY);
+  assert.deepEqual(published.scene.occurrences[2]!.matrix, [1, 0, 0, 2, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   const holds = published.findings.filter((f: any) => f.severity === "hold");
   assert.equal(holds.length, 1, JSON.stringify(published.findings));
-  assert.equal(holds[0].code, "singular-transform");
-  assert.match(holds[0].message, /Broken stair/);
-  assert.doesNotMatch(holds[0].message, /Garden wall|Chimney/);
+  assert.equal(holds[0]!.code, "singular-transform");
+  assert.match(holds[0]!.message, /Broken stair/);
+  assert.doesNotMatch(holds[0]!.message, /Garden wall|Chimney/);
 });
 
 test("publishedScene is null for a revision that was not published", async () => {
