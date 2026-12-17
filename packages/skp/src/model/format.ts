@@ -44,9 +44,19 @@ export type ModelFile = {
   cameras: ModelCamera[];
 };
 
+export const readLimitsSchema = z.object({
+  /** How many placed triangles may be looked at to tell the site. Beyond it the site is not known; the file is read all the same. */
+  siteTriangles: z.number().int().positive().optional(),
+});
+export type ReadLimits = z.infer<typeof readLimitsSchema>;
+
 const skippedSchema = z.object({ what: z.string(), count: z.number().int().positive(), why: z.string() });
 /** Something of the file that is not in the model, in plain words. */
 export type Skipped = z.infer<typeof skippedSchema>;
+
+/** What stands round the building: `ground` it is on, reaching well beyond it, and `neighbours`, other buildings. */
+export const siteSchema = z.object({ ground: z.boolean(), neighbours: z.boolean() });
+export type SiteContext = z.infer<typeof siteSchema>;
 
 const cameraBase = z.object({ name: z.string(), hiddenTags: z.array(z.string()) });
 export const summarySchema = z.object({
@@ -57,6 +67,8 @@ export const summarySchema = z.object({
     cameraBase.extend({ projection: z.literal("parallel"), heightM: z.number() }),
   ])),
   skipped: z.array(skippedSchema),
+  /** Null when it could not be told: the check is limited, and informs only. */
+  site: siteSchema.nullable(),
 });
 /** What was read, for the record of an import. */
 export type ModelSummary = z.infer<typeof summarySchema>;

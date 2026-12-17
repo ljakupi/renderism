@@ -31,7 +31,7 @@ ${empty ? `The brief has no ${empty} yet. Look at all views and write ${empty} w
 const BRIEF_PARTS: Record<SunTurn["task"], readonly string[]> = { render: ["sides", "views", "shared"], sides: ["sides", "views", "shared", "sun"] };
 
 /** Tools that change nothing in the project: they look, ask the user or say what is going on. */
-const HARMLESS: readonly ToolName[] = ["look_at", "scene_info", "request_approval", "report_progress"];
+const HARMLESS: readonly ToolName[] = ["look_at", "model_info", "scene_info", "request_approval", "report_progress"];
 /** The tools each of these turns may use; any other, also one added later, is refused. */
 const TOOLS: Record<SunTurn["task"], readonly ToolName[]> = {
   render: [...HARMLESS, "set_brief", "set_requested_changes", "render_view", "check_render", "compare_elements", "set_final_render"],

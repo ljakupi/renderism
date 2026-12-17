@@ -4,9 +4,10 @@ import { existsSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { addArtifact, enqueueJob, ensureProjectDirs, FailureWithReason, fileExtension, registerJobHandler, resolveInProject, type InputFile, type Job } from "@renderism/core";
 import { z } from "zod";
-import { extractSkp, type SkpContents } from "./extract.ts";
+import type { SkpContents } from "./contents.ts";
+import { extractSkp } from "./extract.ts";
 
-const SKP_MATERIALS_JOB = "skp.materials";
+export const SKP_MATERIALS_JOB = "skp.materials";
 /** `source` is the .skp in the project; `label` is the name the user knows it by. */
 const payloadSchema = z.object({ source: z.string(), label: z.string() });
 

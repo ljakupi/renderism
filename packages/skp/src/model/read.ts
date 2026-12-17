@@ -8,17 +8,18 @@ import { buildInstancedScene, parseSkp, type InstancedScene, type Page, type Skp
 import { openContainer } from "../container.ts";
 import { noGeometry, unreadableGeometry } from "../refusals.ts";
 import { sceneCamera } from "./cameras.ts";
-import type { ModelCamera, ModelFile, ModelSummary } from "./format.ts";
+import type { ModelCamera, ModelFile, ModelMesh, ModelObject, ModelSummary, ReadLimits } from "./format.ts";
 import { measureImages, type ImageSize } from "./image-sizes.ts";
 import { readMaterials, writeImages } from "./materials.ts";
 import { placeObjects } from "./objects.ts";
+import { siteContext } from "./site.ts";
 import { prepareTinting, type Tinting } from "./tint.ts";
 
 /** What the file may unpack to. The reader holds all of it in memory, beside what it makes of it. */
 const MAX_UNPACKED_BYTES = 2 * 1024 ** 3;
 
 /** Read a .skp and write `model.json`, `model.bin` and the images it names (format.ts) into `outDir`. */
-export async function readModel(bytes: Buffer, outDir: string): Promise<ModelSummary> {
+export async function readModel(bytes: Buffer, outDir: string, limits: ReadLimits = {}): Promise<ModelSummary> {
   await checkContainer(bytes);
   const { model, scene, sizes, tinting } = await parse(bytes);
 
@@ -42,7 +43,18 @@ export async function readModel(bytes: Buffer, outDir: string): Promise<ModelSum
       { what: "Saved scenes without a view of their own", count: model.pages.length - cameras.length, why: "They keep other settings, but no camera." },
       { what: "Saved scenes that leave out single objects", count: model.pages.filter(leavesOutObjects).length, why: "Their camera and tags are imported, but not which single objects they leave out." },
     ].filter((entry) => entry.count > 0),
+    site: siteOrUnknown(objects, meshes, data, limits.siteTriangles),
   };
+}
+
+/** The site, or null when it cannot be told: it only informs, so whatever goes wrong here must not cost the user the import. */
+function siteOrUnknown(objects: ModelObject[], meshes: ModelMesh[], data: Buffer, maxTriangles?: number): ModelSummary["site"] {
+  try {
+    return siteContext(objects, meshes, data, maxTriangles);
+  } catch (error) {
+    console.error("What stands round the building could not be told:", error);
+    return null;
+  }
 }
 
 /**

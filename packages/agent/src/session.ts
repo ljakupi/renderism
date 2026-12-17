@@ -315,7 +315,10 @@ function toolSummary(name: string, input: Record<string, any>, nameOf: ViewNamer
     case "blender_exec": return input.purpose || "Running a scene script";
     case "blender_preview": return input.label || (input.view === "top" ? "Top view preview" : "Preview");
     case "scene_info": return "Reading the scene";
+    case "model_info": return "Reading what is in the SketchUp file";
     case "look_at": {
+      // The names of the images in a SketchUp file are its author's, or a program's: they say nothing here.
+      if (input.images?.length && input.images.every((i: any) => String(i.file ?? "").startsWith("materials/"))) return "Looking at the materials in the SketchUp file";
       const files: string[] = (input.images ?? []).map((i: any) => String(i.file ?? "").replace(/^inputs\/[0-9a-f]{8}-/, "").replace(/^\w+\//, ""));
       if (files.length > 1 && (input.images ?? []).every((i: any) => i.box)) return `Comparing ${files.length} details`;
       return files.length === 1 ? `Looking at ${nameOf(input.images[0]?.file) ?? files[0]}` : `Looking at ${files.length} images`;

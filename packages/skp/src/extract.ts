@@ -3,26 +3,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { openContainer, type ContainerEntry, type Limits } from "./container.ts";
-import { parseMaterial, type Color, type MaterialDescription, type PbrValues } from "./material-xml.ts";
+import type { SkpContents } from "./contents.ts";
+import { parseMaterial, type MaterialDescription } from "./material-xml.ts";
 import { damaged, tooLarge } from "./refusals.ts";
 
-export type SkpMaterial = {
-  /** As SketchUp shows it. */
-  name: string;
-  color: Color;
-  /** 0 to 1; 1 is opaque. */
-  opacity: number;
-  /** The image and the real size of one repeat of it, in metres. */
-  texture: { file: string; widthM: number; heightM: number } | null;
-  pbr: PbrValues | null;
-};
-export type SkpContents = {
-  version: string;
-  thumbnail: string | null;
-  materials: SkpMaterial[];
-  /** The colour of each tag; the file keeps them among the materials, though no surface is made of them. */
-  tags: { name: string; color: Color }[];
-};
+export type { SkpContents, SkpMaterial } from "./contents.ts";
 export type ExtractOptions = { limits?: Partial<Limits>; signal?: AbortSignal };
 
 const THUMBNAIL = "meta/model_thumbnail.png";
