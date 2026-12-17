@@ -1,7 +1,12 @@
 // Issue #31: whether a file has any site context. It is told from the geometry, not from names: a material called
 // "Groundcover" can be a rim round the house, and a terrain can have no paint at all.
 //
-//   readSkpModel(file, outDir) -> Promise<{ counts, cameras, skipped, site: { ground, neighbours } }>
+//   readSkpModel(file, outDir, { signal?, limits?: { siteTriangles? } })
+//     -> Promise<{ counts, cameras, skipped, site: { ground, neighbours } | null }>
+//
+// `site` is null, not known, when telling it takes looking at more than `siteTriangles` placed triangles. The audit
+// informs, so that never refuses the file: everything else is read and written as without it. Without the option the
+// limit is one that keeps the check to a small part of the 5 minutes a file may take.
 //
 // `ground`: an open surface (flat or sloping) round the building that reaches well beyond it, not just a plinth, a rim
 // or a terrace. `neighbours`: at least one other thing of a building's size that stands apart from it. The cases
@@ -20,18 +25,23 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 
 type Model = ReturnType<typeof newModel>;
 let count = 0;
-async function siteOf(file: string) {
+async function read(file: string, limits?: { siteTriangles: number }) {
   const { readSkpModel } = await import("../src/index.ts");
-  return (await readSkpModel(file, join(dir, `out-${++count}`))).site;
+  return readSkpModel(file, join(dir, `out-${++count}`), { limits });
 }
+const siteOf = async (file: string) => (await read(file)).site;
 /** A house of 10 x 8 x 6 m with its corner at the origin, and what `add` puts round it. */
-async function houseWith(add: (model: Model) => void = () => {}) {
-  const model = newModel();
+const houseWith = (add: (model: Model) => void = () => {}) => modelOf((model) => {
   model.addGroup("House", (group) => box(group, [10, 8, 6]));
+  add(model);
+});
+const modelOf = (add: (model: Model) => void) => siteOf(fileOf(add));
+function fileOf(add: (model: Model) => void): string {
+  const model = newModel();
   add(model);
   const file = join(dir, `model-${++count}.skp`);
   writeFileSync(file, model.toBytes());
-  return siteOf(file);
+  return file;
 }
 
 test("a house on its own has no site context", async () => {
@@ -132,4 +142,51 @@ test("stray geometry 5 km away is no site, and does not hide the one that is the
     model.addGroup("B", (group) => box(group, [9, 8, 6]), { translation: m(25, 0, 0) });
   });
   assert.deepEqual(site, { ground: true, neighbours: true });
+});
+
+for (const thickness of [2.5, 4]) {
+  /** Ground as a solid of 80 x 70 m, with its top at the foot of the house. */
+  const base = (model: Model) => model.addGroup("Site", (group) => box(group, [80, 70, thickness]), { translation: m(-35, -30, -thickness) });
+
+  test(`two neighbours on a base of ground ${thickness} m thick are found`, async () => {
+    const site = await houseWith((model) => {
+      base(model);
+      model.addGroup("B", (group) => box(group, [9, 8, 6]), { translation: m(25, 0, 0) });
+      model.addGroup("C", (group) => box(group, [9, 8, 7]), { translation: m(-28, 0, 0) });
+    });
+    assert.deepEqual(site, { ground: true, neighbours: true });
+  });
+
+  test(`a house alone on a base of ground ${thickness} m thick has ground, and the base is not its neighbour`, async () => {
+    assert.deepEqual(await houseWith(base), { ground: true, neighbours: false });
+  });
+}
+
+test("a large hall with a floor, a roof and a closed core inside has neither ground nor neighbours", async () => {
+  const site = await modelOf((model) => {
+    model.addGroup("Hall", (group) => box(group, [50, 40, 9]));
+    model.addGroup("Core", (group) => box(group, [8, 6, 9]), { translation: m(21, 17, 0) });
+  });
+  assert.deepEqual(site, { ground: false, neighbours: false });
+});
+
+test("a tall building with two set-back storeys on its roof is not ground with buildings on it", async () => {
+  const site = await modelOf((model) => {
+    model.addGroup("Building", (group) => box(group, [50, 30, 15]));
+    for (const x of [8, 32]) model.addGroup("Top storey", (group) => box(group, [10, 10, 3]), { translation: m(x, 10, 15) });
+  });
+  assert.deepEqual(site, { ground: false, neighbours: false });
+});
+
+test("a model that takes more looking at than the limit is read all the same, and its site is not known", async () => {
+  const file = fileOf((model) => {
+    model.addGroup("House", (group) => box(group, [10, 8, 6]));
+    model.addScene("Street", m(3, -12, 1.6), m(3, 0, 1.6), { fov: 50 });
+  });
+  const { site, ...rest } = await read(file, { siteTriangles: 1 });
+  assert.equal(site, null);
+  const { site: known, ...complete } = await read(file);
+  assert.deepEqual(known, { ground: false, neighbours: false });
+  assert.deepEqual(rest, complete, "everything else is as without the limit");
+  assert.equal(rest.cameras[0]!.name, "Street");
 });
