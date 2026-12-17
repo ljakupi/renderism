@@ -8,7 +8,9 @@ import sharp from "sharp";
 const dir = mkdtempSync(join(tmpdir(), "rfy-render-"));
 process.env.RENDERISM_DATA_DIR = dir;
 const core = await import("@renderism/core");
-const { buildRenderText, compareStructure, encodeImage, imagePath, imageSize, setFinalRender, webCopyPath } = await import("../src/index.ts");
+const { buildRenderText, imagePath, setFinalRender, webCopyPath } = await import("../src/index.ts");
+const { compareStructure } = await import("@renderism/verification");
+const { encodeImage, imageSize } = await import("@renderism/images");
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });

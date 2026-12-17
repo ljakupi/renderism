@@ -10,7 +10,7 @@ import { NOW, approx, isolate, readRun, repoRoot, stubImageModel, tempDir } from
 
 isolate("renderism-benchmark-camera-");
 const core = await import("@renderism/core");
-const { ESTIMATED_PRICE_USD, WORKING_SIZE } = await import(join(repoRoot, "packages/render/src/index.ts"));
+const { ESTIMATED_PRICE_USD, WORKING_SIZE } = await import(join(repoRoot, "packages/ai/src/index.ts"));
 const PRICE: number = ESTIMATED_PRICE_USD[WORKING_SIZE];
 
 /** Runs one view twice; call n of the image model shows the building `scales[n]` times as large as its source. */

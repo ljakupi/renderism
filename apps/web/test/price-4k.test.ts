@@ -30,6 +30,7 @@ process.env.RENDERISM_DATA_DIR = dir;
 answerAsTheImageModel();
 const core = await import("@renderism/core");
 const render = await import("@renderism/render");
+const ai = await import("@renderism/ai");
 // Loaded per test, so that while a part is missing each test fails on its own.
 const estimates = import("@renderism/core/estimates");
 estimates.catch(() => {});
@@ -121,7 +122,7 @@ const fourKCharges = (projectId: string) =>
 
 test("the 4K price is defined once: the price the server charges for a 4K version is the definition in the estimates", async () => {
   const defined = await price4kUsd();
-  assert.equal(render.ESTIMATED_PRICE_USD[render.DELIVERY_SIZE], defined);
+  assert.equal(ai.ESTIMATED_PRICE_USD[ai.DELIVERY_SIZE], defined);
 });
 
 test("the 4K price is defined once: the plan route's price equals what one 4K charge records (image model stubbed)", async () => {

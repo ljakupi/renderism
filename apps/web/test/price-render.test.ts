@@ -22,6 +22,7 @@ process.env.RENDERISM_DATA_DIR = dir;
 for (const key of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "RENDERISM_STUB_AGENT", "RENDERISM_STUB_IMAGE_MODEL"]) delete process.env[key];
 const core = await import("@renderism/core");
 const render = await import("@renderism/render");
+const ai = await import("@renderism/ai");
 // Loaded per test, so that while a part is missing each test fails on its own.
 const estimates = import("@renderism/core/estimates");
 estimates.catch(() => {});
@@ -65,7 +66,7 @@ const renderCharges = (projectId: string) =>
 
 test("the working-size price is defined once: the price the server charges for a render is the definition in the estimates", async () => {
   const defined = await priceRenderUsd();
-  assert.equal(render.ESTIMATED_PRICE_USD[render.WORKING_SIZE], defined);
+  assert.equal(ai.ESTIMATED_PRICE_USD[ai.WORKING_SIZE], defined);
 });
 
 test("one render charges the defined price in the ledger when the token counts are missing (image model stubbed)", async () => {

@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import sharp from "sharp";
-import { enlarged, reduced, shifted } from "./support/camera-images.ts";
+import { enlarged, reduced, shifted } from "../../render/test/support/camera-images.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-check-tiles-"));
 process.env.RENDERISM_DATA_DIR = dir;

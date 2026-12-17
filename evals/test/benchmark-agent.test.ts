@@ -16,6 +16,7 @@ ownerFolder(local, { extraViews: true }); // owner-house has four views; two of 
 
 const core = await import("@renderism/core");
 const render = await import(join(repoRoot, "packages/render/src/index.ts"));
+const ai = await import(join(repoRoot, "packages/ai/src/index.ts"));
 const runner = () => import("../run.ts");
 
 async function run(argv: string[], deps: Record<string, unknown>) {
@@ -37,7 +38,7 @@ async function chooseARenderPerView(projectId: string, meta: Record<string, unkn
     const height = Math.round((STUB_WIDTH * source.height) / source.width);
     const relPath = `renders/${input.id.slice(0, 8)}.png`;
     await sharp({ create: { width: STUB_WIDTH, height, channels: 3, background: "#00a000" } }).png().toFile(core.resolveInProject(projectId, relPath));
-    core.addArtifact({ projectId, kind: "render", relPath, meta: { source: input.relPath, size: render.WORKING_SIZE, width: STUB_WIDTH, height, structure: 0.7, seconds: 20, final: true, ...meta } });
+    core.addArtifact({ projectId, kind: "render", relPath, meta: { source: input.relPath, size: ai.WORKING_SIZE, width: STUB_WIDTH, height, structure: 0.7, seconds: 20, final: true, ...meta } });
   }
 }
 
