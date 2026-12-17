@@ -45,14 +45,14 @@ export type UpscaleResult = Hires & { seconds: number };
 /** A reference crop smaller than this on either side is refused: it is a smudge of colour, not a reference. */
 const MIN_CROP_PX = 100;
 
-/** Images the agent may read: uploads and things the app generated. */
-export const IMAGE_DIRS = /^(inputs|renders|previews|panoramas)\//;
+/** Images the agent may read: uploads, things the app generated, and the images that were in a SketchUp file. */
+export const IMAGE_DIRS = /^(inputs|renders|previews|panoramas|materials)\//;
 export const IMAGE_FILE = /\.(png|jpe?g|webp|avif|heic)$/i;
 
 /** Absolute path of a project image, or an error the agent can act on. */
 export function imagePath(projectId: string, relPath: string): string {
   if (!IMAGE_DIRS.test(relPath) || !IMAGE_FILE.test(relPath)) {
-    throw new FailureWithReason(`${relPath} is not an image in inputs/, renders/, previews/ or panoramas/`,
+    throw new FailureWithReason(`${relPath} is not an image in inputs/, renders/, previews/, panoramas/ or materials/`,
       "A file this needed is not one of the project's images. Ask the assistant to try again.");
   }
   const full = resolveInProject(projectId, relPath);
