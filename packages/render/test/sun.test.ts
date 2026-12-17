@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import sharp from "sharp";
 import { sidesOf, storedIn, sun, sunOf, sunRead, type Sun } from "../../core/test/support/sun.ts";
-import { enlarged, renderOf, sampleView } from "./support/camera-images.ts";
+import { enlarged, renderOf, sampleView } from "../../verification/test/support/camera-images.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-sun-requests-"));
 process.env.RENDERISM_DATA_DIR = dir;

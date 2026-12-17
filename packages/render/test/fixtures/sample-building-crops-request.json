@@ -1,0 +1,43 @@
+[
+  {
+    "text": "Turn IMAGE 1 into a photorealistic architectural photograph of the same building from the same camera. IMAGE 1 is a view exported from a 3D modelling program (flat shading, outline strokes, placeholder textures, often a blank background).\n\nIMAGE 1 is the only source of geometry:\n- Keep the camera position, perspective, framing and crop exactly.\n- Keep every built element where it is, with the same shape, size and proportions: walls, roof lines, parapets, every window and door opening and its divisions, balustrades, canopies, chimneys, boundary walls, paving edges and ground surfaces. This includes neighbouring buildings: same outline, same number of volumes, same openings or none.\n- A surface keeps its kind: lawn stays lawn, paving stays paving, asphalt stays asphalt, a solid wall stays solid, glazing stays glazing.\n- A plain surface stays plain. Do not invent joints, panel lines, cladding seams, steps, recesses, openings, signs or fixtures that IMAGE 1 does not show and the text below does not ask for.\n- Do not add, remove, move, extend or redesign anything. Do not change how many windows there are or where they sit.\n- Where IMAGE 1 has a blank background, add a plausible sky and distant surroundings that do not draw attention.\n\nTrees, shrubs, cars, people and furniture in IMAGE 1 are the modelling program's stand-ins. Each one stays in its place, at its size and facing the same way, and none is added or removed, but each becomes the real thing described in the text below: a real tree of the named species instead of a low-polygon or cut-out tree, a real car of the named type and colour instead of a blocky model. No stand-in may survive into the photograph as it is drawn.\n\nReplace only what is not real: flat shading, outline strokes and placeholder textures become real materials, real light with soft shadows, and natural reflections. No people unless the text below asks for them, no text, no watermark, no border.\n\nIMAGE 1 follows."
+  },
+  {
+    "image": {
+      "mimeType": "image/jpeg",
+      "width": 1480,
+      "height": 740,
+      "sha256": "53f1940202cb4a0ae212cdf461e4351ffdc6e0a3017e080c2f69a1a8495c4bd8"
+    }
+  },
+  {
+    "text": "The next image is a STYLE REFERENCE showing a DIFFERENT building. Take only the photographic look from it: quality and direction of light, sky, colour grading, mood, and how real and detailed the materials feel. Never copy architecture, windows, objects, people, framing or aspect ratio from a style reference. The output keeps the framing and aspect ratio of IMAGE 1."
+  },
+  {
+    "image": {
+      "mimeType": "image/jpeg",
+      "width": 800,
+      "height": 1040,
+      "sha256": "1d0140c0873e4bd839b651184576d23bba45042c6ac5a73a7bbb064275e8aa41"
+    }
+  },
+  {
+    "text": "The next 2 images are REFERENCE CROPS cut from approved photographs of this same building and site, taken from other cameras, in this order: (1) the brick of the front wall, lower left of the frame; (2) the roof tiles, upper right of the frame. Each shows a material or an object that IMAGE 1 also shows. It is the same physical thing, so in the output it must look the same: the same material, colour, surface pattern and joints (or the same absence of joints), the same tree species and crown, the same car, the same light. A crop only says what a thing looks like. Its position, size, outline and viewing angle come from IMAGE 1 alone: never copy the camera or framing of a crop, and never add an element because a crop shows it."
+  },
+  {
+    "image": {
+      "mimeType": "image/jpeg",
+      "width": 512,
+      "height": 366,
+      "sha256": "c7f0ae77fa365470bcc3680908aba85c301740af10e980305616e8e73520487a"
+    }
+  },
+  {
+    "image": {
+      "mimeType": "image/jpeg",
+      "width": 570,
+      "height": 214,
+      "sha256": "48b81c70a48a38cea7501d8d770ae78dfebeecc2e70920ad8b375f2bac19906a"
+    }
+  }
+]

@@ -16,7 +16,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
-import { enlarged, renderOf, sampleView } from "../../render/test/support/camera-images.ts";
+import { enlarged, renderOf, sampleView } from "../../verification/test/support/camera-images.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-stop-before-retry-"));
 process.env.RENDERISM_DATA_DIR = dir;

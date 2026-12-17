@@ -28,7 +28,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import sharp from "sharp";
-import { enlarged, recoloured, reduced, renderOf, SAMPLE_VIEWS, sampleView, shifted, whiteRoom } from "./support/camera-images.ts";
+import { enlarged, recoloured, reduced, renderOf, SAMPLE_VIEWS, sampleView, shifted, whiteRoom } from "../../verification/test/support/camera-images.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-camera-moved-"));
 process.env.RENDERISM_DATA_DIR = dir;
