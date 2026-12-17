@@ -113,18 +113,22 @@ export function adapterFor(filename: string, head: Uint8Array): SceneAdapter | R
   const adapter = byName.find((candidate) => candidate.formats.includes(format));
   if (!adapter) return mismatch(extension, format);
   const available = adapter.available();
-  if (!available.ok) {
-    return {
-      code: "reader-unavailable", detail: `${adapter.id} cannot run here: ${available.reason}`,
-      message: `${productName(format)} files cannot be read on this computer yet, because the part of the app that reads them is not installed. Save the model in another format the app reads, or have the app set up again, then add the file again.`,
-    };
-  }
-  return adapter;
+  return available.ok ? adapter : unavailable(format, `${adapter.id} cannot run here: ${available.reason}`);
+}
+
+function unavailable(format: SniffedFormat, detail: string): Refusal {
+  return {
+    code: "reader-unavailable", detail,
+    message: `${productName(format)} files cannot be read on this computer yet, because the part of the app that reads them is not installed. Save the model in another format the app reads, or have the app set up again, then add the file again.`,
+  };
 }
 
 function mismatch(extension: string, format: SniffedFormat): Refusal {
   const detail = `the file is named ${extension} and its content is ${format}`;
-  const real = [...adapters.values()].find((adapter) => adapter.formats.includes(format) && adapter.extensions[0]);
+  const readers = [...adapters.values()].filter((adapter) => adapter.formats.includes(format) && adapter.extensions[0]);
+  const real = readers.find((adapter) => adapter.available().ok);
+  // Renaming would only lead to the next refusal when no reader of the real format can run here.
+  if (!real && readers.length) return unavailable(format, `${detail}, and no reader of ${format} can run here (${readers.map((adapter) => adapter.id).join(", ")})`);
   const then = real
     ? `Rename it to ${real.extensions[0]} and add it again.`
     : format === "image"

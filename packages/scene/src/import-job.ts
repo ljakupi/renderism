@@ -4,7 +4,7 @@
 // registered. The attempt folder is removed in every outcome.
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { addArtifact, enqueueJob, ensureProjectDirs, FailureWithReason, getArtifactByPath, reasonOf, registerJobHandler, resolveInProject, type InputFile, type Job, type JobContext } from "@renderism/core";
 import { z } from "zod";
@@ -17,6 +17,7 @@ import { importRecordSchema } from "./schema.ts";
 export const SCENE_IMPORT_JOB = "scene.import";
 export const SCENE_REVISION_KIND = "scene_revision";
 const SCENES = "scenes";
+const ATTEMPT_PREFIX = ".attempt-";
 
 /** `source` is the model file in the project; `label` the name the user knows it by. */
 const payloadSchema = z.object({ source: z.string(), label: z.string() });
@@ -52,6 +53,7 @@ const removed = (source: string) => new FailureWithReason(
 async function importScene(job: Job, { signal, progress }: JobContext): Promise<SceneImportResult> {
   const { projectId } = job;
   const { source, label } = payloadSchema.parse(job.payload);
+  await removeLeftoverAttempts(projectId);
   const file = resolveInProject(projectId, source);
   if (!existsSync(file)) throw removed(source);
 
@@ -69,7 +71,7 @@ async function importScene(job: Job, { signal, progress }: JobContext): Promise<
   ensureProjectDirs(projectId);
   if (existsSync(published)) return { sceneRevision: revision, relPath, artifactId: register().id };
 
-  const attempt = resolveInProject(projectId, `${SCENES}/.attempt-${job.id.slice(0, 8)}`);
+  const attempt = resolveInProject(projectId, `${SCENES}/${ATTEMPT_PREFIX}${job.id.slice(0, 8)}`);
   await rm(attempt, { recursive: true, force: true });
   await mkdir(attempt, { recursive: true });
   try {
@@ -93,6 +95,21 @@ async function importScene(job: Job, { signal, progress }: JobContext): Promise<
     );
   } finally {
     await rm(attempt, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Remove the attempt folders an interrupted import left behind (a crash or a restart during extract).
+ * The scene lane runs one job at a time, so none of them belongs to a running job.
+ */
+async function removeLeftoverAttempts(projectId: string) {
+  const scenes = resolveInProject(projectId, SCENES);
+  const entries = await readdir(scenes, { withFileTypes: true }).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  });
+  for (const entry of entries) {
+    if (entry.isDirectory() && entry.name.startsWith(ATTEMPT_PREFIX)) await rm(join(scenes, entry.name), { recursive: true, force: true });
   }
 }
 
