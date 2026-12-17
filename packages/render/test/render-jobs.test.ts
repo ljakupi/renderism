@@ -12,7 +12,8 @@ const dir = mkdtempSync(join(tmpdir(), "renderism-render-jobs-"));
 process.env.RENDERISM_DATA_DIR = dir;
 delete process.env.GEMINI_API_KEY;
 const core = await import("@renderism/core");
-const { registerRenderJobs, renderView, WORKING_SIZE } = await import("../src/index.ts");
+const { registerRenderJobs, renderView } = await import("../src/index.ts");
+const { WORKING_SIZE } = await import("@renderism/ai");
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });

@@ -27,7 +27,8 @@ const dir = mkdtempSync(join(tmpdir(), "renderism-requested-changes-"));
 process.env.RENDERISM_DATA_DIR = dir;
 for (const key of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "RENDERISM_STUB_IMAGE_MODEL"]) delete process.env[key];
 const core = await import("@renderism/core");
-const { encodeImage, registerRenderJobs, renderView, RULES } = await import("../src/index.ts");
+const { registerRenderJobs, renderView, RULES } = await import("../src/index.ts");
+const { encodeImage } = await import("@renderism/images");
 const marks = marksOf(core);
 after(() => {
   core.closeDb();

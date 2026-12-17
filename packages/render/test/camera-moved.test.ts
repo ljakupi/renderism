@@ -33,7 +33,9 @@ import { enlarged, recoloured, reduced, renderOf, SAMPLE_VIEWS, sampleView, shif
 const dir = mkdtempSync(join(tmpdir(), "renderism-camera-moved-"));
 process.env.RENDERISM_DATA_DIR = dir;
 const core = await import("@renderism/core");
-const { checkCamera, downloadAllPlan, registerRenderJobs, renderView, WORKING_SIZE } = await import("../src/index.ts");
+const { downloadAllPlan, registerRenderJobs, renderView } = await import("../src/index.ts");
+const { checkCamera } = await import("@renderism/verification");
+const { WORKING_SIZE } = await import("@renderism/ai");
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });

@@ -1,9 +1,9 @@
 // One question to the assistant's model outside its conversation: texts and pictures in, an answer in
 // a fixed form out. For judgements that must not know the assistant's reasoning.
 import { FailureWithReason } from "@renderism/core";
-import type { EncodedImage } from "@renderism/render";
+import type { EncodedImage } from "@renderism/images";
 import { z } from "zod";
-import { MODEL } from "./prompt.ts";
+import { MODEL } from "./models.ts";
 import { usageCost } from "./usage-cost.ts";
 
 export type QuestionPart = { text: string } | { image: EncodedImage };

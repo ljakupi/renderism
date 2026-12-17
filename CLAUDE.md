@@ -28,10 +28,13 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 |---|---|
 | `apps/web` | Next.js app: pages, API routes, server-sent events. Components in `components/`, server helpers in `lib/`, browser tests in `e2e/` (start from `e2e/support/harness.ts`) |
 | `packages/core` | SQLite schema and migrations, projects, inputs, artifacts, job queue, approvals, cost ledger, events |
-| `packages/render` | Image handling (`images.ts`), image model client (`nano-banana.ts`), render prompt (`prompt.ts`), render jobs and the 4K delivery (`jobs.ts`) |
+| `packages/images` | Image files and pixels with `sharp`: sizes, encoding, crops, web copies, thumbnails (`images.ts`, `pixels.ts`). Imports nothing of ours |
+| `packages/ai` | Image model client (`nano-banana.ts`, its stand-in `image-model-stub.ts`), one-off model calls (`ask-model.ts`), the model id (`models.ts`) and what the model costs (`usage-cost.ts`) |
+| `packages/verification` | Checks that compare images: moved camera (`camera.ts`, `framing.ts`), outlines and structure (`structure.ts`), colour across views (`consistency.ts`), check areas (`check-areas.ts`). Never imports `render` or `agent` |
+| `packages/render` | Render prompt (`prompt.ts`), render jobs and the 4K delivery (`jobs.ts`), downloads and thumbnails |
 | `packages/agent` | The agent: instructions (`prompt.ts`), tools (`tools.ts`), budget and audit hooks (`hooks.ts`), turn runner and cost accounting (`session.ts`) |
 | `packages/blender` | Persistent headless Blender worker and its client; removed by M19, no new code depends on it |
-| `packages/scene`, `fbx`, `physical`, `verification`, `ai`, `images`; `workers/`; `contracts/` | Added by the model-route issues; each one's place is fixed in `docs/architecture/model-route.md` §2. Put new code where that table says |
+| `packages/scene`, `fbx`, `physical`; `workers/`; `contracts/` | Added by the model-route issues; each one's place is fixed in `docs/architecture/model-route.md` §2. Put new code where that table says |
 | `evals` | Fixtures (`fixtures/`), the seed script, and (as they are built) the benchmark runner, judge and results |
 | `docs` | `PLAN.md`, `STATUS.md`, `architecture/` (layout and shared definitions), `decisions/` (why, one record per choice) |
 | `.claude` | How Claude works here: coding standards by path (`rules/`), the agents of the test-first workflow (`agents/`), skills (`skills/`; third-party ones are listed in `THIRD_PARTY.md`), and the hook that keeps the implementer out of test files (`hooks/`) |

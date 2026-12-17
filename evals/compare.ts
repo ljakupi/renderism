@@ -7,7 +7,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFi
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { imageSize } from "@renderism/render";
+import { imageSize } from "@renderism/images";
 import { z } from "zod";
 import { evalsDir, viewId } from "./benchmark.ts";
 import { escapeHtml, href, jsonForScript, page } from "./html.ts";

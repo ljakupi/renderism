@@ -8,7 +8,8 @@ import { NOW, STUB_WIDTH, approx, imageInfo, isRed, isolate, meanColour, readRun
 isolate("renderism-benchmark-guards-");
 const core = await import("@renderism/core");
 const render = await import(join(repoRoot, "packages/render/src/index.ts"));
-const PRICE: number = render.ESTIMATED_PRICE_USD[render.WORKING_SIZE];
+const ai = await import(join(repoRoot, "packages/ai/src/index.ts"));
+const PRICE: number = ai.ESTIMATED_PRICE_USD[ai.WORKING_SIZE];
 
 const runner = () => import("../run.ts");
 

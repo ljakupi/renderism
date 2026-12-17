@@ -1,9 +1,9 @@
 // What the checker is asked (issue #112): a model call that compares a render with its source and
 // has not seen the assistant's reasoning. Its text must hold for any design, outside or inside:
 // nothing in it may come from one project.
-import { OUTSIDE_COLOUR, framingChange, type CheckPair, type Framing } from "@renderism/render";
+import type { QuestionPart } from "@renderism/ai";
+import { OUTSIDE_COLOUR, framingChange, type CheckPair, type Framing } from "@renderism/verification";
 import { z } from "zod";
-import type { QuestionPart } from "./ask-model.ts";
 
 const differenceKind = z.enum(["added", "missing", "moved", "count", "opening", "solid-open", "material", "object", "camera", "light"]);
 export type DifferenceKind = z.infer<typeof differenceKind>;

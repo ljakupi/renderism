@@ -4,12 +4,11 @@ import {
   registerJobHandler, requireProject, resolveInProject, runJob, showsBilledTokens, updateArtifactMeta, type Artifact, type FindingNote, type Job,
 } from "@renderism/core";
 import { renderEstimateUsd } from "@renderism/core/estimates";
+import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, NoImageReturned, WORKING_SIZE, generateImage, upscaleImage, type Generated, type ImageSize, type Part } from "@renderism/ai";
+import { boxSize, encodeImage, imageSize, writeWebCopy, type Box } from "@renderism/images";
+import { checkCamera, compareStructure, framingChange, type CameraReport, type StructureReport } from "@renderism/verification";
 import { z } from "zod";
-import { checkCamera } from "./camera.ts";
 import { chainLength } from "./correction-chain.ts";
-import { framingChange, type CameraReport } from "./framing.ts";
-import { boxSize, compareStructure, encodeImage, imageSize, writeWebCopy, type Box, type StructureReport } from "./images.ts";
-import { DELIVERY_SIZE, ESTIMATED_PRICE_USD, IMAGE_MODEL, NoImageReturned, WORKING_SIZE, generateImage, upscaleImage, type Generated, type ImageSize, type Part } from "./nano-banana.ts";
 import { buildRenderText, recordRequest } from "./prompt.ts";
 import { checkRenderSource } from "./render-source.ts";
 import { confirmedChanges, drawGuide } from "./requested-changes.ts";

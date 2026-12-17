@@ -51,6 +51,7 @@ process.env.RENDERISM_DATA_DIR = dir;
 answerAsTheImageModel();
 const core = await import("@renderism/core");
 const render = await import("@renderism/render");
+const ai = await import("@renderism/ai");
 // Loaded per test, so that while the route is missing each test fails on its own.
 const downloadRoute = import("../app/api/projects/[id]/download/route.ts");
 downloadRoute.catch(() => {});
@@ -64,7 +65,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const sharp: any = createRequire(join(repoRoot, "packages/render/package.json"))("sharp");
 
 const HOST = "127.0.0.1:3100";
-const PRICE_4K = render.ESTIMATED_PRICE_USD[render.DELIVERY_SIZE];
+const PRICE_4K = ai.ESTIMATED_PRICE_USD[ai.DELIVERY_SIZE];
 type View = { id: string; inputId: string | null; relPath: string; name: string };
 const shot = core as unknown as { listViews(projectId: string): View[]; updateView(viewId: string, patch: { name?: string }): View };
 const spent = (projectId: string) => core.costSummary(projectId).spentUsd;
@@ -187,7 +188,7 @@ test("POST 4K: without the user's yes, or with a yes to fewer than would be made
 
 test("POST 4K: a total larger than what the budget has left is refused before any 4K version is made", async () => {
   // The two renders cost 2 x $0.03; $0.15 is left: enough for one 4K version, not for two.
-  const { id } = await project(2 * render.ESTIMATED_PRICE_USD["1K"] + 0.15);
+  const { id } = await project(2 * ai.ESTIMATED_PRICE_USD["1K"] + 0.15);
   const before = spent(id);
   await assertRefused(await post(id, { size: "4k", confirmedNew4k: 2 }), "over the budget");
   assert.equal(upscaleCharges(id), 0, "no 4K version was made");

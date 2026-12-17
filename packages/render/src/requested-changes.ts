@@ -5,7 +5,7 @@
 // points landed in the wrong place in 4 of 4 renders; with the guide, 2 of 4 were exact.
 import { changesIn, FailureWithReason, listMarks, requestedChanges, type Place, type RequestedChange } from "@renderism/core";
 import sharp from "sharp";
-import type { EncodedImage } from "./images.ts";
+import type { EncodedImage } from "@renderism/images";
 
 /** A position as the request gives it: to a thousandth, a pixel or two of what is sent. */
 const at = ([x, y]: readonly [number, number]) => `(${x.toFixed(3)}, ${y.toFixed(3)})`;

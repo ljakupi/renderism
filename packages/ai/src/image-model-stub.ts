@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import type { EncodedImage } from "./images.ts";
+import type { EncodedImage } from "@renderism/images";
 import type { Generated, ImageSize } from "./nano-banana.ts";
 
 /**

@@ -12,7 +12,7 @@ import {
 isolate("renderism-benchmark-");
 const core = await import("@renderism/core");
 // Loaded through its path: @renderism/render is not a dependency of the evals package yet (the issue adds it).
-const { ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE } = await import(join(repoRoot, "packages/render/src/index.ts"));
+const { ESTIMATED_PRICE_USD, IMAGE_MODEL, WORKING_SIZE } = await import(join(repoRoot, "packages/ai/src/index.ts"));
 const PRICE: number = ESTIMATED_PRICE_USD[WORKING_SIZE];
 
 const runner = () => import("../run.ts");

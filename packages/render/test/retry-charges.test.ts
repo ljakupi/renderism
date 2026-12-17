@@ -12,7 +12,8 @@ import { answerWithUsage } from "./support/image-model-service.ts";
 const dir = mkdtempSync(join(tmpdir(), "renderism-retry-charges-"));
 process.env.RENDERISM_DATA_DIR = dir;
 const core = await import("@renderism/core");
-const { NoImageReturned, registerRenderJobs, renderView } = await import("../src/index.ts");
+const { registerRenderJobs, renderView } = await import("../src/index.ts");
+const { NoImageReturned } = await import("@renderism/ai");
 const realFetch = globalThis.fetch;
 after(() => {
   globalThis.fetch = realFetch;

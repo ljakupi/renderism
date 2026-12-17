@@ -1,10 +1,10 @@
 import { appendFileSync } from "node:fs";
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
+import { CHECK_ESTIMATE_USD } from "@renderism/ai";
 import { checkBudget, ensureProjectDirs, getArtifactByPath, resolveInProject, turnSpending } from "@renderism/core";
 import { renderEstimateUsd } from "@renderism/core/estimates";
 import { sunTurnRefusal, type SunTurn } from "./sun-turn.ts";
 import { qualified } from "./tools.ts";
-import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
 
 const deny = (reason: string): HookJSONOutput =>
   ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
