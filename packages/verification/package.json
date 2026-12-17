@@ -1,0 +1,19 @@
+{
+  "name": "@renderism/verification",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./framing": "./src/framing.ts" },
+  "scripts": {
+    "test": "node --test --test-timeout=120000 test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@renderism/core": "workspace:*",
+    "@renderism/images": "workspace:*",
+    "sharp": "^0.34.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  }
+}

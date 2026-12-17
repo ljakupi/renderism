@@ -1,6 +1,6 @@
 // Command-line options of the benchmark runner, the views a run renders, and what it is estimated to cost.
 import { AGENT_USD_PER_VIEW } from "@renderism/core/estimates";
-import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/render";
+import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/ai";
 import { groupOf, loadBenchmark, type BenchmarkView } from "./benchmark.ts";
 import { readFixture } from "./seed.ts";
 

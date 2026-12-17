@@ -1,0 +1,13 @@
+[
+  {
+    "text": "Turn IMAGE 1 into a photorealistic architectural photograph of the same building from the same camera. IMAGE 1 is a view exported from a 3D modelling program (flat shading, outline strokes, placeholder textures, often a blank background).\n\nIMAGE 1 is the only source of geometry:\n- Keep the camera position, perspective, framing and crop exactly.\n- Keep every built element where it is, with the same shape, size and proportions: walls, roof lines, parapets, every window and door opening and its divisions, balustrades, canopies, chimneys, boundary walls, paving edges and ground surfaces. This includes neighbouring buildings: same outline, same number of volumes, same openings or none.\n- A surface keeps its kind: lawn stays lawn, paving stays paving, asphalt stays asphalt, a solid wall stays solid, glazing stays glazing.\n- A plain surface stays plain. Do not invent joints, panel lines, cladding seams, steps, recesses, openings, signs or fixtures that IMAGE 1 does not show and the text below does not ask for.\n- Do not add, remove, move, extend or redesign anything. Do not change how many windows there are or where they sit.\n- Where IMAGE 1 has a blank background, add a plausible sky and distant surroundings that do not draw attention.\n\nTrees, shrubs, cars, people and furniture in IMAGE 1 are the modelling program's stand-ins. Each one stays in its place, at its size and facing the same way, and none is added or removed, but each becomes the real thing described in the text below: a real tree of the named species instead of a low-polygon or cut-out tree, a real car of the named type and colour instead of a blocky model. No stand-in may survive into the photograph as it is drawn.\n\nReplace only what is not real: flat shading, outline strokes and placeholder textures become real materials, real light with soft shadows, and natural reflections. No people unless the text below asks for them, no text, no watermark, no border.\n\nIMAGE 1 follows."
+  },
+  {
+    "image": {
+      "mimeType": "image/jpeg",
+      "width": 1480,
+      "height": 740,
+      "sha256": "e7422fdb327121e724412906111b49faf9749801adbe2c363d1b91ae2c0df2dd"
+    }
+  }
+]

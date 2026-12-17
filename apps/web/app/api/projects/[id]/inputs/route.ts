@@ -1,6 +1,6 @@
 import { startSkpImport } from "@renderism/blender";
 import { INPUT_KINDS, MAX_UPLOAD_BYTES, saveInput, type InputKind } from "@renderism/core";
-import { measureImage } from "@renderism/render";
+import { measureImage } from "@renderism/images";
 import { startSkpMaterials } from "@renderism/skp";
 import { startSceneImport } from "@renderism/scene";
 import { HttpError, projectOr404, route, type IdParams } from "@/lib/server";

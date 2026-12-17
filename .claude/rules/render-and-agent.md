@@ -2,6 +2,8 @@
 paths:
   - "packages/render/**"
   - "packages/agent/**"
+  - "packages/ai/**"
+  - "packages/verification/**"
 ---
 
 # Render pipeline and agent

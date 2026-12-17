@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, relative, sep } from "node:path";
 import { projectDir, resolveInProject, thumbnailRelPath } from "@renderism/core";
-import { thumbnailJpeg } from "./images.ts";
+import { thumbnailJpeg } from "@renderism/images";
 
 /**
  * The thumbnail sizes, the only ones made: each is its box in the interface at twice its size, for

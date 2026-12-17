@@ -93,6 +93,7 @@ const OLD_ROWS = [
 
 const core = await import("@renderism/core");
 const render = await import("../src/index.ts");
+const images = await import("@renderism/images");
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });
@@ -137,34 +138,34 @@ const sizeOf = (projectId: string, inputId: string) => {
 // ---------------------------------------------------------------------------------------------
 
 test("measure: the sample building's street-side view measures 1480 x 740", async () => {
-  assert.deepEqual(await render.measureImage(new Uint8Array(readFileSync(STREET_SIDE))), { width: 1480, height: 740 });
+  assert.deepEqual(await images.measureImage(new Uint8Array(readFileSync(STREET_SIDE))), { width: 1480, height: 740 });
 });
 
 test("measure: a PNG measures its own width and height", async () => {
   const png = new Uint8Array(await solid(320, 210).png().toBuffer());
-  assert.deepEqual(await render.measureImage(png), { width: 320, height: 210 });
+  assert.deepEqual(await images.measureImage(png), { width: 320, height: 210 });
 });
 
 test("measure: a photo stored rotated (orientation 6 or 8) has the size it is displayed at, width and height swapped", async () => {
   for (const orientation of [6, 8]) {
-    assert.deepEqual(await render.measureImage(await jpegWithOrientation(300, 200, orientation)), { width: 200, height: 300 }, `orientation ${orientation}`);
+    assert.deepEqual(await images.measureImage(await jpegWithOrientation(300, 200, orientation)), { width: 200, height: 300 }, `orientation ${orientation}`);
   }
 });
 
 test("measure: a photo upright or upside down (orientation 1 or 3) keeps its stored width and height", async () => {
   for (const orientation of [1, 3]) {
-    assert.deepEqual(await render.measureImage(await jpegWithOrientation(300, 200, orientation)), { width: 300, height: 200 }, `orientation ${orientation}`);
+    assert.deepEqual(await images.measureImage(await jpegWithOrientation(300, 200, orientation)), { width: 300, height: 200 }, `orientation ${orientation}`);
   }
 });
 
 test("measure: a file that is not an image, an empty file and a SketchUp file have no size (null)", async () => {
-  assert.equal(await render.measureImage(new TextEncoder().encode("this is not an image")), null);
-  assert.equal(await render.measureImage(new Uint8Array(0)), null);
-  assert.equal(await render.measureImage(new Uint8Array(readFileSync(SKP))), null);
+  assert.equal(await images.measureImage(new TextEncoder().encode("this is not an image")), null);
+  assert.equal(await images.measureImage(new Uint8Array(0)), null);
+  assert.equal(await images.measureImage(new Uint8Array(readFileSync(SKP))), null);
 });
 
 test("measure: reads the image's header, not its pixels: a JPEG whose header says 16000 x 12000 px, with the pixels missing, measures 16000 x 12000", async () => {
-  assert.deepEqual(await render.measureImage(await headerOnlyJpeg(16000, 12000)), { width: 16000, height: 12000 });
+  assert.deepEqual(await images.measureImage(await headerOnlyJpeg(16000, 12000)), { width: 16000, height: 12000 });
 });
 
 // ---------------------------------------------------------------------------------------------

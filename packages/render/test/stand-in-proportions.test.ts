@@ -14,7 +14,9 @@ import sharp from "sharp";
 const dir = mkdtempSync(join(tmpdir(), "renderism-stand-in-proportions-"));
 process.env.RENDERISM_DATA_DIR = dir;
 const core = await import("@renderism/core");
-const { encodeImage, generateImage, registerRenderJobs, renderView, upscaleImage } = await import("../src/index.ts");
+const { registerRenderJobs, renderView } = await import("../src/index.ts");
+const { encodeImage } = await import("@renderism/images");
+const { generateImage, upscaleImage } = await import("@renderism/ai");
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });

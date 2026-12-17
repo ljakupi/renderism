@@ -17,7 +17,8 @@ const core = await import("@renderism/core");
 const estimates = (await import("@renderism/core/estimates")) as typeof import("@renderism/core/estimates") & {
   renderEstimateUsd: (referenceImages: number) => number;
 };
-const { deliveryVersion, registerRenderJobs, renderView, ESTIMATED_PRICE_USD, IMAGE_MODEL } = await import("../src/index.ts");
+const { deliveryVersion, registerRenderJobs, renderView } = await import("../src/index.ts");
+const { ESTIMATED_PRICE_USD, IMAGE_MODEL } = await import("@renderism/ai");
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });

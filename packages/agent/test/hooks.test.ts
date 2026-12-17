@@ -78,7 +78,7 @@ test("project state block lists the facts the agent needs", () => {
 });
 
 test("a turn's cost comes from its own token usage", async () => {
-  const { usageCost } = await import("../src/session.ts");
+  const { usageCost } = await import("@renderism/ai");
   const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
   // Two requests measured against the SDK's own figures (0.032984, then 0.005636 more), with
   // one-hour cache writes.
@@ -97,7 +97,7 @@ test("a turn's cost comes from its own token usage", async () => {
 });
 
 test("output tokens reported at the end of a reply are counted", async () => {
-  const { mergeUsage, usageCost } = await import("../src/session.ts");
+  const { mergeUsage, usageCost } = await import("@renderism/ai");
   // One reply of a real run: the report at its start has the input side and one output token,
   // the report at its end has the output (1,804 tokens, thinking included).
   const start = { input_tokens: 2, cache_creation_input_tokens: 6458, cache_read_input_tokens: 9293, output_tokens: 1,

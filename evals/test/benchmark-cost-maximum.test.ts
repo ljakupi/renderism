@@ -16,7 +16,7 @@ ownerFolder(local);
 
 const core = await import("@renderism/core");
 const { TURN_CAP_USD } = await import(join(repoRoot, "packages/agent/src/session.ts"));
-const { ESTIMATED_PRICE_USD, WORKING_SIZE } = await import(join(repoRoot, "packages/render/src/index.ts"));
+const { ESTIMATED_PRICE_USD, WORKING_SIZE } = await import(join(repoRoot, "packages/ai/src/index.ts"));
 const DEFAULT_BUDGET_USD: number = core.createProject({ title: "Default budget" }).budgetUsd;
 const PER_AGENT_RUN: number = TURN_CAP_USD + DEFAULT_BUDGET_USD;
 

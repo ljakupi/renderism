@@ -7,7 +7,7 @@ import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { blenderWorker, registerBlenderJobs, startSkpImport } from "@renderism/blender";
 import { createProject, INPUT_KINDS, saveInput, waitForJob, type InputKind } from "@renderism/core";
-import { measureImage } from "@renderism/render";
+import { measureImage } from "@renderism/images";
 import { registerSkpJobs, startSkpMaterials } from "@renderism/skp";
 
 type Fixture = { title: string; startMode: "existing"; inputs: { file: string; kind: InputKind }[] };

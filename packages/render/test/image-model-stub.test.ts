@@ -11,7 +11,10 @@ import sharp from "sharp";
 const dir = mkdtempSync(join(tmpdir(), "renderism-stub-image-"));
 process.env.RENDERISM_DATA_DIR = dir;
 const core = await import("@renderism/core");
-const { compareStructure, encodeImage, generateImage, upscaleImage, renderView, registerRenderJobs, WORKING_SIZE } = await import("../src/index.ts");
+const { renderView, registerRenderJobs } = await import("../src/index.ts");
+const { compareStructure } = await import("@renderism/verification");
+const { encodeImage } = await import("@renderism/images");
+const { generateImage, upscaleImage, WORKING_SIZE } = await import("@renderism/ai");
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });

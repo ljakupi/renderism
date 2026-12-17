@@ -36,7 +36,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import sharp from "sharp";
-import { BEIGE, BEIGE_SHADED_SIDE, FRONT_WALL, lit, paintedView, type Colour } from "./support/painted-views.ts";
+import { BEIGE, BEIGE_SHADED_SIDE, FRONT_WALL, lit, paintedView, type Colour } from "../../render/test/support/painted-views.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-consistency-"));
 process.env.RENDERISM_DATA_DIR = dir;

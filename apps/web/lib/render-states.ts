@@ -2,7 +2,7 @@
 // decisions are tested without a browser (test/render-states.test.ts).
 import type { Artifact, InputFile, Job, View } from "@renderism/core";
 import { chosenRender, isRejected } from "@renderism/core/chosen-render";
-import { framingChange, storedCameraReport } from "@renderism/render/framing";
+import { framingChange, storedCameraReport } from "@renderism/verification/framing";
 import { jobFailureReason, payloadText } from "./phases.ts";
 
 /** What these decisions need of a view: the image it is rendered from (an upload, or a view of the shot list). */

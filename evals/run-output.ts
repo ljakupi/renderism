@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { imageSize, writeWebCopy } from "@renderism/render";
+import { imageSize, writeWebCopy } from "@renderism/images";
 import { evalsDir } from "./benchmark.ts";
 import { escapeHtml, href, page } from "./html.ts";
 import { usd } from "./run-options.ts";

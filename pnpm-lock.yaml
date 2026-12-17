@@ -198,12 +198,18 @@ importers:
       '@renderism/agent':
         specifier: workspace:*
         version: link:../../packages/agent
+      '@renderism/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@renderism/blender':
         specifier: workspace:*
         version: link:../../packages/blender
       '@renderism/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@renderism/images':
+        specifier: workspace:*
+        version: link:../../packages/images
       '@renderism/render':
         specifier: workspace:*
         version: link:../../packages/render
@@ -213,6 +219,9 @@ importers:
       '@renderism/skp':
         specifier: workspace:*
         version: link:../../packages/skp
+      '@renderism/verification':
+        specifier: workspace:*
+        version: link:../../packages/verification
       better-sqlite3:
         specifier: ^13.2.0
         version: 13.2.0
@@ -262,18 +271,27 @@ importers:
       '@renderism/agent':
         specifier: workspace:*
         version: link:../packages/agent
+      '@renderism/ai':
+        specifier: workspace:*
+        version: link:../packages/ai
       '@renderism/blender':
         specifier: workspace:*
         version: link:../packages/blender
       '@renderism/core':
         specifier: workspace:*
         version: link:../packages/core
+      '@renderism/images':
+        specifier: workspace:*
+        version: link:../packages/images
       '@renderism/render':
         specifier: workspace:*
         version: link:../packages/render
       '@renderism/skp':
         specifier: workspace:*
         version: link:../packages/skp
+      '@renderism/verification':
+        specifier: workspace:*
+        version: link:../packages/verification
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -290,18 +308,52 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.341
         version: 0.3.341(@anthropic-ai/sdk@1.20.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
+      '@renderism/ai':
+        specifier: workspace:*
+        version: link:../ai
       '@renderism/blender':
         specifier: workspace:*
         version: link:../blender
       '@renderism/core':
         specifier: workspace:*
         version: link:../core
+      '@renderism/images':
+        specifier: workspace:*
+        version: link:../images
       '@renderism/render':
         specifier: workspace:*
         version: link:../render
       '@renderism/skp':
         specifier: workspace:*
         version: link:../skp
+      '@renderism/verification':
+        specifier: workspace:*
+        version: link:../verification
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  packages/ai:
+    dependencies:
+      '@google/genai':
+        specifier: ^3.9.0
+        version: 3.9.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))
+      '@renderism/core':
+        specifier: workspace:*
+        version: link:../core
+      '@renderism/images':
+        specifier: workspace:*
+        version: link:../images
+      sharp:
+        specifier: ^0.34.0
+        version: 0.34.5
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -354,14 +406,33 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  packages/images:
+    dependencies:
+      sharp:
+        specifier: ^0.34.0
+        version: 0.34.5
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   packages/render:
     dependencies:
-      '@google/genai':
-        specifier: ^3.9.0
-        version: 3.9.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))
+      '@renderism/ai':
+        specifier: workspace:*
+        version: link:../ai
       '@renderism/core':
         specifier: workspace:*
         version: link:../core
+      '@renderism/images':
+        specifier: workspace:*
+        version: link:../images
+      '@renderism/verification':
+        specifier: workspace:*
+        version: link:../verification
       sharp:
         specifier: ^0.34.0
         version: 0.34.5
@@ -416,6 +487,25 @@ importers:
       '@types/yauzl':
         specifier: 3.4.0
         version: 3.4.0
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  packages/verification:
+    dependencies:
+      '@renderism/core':
+        specifier: workspace:*
+        version: link:../core
+      '@renderism/images':
+        specifier: workspace:*
+        version: link:../images
+      sharp:
+        specifier: ^0.34.0
+        version: 0.34.5
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
       typescript:
         specifier: ^7.0.2
         version: 7.0.2

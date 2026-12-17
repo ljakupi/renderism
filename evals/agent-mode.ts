@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { db, listArtifacts, listInputs, listMessages, renderNotes, resolveApproval, resolveInProject, schema, subscribe } from "@renderism/core";
-import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/render";
+import { ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/ai";
 import { z } from "zod";
 import type { BenchmarkView } from "./benchmark.ts";
 import { usd } from "./run-options.ts";

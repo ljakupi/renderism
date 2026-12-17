@@ -43,7 +43,8 @@ const dir = mkdtempSync(join(tmpdir(), "renderism-download-all-"));
 process.env.RENDERISM_DATA_DIR = dir;
 const core = await import("@renderism/core");
 const render = await import("../src/index.ts");
-const { registerRenderJobs, renderView, setFinalRender, deliveryVersion, DELIVERY_SIZE, ESTIMATED_PRICE_USD } = render;
+const { registerRenderJobs, renderView, setFinalRender, deliveryVersion } = render;
+const { DELIVERY_SIZE, ESTIMATED_PRICE_USD } = await import("@renderism/ai");
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });

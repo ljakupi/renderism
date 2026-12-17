@@ -13,7 +13,8 @@ import { answerAsTheImageModel } from "./support/image-model-service.ts";
 const dir = mkdtempSync(join(tmpdir(), "renderism-stand-in-cost-"));
 process.env.RENDERISM_DATA_DIR = dir;
 const core = await import("@renderism/core");
-const { deliveryVersion, registerRenderJobs, renderView, ESTIMATED_PRICE_USD } = await import("../src/index.ts");
+const { deliveryVersion, registerRenderJobs, renderView } = await import("../src/index.ts");
+const { ESTIMATED_PRICE_USD } = await import("@renderism/ai");
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });

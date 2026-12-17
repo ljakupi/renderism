@@ -2,8 +2,7 @@
 // whoever compares the two. The app chooses the areas, so that no part of the frame is skipped.
 import sharp from "sharp";
 import type { Framing } from "./framing.ts";
-import { imageSize, type Box, type EncodedImage } from "./images.ts";
-import { fromPixels, readPixels, type Pixels } from "./pixels.ts";
+import { fromPixels, imageSize, readPixels, type Box, type EncodedImage, type Pixels } from "@renderism/images";
 
 /** An area, as fractions of the source's frame, and what the source and the render show there. */
 export type CheckPair = { area: Box; source: EncodedImage; render: EncodedImage };

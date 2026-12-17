@@ -37,7 +37,7 @@ Run these in the page (browser pane's JavaScript tool) and write the numbers dow
 ## 3. The usual causes here, in the order worth checking
 1. **One reducer state for the whole project page** (`apps/web/lib/store.ts`, used in `components/workspace.tsx`): every event produces a new state object, and whatever takes the whole state re-renders. Pass slices, keep identities stable for unchanged parts, memoise the heavy children (gallery, viewer) on those slices, and keep streaming text in its own component.
 2. **Derived data rebuilt on every render** (`groupRenders` in `components/renders.tsx`): compute it once per change of `artifacts` and `inputs`.
-3. **Images larger than their box**: gallery cards and version strips showing the 2048 px browser copy. Add a thumbnail size next to `writeWebCopy` (`packages/render/src/images.ts`) and use it in grids.
+3. **Images larger than their box**: gallery cards and version strips showing the 2048 px browser copy. Add a thumbnail size next to `writeWebCopy` (`packages/images/src/images.ts`) and use it in grids.
 4. **Missing dimensions** on images, so the page moves as they load: reserve the box from stored width and height. See the `fix-layout-shift` skill for the full catalogue of causes.
 5. **Per-move React state** in the compare slider and any drag: move to a CSS variable or transform written in `requestAnimationFrame`, commit on release.
 6. **Effects over large bitmaps** (`filter`, `backdrop-filter`, animated `clip-path`, big shadows): measure with and without; see the `animation-performance` skill.

@@ -1,7 +1,7 @@
 // Did the camera move? (issue #22) The outlines of a render are laid over those of its source at
 // many sizes and places; the one at which they agree best says how the framing changed, if it did.
 import type { CameraReport } from "./framing.ts";
-import { BLANK, outlineMaps, PLANTING, type OutlineMaps } from "./images.ts";
+import { BLANK, outlineMaps, PLANTING, type OutlineMaps } from "./structure.ts";
 
 // The numbers below were tuned on copies of the sample building's two views
 // (evals/fixtures/sample-building) and of the garden side in docs/design/redesign/assets: recoloured,

@@ -1,13 +1,11 @@
 import { existsSync } from "node:fs";
+import { CHECK_ESTIMATE_USD } from "@renderism/ai";
 import { chosenRender, costSummary, fileExtension, isRejected, listArtifacts, listInputs, listViews, requireProject, resolveInProject, type InputFile, type View, type ViewGroup } from "@renderism/core";
 import { PRICE_RENDER_USD } from "@renderism/core/estimates";
 import { SCENE_FILE } from "@renderism/blender";
 import { asText, estimateRange } from "./block-text.ts";
 import { marksLines } from "./requested-changes.ts";
 import { sunLines } from "./sun.ts";
-import { CHECK_ESTIMATE_USD } from "./usage-cost.ts";
-
-export const MODEL = "claude-opus-5-5";
 
 /** Stable across turns and projects, so it stays in the prompt cache. Per-project facts go in the project state block. */
 export const SYSTEM_PROMPT = `You are Renderism's architectural visualisation agent. You work for one architect or designer, inside one project.

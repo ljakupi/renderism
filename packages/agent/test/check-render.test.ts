@@ -39,9 +39,10 @@ const sharp = createRequire(new URL("../../render/package.json", import.meta.url
 const core = await import("@renderism/core");
 const renderPackage = await import("@renderism/render");
 const { registerRenderJobs, renderView, setFinalRender } = renderPackage;
-const { checkAreas } = renderPackage as unknown as { checkAreas: (size: { width: number; height: number }) => number[][] };
+const { checkAreas } = (await import("@renderism/verification")) as unknown as { checkAreas: (size: { width: number; height: number }) => number[][] };
 const agent = await import("../src/index.ts");
-const { budgetGuard, MODEL, PAID_TOOLS, SYSTEM_PROMPT, TOOL_NAMES } = agent;
+const { budgetGuard, PAID_TOOLS, SYSTEM_PROMPT, TOOL_NAMES } = agent;
+const { MODEL } = await import("@renderism/ai");
 const { DIFFERENCE_KINDS } = agent as unknown as { DIFFERENCE_KINDS: Record<string, string> };
 const { projectTools } = await import("../src/tools.ts");
 const realFetch = globalThis.fetch;
