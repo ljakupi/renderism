@@ -70,6 +70,18 @@ test("dependency direction: @renderism/verification imports neither @renderism/r
   assert.deepEqual(named(found), []);
 });
 
+// docs/architecture/model-route.md §2: verification "never [depends] on render, ai or agent", and ai "depends on
+// images and core". The two are siblings above images: neither reaches the other.
+test("dependency direction: @renderism/verification does not import @renderism/ai", () => {
+  const found = reaches("verification").filter(({ target }) => ["@renderism/ai", "packages/ai"].includes(target));
+  assert.deepEqual(named(found), []);
+});
+
+test("dependency direction: @renderism/ai does not import @renderism/verification", () => {
+  const found = reaches("ai").filter(({ target }) => ["@renderism/verification", "packages/verification"].includes(target));
+  assert.deepEqual(named(found), []);
+});
+
 // --- One home for each moved name -----------------------------------------------------------------
 
 const HOMES = {
