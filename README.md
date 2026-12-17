@@ -1,37 +1,113 @@
 # Renderism
 
-A single-user tool that turns a building design into photographs of it. A project starts from views of a finished design (screenshots or exports from SketchUp, ArchiCAD, Revit and the like); reading SketchUp files directly is being built. Style reference images set the look. Renders are made at a small working size (about 1400 px wide) while the agent iterates; the 4K version of a render is made only when you press "Download 4K" on it. An agent (Claude Agent SDK, `claude-opus-5-5`) does the work; images come from Nano Banana 3. Video and an interactive tour are parked until the stills are indistinguishable from photographs.
+**Photographs of buildings that do not exist yet, true to the architect's model.**
 
-- Plan, milestones and issue index: [docs/PLAN.md](docs/PLAN.md)
-- Working rules for Claude sessions: [CLAUDE.md](CLAUDE.md)
-- What the Phase 0 spikes found: [docs/phase0-findings.md](docs/phase0-findings.md)
-- Status: [docs/STATUS.md](docs/STATUS.md)
+Renderism is a local, agent-first tool for architects. It reads a building design and produces still images that look like architectural photographs. It keeps the design exact: the same geometry, camera, materials and light in every view. An AI agent does the work through the app's own tools. The architect confirms each step and keeps every decision.
 
-## Run it
+> **Status:** the image route works today. The model route described below is being built. It reads SketchUp and Archicad files into a 3D scene, renders it physically, and turns that render into a photograph.
 
-Needs Node 24+, Blender 5.x, an Anthropic API key and a Gemini API key (paid tier).
+## Two routes
 
-1. `corepack pnpm install`
-2. Copy `.env.example` to `.env.local` and fill in the keys.
-3. `corepack pnpm dev`, then open http://localhost:3100
+| | Model route (professional) | Image route |
+|---|---|---|
+| **Input** | A SketchUp `.skp` or an Archicad `.fbx` export | Screenshots or exports of a finished design |
+| **Geometry and camera** | Rebuilt from the file; each view confirmed by the architect against the original export | Taken from the picture |
+| **Promise** | Exact window counts, positions, scale and camera; the same material and the same light in every view | A photographic image based on the picture, with no guarantee on details or consistency across views |
 
-The app listens on localhost only and has no login. Project data (database, uploads, scenes, previews) lives in `data/`, which is not in git.
+## How the model route works
 
-## Layout
+```mermaid
+flowchart LR
+  A[SketchUp .skp<br/>Archicad .fbx] --> B[Readers]
+  B --> C[Versioned 3D scene]
+  C --> D[View confirmed<br/>by the architect]
+  D --> E[Physical render<br/>+ passes]
+  E --> F[AI photographic pass]
+  F --> G[Geometry lock<br/>check and repair]
+  G --> H[Approval]
+  H --> I[4K on request]
+```
 
-| Path | What it is |
+1. **Read.** Each file is read into one renderer-neutral scene, in metres with Z up: meshes, both sides of every face, materials with real texture scale, saved views, layers and the sun. What the file could not tell is recorded, never invented.
+2. **Confirm the view.** A camera comes from a saved view, or is placed by hand in a 3D viewer. The architect checks it against an inspection image. The check uses the original export, landmarks and a measured distance. Missing geometry holds the view until a corrected export is supplied.
+3. **Render physically.** Mitsuba 3 renders the confirmed view with the file's materials, a real sun and sky or interior lights. Each image comes with pixel-exact passes: depth, normals, occurrence and material IDs, coverage and outlines.
+4. **Make it a photograph.** The image model turns the physical render into a photograph: surfaces, sky, plants and entourage. Entourage (trees, cars, people) is first placed in the 3D scene and confirmed, so it stands in the same place in every view.
+5. **Lock the geometry.** Every AI image is checked against the passes: camera, outlines, openings, thin elements and silhouette. A lost element is repaired locally or the image is blocked. The same material is compared across views by its material ID.
+6. **Deliver.** Work happens at a working size of 1400 px on the long edge. The 4K image is made only when the architect asks for it, and is checked again against native 4K passes.
+
+Shared definitions (scene format, coordinates, keys, passes, findings): [docs/model-route.md](docs/model-route.md).
+
+## Principles
+
+- **Accuracy before beauty.** Geometry comes from the model file, never from the image model.
+- **Consistent across views.** One scene, one sun, one material table for every camera.
+- **Agent-first, architect in control.** Every tool of the agent has a control in the app. Confirmation and approval are the architect's clicks.
+- **Small while working, large on request.** No 4K image without an explicit request.
+- **Costs are visible.** Every paid call is estimated, checked against the project budget and recorded. Physical rendering is local and free.
+- **Exterior and interior are independent.** A project can be either or both, each with its own look and approvals.
+
+## Technology
+
+| Area | Choice |
 |---|---|
-| `apps/web` | Next.js app: UI, API routes, server-sent events |
-| `packages/core` | SQLite schema, projects, uploads, job queue, events, approvals, cost ledger |
-| `packages/render` | Photoreal rendering: image handling, Nano Banana 3 client, render prompt, structure check, render jobs |
-| `packages/blender` | Persistent headless Blender worker (`worker/server.py`), its client and job types |
-| `packages/agent` | Agent harness: system prompt, project tools, hooks, session runner |
-| `evals` | Test fixtures and the script that makes a project from one (`node evals/seed.ts sample-building`) |
-| `spikes` | Phase 0 throwaway scripts |
+| App | Next.js, TypeScript on Node 24, SQLite (Drizzle), server-sent events |
+| Agent | Claude Agent SDK with `claude-opus-5-5`, through the app's own tools, with budget and audit hooks |
+| SketchUp reader | OpenSKP in an isolated Node process; skppy for sun and site settings |
+| FBX reader | ufbx in an isolated Rust worker |
+| Physical renderer | Mitsuba 3 in a persistent headless Python worker; Metal on Apple silicon, CPU fallback |
+| Denoiser | Intel Open Image Denoise |
+| Image model | Nano Banana 3 (Gemini), for the photographic pass |
+| 3D viewer | three.js, for placing cameras and entourage in the browser |
 
-## Checks
+Everything runs headless on one machine. No desktop 3D software is needed. Model files and site locations stay on the machine.
 
-- `corepack pnpm test` runs the package tests (the Blender ones start a real Blender).
-- `corepack pnpm typecheck` type-checks every package and the web app.
-- `node --env-file-if-exists=../../.env.local scripts/try-turn.ts "<message>"` in `packages/agent` runs one real agent turn from the terminal (spends a few cents).
-- `node --env-file-if-exists=../../.env.local scripts/try-existing.ts <folder>` in `packages/agent` runs the existing-design path on a folder of `view*.jpg` and `style*.*` images (spends about a dollar).
+## Getting started
+
+Requirements: Node 24+, an Anthropic API key and a Gemini API key (paid tier). Until the model route replaces it, Blender 5.x is still used to import SketchUp files.
+
+```sh
+corepack pnpm install
+cp .env.example .env.local   # then add your keys
+corepack pnpm dev            # http://localhost:3100
+```
+
+The app listens on localhost only and has no login. Projects (database, uploads, scenes, renders) live in `data/`, which is not in git.
+
+To try it without a design of your own, seed a project from a fixture:
+
+```sh
+node evals/seed.ts modern-house
+```
+
+## Development
+
+| Task | Command |
+|---|---|
+| Type check | `corepack pnpm typecheck` |
+| Unit tests | `corepack pnpm test` |
+| Browser test of the whole flow (free, stubbed) | `corepack pnpm --filter @renderism/web test:e2e` |
+| One package | `corepack pnpm --filter @renderism/render test` |
+
+Tests run locally; nothing is checked on GitHub. Work is done issue by issue and test-first. One agent writes failing tests from the acceptance criteria, and a different agent implements against them. [CLAUDE.md](CLAUDE.md) has the working rules.
+
+## Project layout
+
+| Path | Holds |
+|---|---|
+| `apps/web` | The web app: pages, API routes, events, browser tests |
+| `packages/core` | Database, projects, views, inputs, artifacts, job queue, costs |
+| `packages/render` | Image handling, the image-model client, request text, checks, delivery |
+| `packages/agent` | The agent's instructions, tools, hooks and turn runner |
+| `packages/skp` | SketchUp file reading: container, materials, geometry, audit |
+| `packages/blender` | Headless Blender worker, being replaced by the model route |
+| `evals` | Fixtures, seeding, the benchmark runner |
+| `docs` | Plan, status, design notes |
+
+The model route adds `packages/scene` (the 3D scene format and checks), `packages/fbx` (Rust FBX worker) and `packages/physical` (Mitsuba worker).
+
+## Documentation
+
+- [docs/model-route.md](docs/model-route.md): shared definitions of the model route
+- [docs/PLAN.md](docs/PLAN.md): direction and plan
+- [docs/STATUS.md](docs/STATUS.md): what exists, what was measured, known limits
+- [CLAUDE.md](CLAUDE.md): rules for agents working in this repository
