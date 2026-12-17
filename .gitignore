@@ -26,3 +26,5 @@ evals/results/**/*.png
 # Issue 29 spike: third-party readers, their environment and the parsed fixture
 spikes/skp/vendor/
 spikes/skp/work/
+
+.local
