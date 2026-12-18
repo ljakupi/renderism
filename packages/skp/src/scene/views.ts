@@ -3,7 +3,7 @@ import { hold, info, warn, type Camera, type Finding, type Occurrence, type Scen
 import type { Page, SkpModel } from "openskp";
 import { METRES_PER_INCH, sceneCamera } from "../model/cameras.ts";
 import { definitionsOf } from "../model/lineage.ts";
-import type { PlacedObject } from "../model/objects.ts";
+import { UNTAGGED, type PlacedObject } from "../model/objects.ts";
 import type { FileSettings, SavedSceneSettings } from "./settings.ts";
 
 type View = Scene["views"][number];
@@ -29,6 +29,14 @@ export function savedViews(model: SkpModel, placed: Placed, boundsM: [Vector, Ve
         "hidden-objects-unresolved",
         `The saved scene “${page.name}” hides something that could not be found in the model, so the view would show it.`,
         "In SketchUp, put what the scene hides on a tag of its own, switch that tag off in the scene and update the scene. Then save and add the file again.",
+        [id],
+      ));
+    }
+    if (showsWhatWasHidden(page, model, placed)) {
+      findings.push(hold(
+        "hidden-objects-unresolved",
+        `The saved scene “${page.name}” shows something that was hidden when the file was saved, and the view would leave it out.`,
+        "In SketchUp, open this scene, save the file and add it again. If scenes differ in what they hide, put each option on a tag of its own and switch the tags in the scenes instead.",
         [id],
       ));
     }
@@ -88,6 +96,25 @@ function hiddenOccurrences(page: Page, { objects, occurrences }: Placed, isHarml
     ids: idsWhere(({ entityId, hidden }) => (keepsObjects ? entityId !== null && listed.has(entityId) : hidden)),
     unresolved: [...listed].some((id) => !parts.has(id) && !isHarmless(id)),
   };
+}
+
+/**
+ * Whether a scene shows something that is hidden in the file. A scene that keeps what it hides says so of
+ * everything directly in the model, and what it does not list it shows; what is hidden inside a group is
+ * hidden in every scene.
+ */
+function showsWhatWasHidden(page: Page, model: SkpModel, { objects }: Placed): boolean {
+  const listed = new Set(page.hiddenEntityIds);
+  const off = new Set(hiddenLayers(page, model));
+  const shows = (id: number | null, tag: string) => (id === null || !listed.has(id)) && !off.has(tag);
+  if (page.useHiddenGeometry !== false && model.root.faces.some((face) => face.hidden && shows(face.id, face.layer || UNTAGGED))) return true;
+  if (page.useHiddenObjects === false) return false;
+  /** Per object, whether it is in a hidden part of the model that the scene shows. */
+  const shown: boolean[] = [];
+  for (const { parent, hidden, entityId, tag } of objects) {
+    shown.push((parent === null ? hidden : shown[parent] === true) && shows(entityId, tag));
+  }
+  return objects.some(({ mesh }, i) => mesh !== null && shown[i]);
 }
 
 /** Whether an id is of something that no view shows anyway: an edge, or a face that is hidden in the model itself. */

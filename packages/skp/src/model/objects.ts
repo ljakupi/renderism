@@ -12,7 +12,7 @@ import { cornerOf, MeshBuilder, triangleCount, triangleOf } from "./mesh.ts";
 /** Far above a large model (the sample house has 1439), and more than Blender handles with ease. */
 const MAX_PLACEMENTS = 100_000;
 /** The tag of everything that is on no other, as the file calls it. */
-const UNTAGGED = "Layer0";
+export const UNTAGGED = "Layer0";
 const IDENTITY: Matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 export type PlacedObject = ModelObject & {
