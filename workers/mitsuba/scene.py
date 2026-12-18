@@ -18,6 +18,9 @@ NO_MATERIAL = 0xFFFFFFFF
 # The sRGB colour of a face the source left without a material: a plain light grey.
 UNPAINTED = (200, 200, 200)
 
+# The mesh attribute that holds smooth normals. Mitsuba wants "vertex_" in front.
+SMOOTH = "vertex_smooth"
+
 
 class LoadedScene:
     """`shapes` says what each shape of `scene` is, by its index there."""
@@ -65,7 +68,7 @@ def load_scene(folder):
             parts_of[mesh] = split_by_materials(read_mesh(data, description["meshes"][mesh]))
         for part in parts_of[mesh]:
             name = f"shape-{len(shapes)}"
-            contents[name] = placed_mesh(name, part, world, paint.bsdf(part["front"], part["back"]))
+            contents[name] = placed_mesh(name, part, world, paint)
             shapes.append({"occurrence": index, "frontMaterial": material_index(part["front"]), "backMaterial": material_index(part["back"])})
     # Not optimised: that would merge shapes, and an index would no longer say which occurrence it is.
     scene = mi.load_dict(contents, optimize=False)
@@ -117,7 +120,7 @@ def split_by_materials(mesh):
         parts.append({
             "front": pair[0], "back": pair[1], "faces": faces.reshape(-1, 3).astype(np.uint32),
             "positions": mesh["positions"][used], "uvs": mesh["uvs"][used],
-            "normals": usable_normals(mesh["normals"], used),
+            "normals": smooth_normals(mesh, corners),
         })
     return parts
 
@@ -131,42 +134,89 @@ def back_materials(face, front, back_face, back_material):
     return np.where(faces[at] == face, back_material[first][at], front)
 
 
-def usable_normals(normals, used):
-    """The normals of these vertices; none (so the triangles' own are used) when one has no direction."""
-    if normals is None:
+def smooth_normals(mesh, corners):
+    """The normals at the triangles' corners (triangles × 3 × 3); None when they are the triangles' own, or when one
+    has no direction."""
+    if mesh["normals"] is None:
         return None
-    normals = normals[used]
-    return normals if np.all(np.linalg.norm(normals, axis=1) > 0) else None
+    normals = mesh["normals"][corners].astype(np.float64)
+    length = np.linalg.norm(normals, axis=2, keepdims=True)
+    if not np.all(length > 0):
+        return None
+    own = triangle_normals(mesh["positions"][corners].astype(np.float64))
+    is_own = np.sum(normals / length * own[:, None], axis=2) > 1 - 1e-6
+    return None if np.all(is_own) else normals
 
 
-def placed_mesh(name, part, world, bsdf):
+def triangle_normals(positions):
+    """The unit normal of each triangle (triangles × 3 corners × xyz); 0 for one without an area."""
+    normals = np.cross(positions[:, 1] - positions[:, 0], positions[:, 2] - positions[:, 0])
+    return unit(normals)
+
+
+def unit(vectors):
+    length = np.linalg.norm(vectors, axis=-1, keepdims=True)
+    return vectors / np.where(length > 0, length, 1)
+
+
+def placed_mesh(name, part, world, paint):
     """One part where its occurrence puts it, its positions in world metres."""
     linear, offset = world[:3, :3], world[:3, 3]
     mirrored = np.linalg.det(linear) < 0
     # A mirror turns a triangle over; the other corner order keeps its front the front.
-    faces = part["faces"][:, ::-1] if mirrored else part["faces"]
-    normals = None if part["normals"] is None else placed_normals(part["normals"], linear, mirrored)
+    order = slice(None, None, -1 if mirrored else 1)
+    faces = part["faces"][:, order]
+    positions = (part["positions"].astype(np.float64) @ linear.T + offset).astype(np.float32)
+    uvs = part["uvs"]
+    normals = None if part["normals"] is None else placed_normals(part["normals"][:, order], linear, mirrored)
+    if normals is not None:
+        # The normals are stored per triangle (relative_normals), so no corner is shared.
+        positions, uvs = positions[faces].reshape(-1, 3), uvs[faces].reshape(-1, 2)
+        faces = np.arange(len(positions), dtype=np.uint32).reshape(-1, 3)
+        normals, uvs = relative_normals(positions, uvs, normals)
     properties = mi.Properties()
     properties.set_id(name)
-    properties["bsdf"] = bsdf
-    mesh = mi.Mesh(name, len(part["positions"]), len(faces), props=properties, has_vertex_normals=normals is not None, has_vertex_texcoords=True)
-    parameters = mi.traverse(mesh)
-    parameters["vertex_positions"] = flat(part["positions"].astype(np.float64) @ linear.T + offset, np.float32)
-    parameters["vertex_texcoords"] = flat(part["uvs"], np.float32)
-    parameters["faces"] = flat(faces, np.uint32)
+    properties["bsdf"] = paint.bsdf(part["front"], part["back"], normals is not None)
+    mesh = mi.Mesh(name, len(positions), len(faces), props=properties, has_vertex_texcoords=True)
     if normals is not None:
-        parameters["vertex_normals"] = flat(normals, np.float32)
+        mesh.add_attribute(SMOOTH, 3, flat((normals + 1) / 2, np.float32))
+    parameters = mi.traverse(mesh)
+    parameters["vertex_positions"] = flat(positions, np.float32)
+    parameters["vertex_texcoords"] = flat(uvs, np.float32)
+    parameters["faces"] = flat(faces, np.uint32)
     parameters.update()
     return mesh
 
 
 def placed_normals(normals, linear, mirrored):
-    """Normals through the matrix of cofactors, which is right for any scale; None for a part squashed flat."""
+    """Unit normals through the matrix of cofactors, which is right for any scale; None for a part squashed flat."""
     a, b, c = linear
     cofactors = np.stack([np.cross(b, c), np.cross(c, a), np.cross(a, b)]) * (-1 if mirrored else 1)
-    placed = normals.astype(np.float64) @ cofactors.T
-    length = np.linalg.norm(placed, axis=1, keepdims=True)
-    return placed / length if np.all(length > 0) else None
+    placed = normals @ cofactors.T
+    return unit(placed) if np.all(np.any(placed != 0, axis=-1)) else None
+
+
+def relative_normals(positions, uvs, normals):
+    """The normals in the frame Mitsuba gives each flat triangle, as its `normalmap` takes them: the first axis along
+    the direction in which u grows, the third the triangle's own normal. And the uvs, moved by a thousandth of a
+    repeat where they give no such direction."""
+    corners = positions.reshape(-1, 3, 3).astype(np.float64)
+    uvs = uvs.reshape(-1, 3, 2).copy()
+    _, _, area = uv_edges(uvs)
+    without = np.abs(area) < 1e-6
+    uvs[without] += np.array([[0, 0], [1e-3, 0], [0, 1e-3]], dtype=np.float32)
+    first, second, area = uv_edges(uvs)
+    along_u = (second[:, 1:] * (corners[:, 1] - corners[:, 0]) - first[:, 1:] * (corners[:, 2] - corners[:, 0])) * np.sign(area)[:, None]
+    own = triangle_normals(corners)
+    tangent = unit(along_u - own * np.sum(own * along_u, axis=1, keepdims=True))
+    frame = np.stack([tangent, np.cross(own, tangent), own], axis=1)
+    return np.einsum("tcx,tax->tca", normals, frame), uvs.reshape(-1, 2)
+
+
+def uv_edges(uvs):
+    """Two edges of each triangle in the texture, and twice its area there (negative when it is mirrored)."""
+    first, second = (uvs[:, 1] - uvs[:, 0]).astype(np.float64), (uvs[:, 2] - uvs[:, 0]).astype(np.float64)
+    return first, second, first[:, 0] * second[:, 1] - first[:, 1] * second[:, 0]
 
 
 def flat(values, dtype):
@@ -182,11 +232,17 @@ class Paint:
         self.single = {}
         self.pairs = {}
 
-    def bsdf(self, front, back):
-        pair = (int(front), int(back))
-        if pair not in self.pairs:
-            self.pairs[pair] = mi.load_dict({"type": "twosided", "front": self.one(pair[0]), "back": self.one(pair[1])})
-        return self.pairs[pair]
+    def bsdf(self, front, back, smooth):
+        """The paint of a part. Mitsuba's `twosided` takes the side from the mesh's normal, and a smooth one can point
+        away from a viewer who sees the front. So the mesh is flat, and its smooth normals (SMOOTH) only bend the light:
+        `normalmap` bends back one that points away from the viewer, until it can be seen."""
+        key = (int(front), int(back), smooth)
+        if key not in self.pairs:
+            sides = {"type": "twosided", "front": self.one(key[0]), "back": self.one(key[1])}
+            if smooth:
+                sides = {"type": "normalmap", "normalmap": {"type": "mesh_attribute", "name": SMOOTH}, "flip_invalid_normals": True, "sides": sides}
+            self.pairs[key] = mi.load_dict(sides)
+        return self.pairs[key]
 
     def one(self, index):
         if index not in self.single:

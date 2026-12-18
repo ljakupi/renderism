@@ -38,7 +38,7 @@ The worker takes the first of these that starts, once per process, and names it 
 |---|---|
 | `beauty` | Linear RGB, float32. The environment is the background |
 | `depth` | Metres along the camera's forward axis; 0 on the background |
-| `normal` | Shading normal, world space. On the back of a face it still points out of its front |
+| `normal` | Shading normal, world space. It points out of the front also on the back of a face, except that a smooth one which points away from the viewer near a silhouette is bent back a little, until it can be seen |
 | `albedo` | Base colour without light, linear RGB |
 | `shape` | The place in `shapes` + 1; 0 on the background |
 
@@ -69,6 +69,7 @@ Proved by a sphere of 1 cm radius, whose centre has to land within 0.5 px and 1 
 
 - Positions are put in the world per occurrence; nothing is instanced. Each shape is one occurrence with one pair of (front, back) materials.
 - The back of a two-sided face is not a second surface: its material is the back of the front's. In a mirrored occurrence the triangles' corners are reversed, so that a front stays the front.
+- Smooth normals change the light, never the side that is seen. Mitsuba takes the side from the mesh's normal, and near a silhouette a smooth one points away from a viewer who sees the front. So every mesh is flat, and a part with smooth normals has them in a mesh attribute that Mitsuba's `normalmap` bends the light with. Normals that are the triangles' own are left out.
 - A material is its base colour or its texture (v = 0 at the bottom of the picture, repeated, bilinear). A face without a material is light grey.
 - Every occurrence is drawn, hidden ones too: what a view hides comes with its visibility (M7, M9). Opacity, tint and the rest of a material come with M11. A back drawn with a texture uses the UVs of the front.
 - On Metal and LLVM, Mitsuba numbers the shapes of all loaded scenes together, so its own shape index depends on what was loaded before. `render.py` turns it into the place in this scene.
@@ -79,17 +80,18 @@ Proved by a sphere of 1 cm radius, whose centre has to land within 0.5 px and 1 
 
 ## Measured
 
-On the owner's Apple M2 (8 cores, 24 GB), 2026-12-18, with `node packages/physical/scripts/measure.ts`: a generated scene of 200,000 triangles in 1,500 occurrences, 1400 × 934, path tracing to 8 bounces, 64 samples per pixel, gaussian filter. The machine was running other test suites throughout, at one-minute load averages of 38 to 186 on its 8 cores, so these are not the times of an idle one. Three runs on Metal and two on the processor; the last run of both, then the range of all:
+On the owner's Apple M2 (8 cores, 24 GB), 2026-12-18, with `node packages/physical/scripts/measure.ts`: a generated scene of 200,000 triangles in 1,500 occurrences, 1400 × 934, path tracing to 8 bounces, 64 samples per pixel, gaussian filter. The machine was running other test suites throughout, at one-minute load averages of 6 to 186 on its 8 cores, so these are not the times of an idle one. Four runs on Metal and three on the processor; the last run of both, then the range of all:
 
 | | `metal_ad_rgb` | range | `scalar_rgb` | range |
 |---|---|---|---|---|
-| Cold start, to the first answer | 1.4 s | 0.5–1.4 s | 0.9 s | 0.9–1.5 s |
-| Load of the scene | 2.0 s | 1.0–2.1 s | 0.8 s | 0.8–2.3 s |
-| Render, first | 9.3 s | 8.6–10.8 s | 138 s | 138–193 s |
-| Render, second (scene still loaded) | 9.6 s | 9.6–11.3 s | 202 s | 76–202 s |
-| Load average at the end of the second render | 49 | 38–115 | 186 | |
+| Cold start, to the first answer | 0.4 s | 0.4–1.4 s | 0.7 s | 0.7–1.5 s |
+| Load of the scene | 0.6 s | 0.6–2.1 s | 0.8 s | 0.8–2.3 s |
+| Render, first | 7.5 s | 7.5–10.8 s | 95 s | 95–193 s |
+| Render, second (scene still loaded) | 8.0 s | 8.0–11.3 s | 143 s | 76–202 s |
+| Load average at the end of the second render | 7 | 7–115 | 89 | |
 
 The processor variant competes with everything else for the cores and suffers most; the GPU variant hardly changes.
 
+- Smooth normals cost time. The same scene with every tower smooth takes about twice as long on Metal (10 s against 5.5 s at 32 samples per pixel) and a fifth longer on the processor variant than with the normals on the mesh, which showed the wrong side near silhouettes. Parts without smooth normals are not slower.
 - 4096 samples per pixel at 1400 × 934 of a single box, path tracing to 4 bounces, on Metal: 115 s (load average 153), 291 MB of memory beside what the GPU holds.
 - 64 samples per pixel of `depth`, `normal`, `albedo` and `shape` at 1400 × 934 on Metal: 1.8 s with the box filter, 6.4 s with the gaussian one.
