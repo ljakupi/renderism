@@ -30,7 +30,7 @@ export function box(target: Target, size: Point, options?: FaceOptions, at: Poin
 type VffRecord = { tag: number; payload: Uint8Array; children: VffRecord[] | null; child(tag: number): VffRecord | null };
 
 /** What a scene keeps, as SketchUp has it in a scene's properties. */
-export const KEEPS = { camera: 0x001, tags: 0x020, sectionPlanes: 0x040, hiddenObjects: 0x100 };
+export const KEEPS = { camera: 0x001, tags: 0x020, sectionPlanes: 0x040, hiddenGeometry: 0x080, hiddenObjects: 0x100 };
 // The parts of a saved scene in model.dat, by OpenSKP's reader; the last two by skppy's.
 const [SCENE, HEAD, NAME, PROPERTIES, HIDDEN_ENTITIES] = [29_000, 28_500, 28_501, 29_001, 29_003];
 const [ACTIVE_SECTION_PLANES, ANGLE_IS_OVER_HEIGHT] = [29_009, 13_510];
@@ -74,6 +74,30 @@ export function changeScene(model: VffBuilder, name: string, { keeps, hides = []
   };
 }
 
+// The sun settings in model.dat, by skppy's reader: a block of records, each a tag, the length and the value.
+const SUN_SETTINGS = 0x204;
+const [LONGITUDE, LATITUDE, NORTH] = [0x6595, 0x6596, 0x6598];
+
+/** Give the model a location of its own, as File > Geo-location does. `north` points to north, in the model's axes. */
+export function geoReference(model: VffBuilder, { latitude, longitude, north }: { latitude: number; longitude: number; north: Point }) {
+  model.setModelAttributes({ UsesGeoReferencing: true, Latitude: latitude, Longitude: longitude }, "GeoReference");
+  const block = (model._template as unknown as { sections: Map<number, VffRecord> }).sections.get(SUN_SETTINGS);
+  if (!block) throw new Error("no sun settings in the file");
+  const bytes = Buffer.from(block.payload);
+  const write = (tag: number, values: number[]) => {
+    const head = Buffer.alloc(6);
+    head.writeUInt16LE(tag);
+    head.writeUInt32LE(values.length * 8, 2);
+    const at = bytes.indexOf(head);
+    if (at < 0) throw new Error(`no setting ${tag} in the file`);
+    values.forEach((value, i) => bytes.writeDoubleLE(value, at + head.length + i * 8));
+  };
+  write(LATITUDE, [latitude]);
+  write(LONGITUDE, [longitude]);
+  write(NORTH, north);
+  block.payload = new Uint8Array(bytes);
+}
+
 /** The same file with its archive written anew, each entry as `change` returns it. */
 export async function rewrite(file: Uint8Array, change: (entry: Entry) => Entry): Promise<Buffer> {
   const bytes = Buffer.from(file);
@@ -84,4 +108,12 @@ export async function rewrite(file: Uint8Array, change: (entry: Entry) => Entry)
     entries.push(change({ name, data: Buffer.concat(chunks) }));
   }
   return Buffer.concat([bytes.subarray(0, bytes.indexOf("PK\x03\x04", 0, "latin1")), zip(entries)]);
+}
+
+/** A .skp with one box and one saved scene of this name. */
+export function houseWithScene(scene: string): Uint8Array {
+  const model = newModel();
+  model.addGroup("House", (group) => box(group, [4, 4, 3], { material: model.addMaterial("Oak", [150, 111, 51]) }));
+  model.addScene(scene, m(2, -8, 1.6), m(2, 0, 0.5), { fov: 40 });
+  return model.toBytes();
 }

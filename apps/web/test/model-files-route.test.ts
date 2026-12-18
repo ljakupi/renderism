@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { smallSkp } from "../../../packages/skp/test/support/skp-files.ts";
+import { houseWithScene } from "../../../packages/skp/test/support/skp-writer.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-model-files-route-"));
 process.env.RENDERISM_DATA_DIR = dir;
@@ -37,14 +38,16 @@ test("the route gives each SketchUp file of the project with what was read from 
   const { id } = core.createProject({ title: "Two files" });
   const other = core.createProject({ title: "Another" }).id;
   await upload(other, "elsewhere.skp", smallSkp());
-  await upload(id, "house.skp", smallSkp());
+  await upload(id, "house.skp", houseWithScene("Street"));
   await upload(id, "notes.skp", Buffer.from("Notes about the house."));
   const { status, text } = await get(id);
   assert.equal(status, 200);
   const { files } = JSON.parse(text);
-  assert.deepEqual(files.map((file: any) => [file.filename, file.surfaces.status, file.geometry.status]), [["house.skp", "read", "failed"], ["notes.skp", "failed", "failed"]]);
-  assert.deepEqual(files[0].surfaces.materials.map((material: any) => material.name), ["Oak"]);
   const reasonOf = (type: string, source: string) => core.listJobsOfType(id, type).find((job) => (job.payload as { source: string }).source === source)!.reason;
+  assert.deepEqual(files.map((file: any) => [file.filename, file.surfaces.status]), [["house.skp", "read"], ["notes.skp", "failed"]]);
+  assert.ok(!["failed", "reading"].includes(files[0].geometry.status), `house.skp was imported: ${JSON.stringify(files[0].geometry)}`);
+  assert.deepEqual(files[1].geometry, { status: "failed", reason: reasonOf("scene.import", files[1].source) });
+  assert.deepEqual(files[0].surfaces.materials.map((material: any) => material.name), ["Oak"]);
   assert.equal(files[1].surfaces.reason, reasonOf("skp.materials", files[1].source));
   assert.ok(!text.includes(dir), "no folder of this machine is told");
 });

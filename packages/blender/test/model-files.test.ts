@@ -13,15 +13,22 @@
 // now on (packages/skp/test/site-context.test.ts); a record made before has none: null. `reason` is the job's
 // reason in plain words; a file that was never read, whose reading was stopped, or whose stored list can no longer be
 // opened, has one too.
+//
+// Since #152 a file is read by "scene.import" instead of "blender.import". `geometry` follows that job: reading while
+// it is queued or running, its own reason when it failed, the reason of a reading that was stopped when it was
+// cancelled. When it succeeded it is neither failed nor still reading; if scenes are told then, they are the file's.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { after, test } from "node:test";
+import { after, test, type TestContext } from "node:test";
 import { NOT_SKETCHUP, smallSkp } from "../../skp/test/support/skp-files.ts";
+import { PATIENT } from "../../skp/test/support/skp-scene.ts";
+import { houseWithScene } from "../../skp/test/support/skp-writer.ts";
 import { HOUSE, temporaryData } from "./support/skp-import.ts";
 
 const { remove } = temporaryData();
 const core = await import("@renderism/core");
 const skp = await import("../../skp/src/index.ts");
+const scene = await import("../../scene/src/index.ts");
 const blender = await import("../src/index.ts");
 skp.registerSkpJobs();
 after(async () => {
@@ -181,3 +188,64 @@ for (const [what, spoil] of [
     assert.deepEqual([second!.surfaces.status, second!.geometry.status], ["read", "read"]);
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Issue #152: a file that is read by scene.import
+
+/** A "scene.import" that goes on until `end` is called, or the test is over. */
+function heldSceneImports(t: TestContext): () => void {
+  let end = () => {};
+  const ended = new Promise<void>((done) => (end = done));
+  core.registerJobHandler("scene.import", () => ended);
+  t.after(end);
+  return end;
+}
+const importScene = ({ projectId, relPath, filename }: ReturnType<typeof add>) => core.enqueueJob({ projectId, type: "scene.import", payload: { source: relPath, label: filename } });
+
+test("while scene.import of a file is queued or running, its saved scenes are being read", async (t) => {
+  const id = project();
+  const end = heldSceneImports(t);
+  const jobs = [importScene(add(id)), importScene(add(id))];
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(jobs.map((job) => core.getJob(job.id)!.status), ["running", "queued"]);
+  assert.deepEqual(blender.modelFiles(id).map(({ geometry }) => geometry), [{ status: "reading" }, { status: "reading" }]);
+  end();
+  for (const job of jobs) await core.waitForJob(job.id);
+});
+
+test("a scene.import that was cancelled is told with the same reason as a reading of the materials that was", async (t) => {
+  const id = project();
+  const end = heldSceneImports(t);
+  core.registerJobHandler("skp.materials", () => new Promise<void>((done) => t.after(() => done())));
+  t.after(() => skp.registerSkpJobs());
+  const input = add(id);
+  const [materials, scene] = [skp.startSkpMaterials(input)!, importScene(input)];
+  core.cancelJob(materials.id);
+  core.cancelJob(scene.id);
+  end();
+  assert.deepEqual([core.getJob(materials.id)!.status, (await core.waitForJob(scene.id)).status], ["canceled", "canceled"]);
+  const { surfaces, geometry } = blender.modelFiles(id)[0]!;
+  assertFailedPlainly(geometry, "geometry");
+  assert.deepEqual(geometry, surfaces);
+});
+
+test("regression guard: a scene.import that failed is told with the job's own reason", async () => {
+  const id = project();
+  core.registerJobHandler("scene.import", async () => {
+    throw new core.FailureWithReason("too large", "The file has more in it than can be read here.");
+  });
+  assert.equal((await core.waitForJob(importScene(add(id)).id)).status, "failed");
+  assert.deepEqual(blender.modelFiles(id)[0]!.geometry, { status: "failed", reason: "The file has more in it than can be read here." });
+});
+
+test("a file whose scene.import succeeded is told neither as failed nor as still being read, and no other scenes than its own are named", PATIENT, async () => {
+  const id = project();
+  skp.registerSkpJobs();
+  scene.registerSceneJobs();
+  const job = scene.startSceneImport(add(id, houseWithScene("Street")));
+  assert.ok(job, "there is a reader for .skp");
+  assert.equal((await core.waitForJob(job.id)).status, "succeeded");
+  const geometry = blender.modelFiles(id)[0]!.geometry as { status: string; scenes?: string[] };
+  assert.ok(!["failed", "reading"].includes(geometry.status), JSON.stringify(geometry));
+  assert.deepEqual(geometry.scenes ?? ["Street"], ["Street"]);
+});

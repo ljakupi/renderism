@@ -156,6 +156,28 @@ export function worldBox(folder: Folder, top?: number): [number[], number[]] {
   return [min, max];
 }
 
+/**
+ * Whether a view shows anything between `x` and `x` + 1 m, for who reads scene.json: in an occurrence that is
+ * not hidden, in the model or in the view, by itself, by its layer or by what it is in.
+ */
+export function showsAt({ json, bin }: Folder, viewName: string, x: number): boolean {
+  const view = json.views.find(({ name }) => name === viewName);
+  assert.ok(view, `the view "${viewName}"`);
+  const world = worldMatrices(json.occurrences);
+  const shown: boolean[] = [];
+  for (const { id, parent, hidden, layer } of json.occurrences) {
+    shown.push((parent === null || shown[parent]!) && !hidden && !view.hiddenOccurrences.includes(id) && !view.hiddenLayers.includes(layer ?? ""));
+  }
+  return json.occurrences.some(({ mesh }, i) => {
+    if (mesh === null || !shown[i]) return false;
+    const { positions, indices } = meshData(bin, json.meshes[mesh]!);
+    return indices.some((vertex) => {
+      const [at] = apply(world[i]!, [...positions.subarray(vertex * 3, vertex * 3 + 3)]);
+      return at! > x - 0.01 && at! < x + 1.01;
+    });
+  });
+}
+
 export const near = (actual: number, expected: number, tolerance: number, what: string) =>
   { if (!(Math.abs(actual - expected) <= tolerance)) throw new Error(`${what}: ${actual}, expected ${expected} ± ${tolerance}`); };
 export const allNear = (actual: readonly number[], expected: readonly number[], tolerance: number, what: string) => {

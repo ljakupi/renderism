@@ -29,6 +29,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
 import { materialEntry, skpFile, smallSkp } from "../../skp/test/support/skp-files.ts";
+import { PATIENT } from "../../skp/test/support/skp-scene.ts";
+import { houseWithScene } from "../../skp/test/support/skp-writer.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-model-info-"));
 process.env.RENDERISM_DATA_DIR = dir;
@@ -203,6 +205,40 @@ test("when only the import failed the materials are audited all the same, and th
   const { files: [file] } = await infoOf(id);
   assert.equal(file.geometry.reason, "The 3D model was not imported, because Blender is not installed.");
   assert.deepEqual([file.audit.untextured, file.audit.savedScenes, file.audit.site], [["Oak"], "unknown", "unknown"]);
+});
+
+// Issue #152: a file is read by "scene.import" now.
+test("a file whose scene.import succeeded is not told as failed or as having no saved scenes", PATIENT, async () => {
+  const id = project();
+  const scene = await import("../../scene/src/index.ts");
+  scene.registerSceneJobs();
+  const input = add(id, houseWithScene("Street"));
+  const jobs = [skp.startSkpMaterials(input), scene.startSceneImport(input)];
+  for (const job of jobs) assert.equal((await core.waitForJob(job!.id)).status, "succeeded");
+  const { files: [file] } = await infoOf(id);
+  assert.ok(!["failed", "reading"].includes(file.geometry.status), JSON.stringify(file.geometry));
+  assert.deepEqual(file.geometry.scenes ?? ["Street"], ["Street"]);
+  const { savedScenes } = file.audit;
+  assert.ok(savedScenes === "unknown" || (savedScenes.count === 1 && savedScenes.names[0] === "Street"), JSON.stringify(savedScenes));
+});
+
+test("a scene.import that was cancelled is told to the assistant with the reason of a reading that was stopped, and the scenes are unknown", async (t) => {
+  let end = () => {};
+  const ended = new Promise<void>((done) => (end = done));
+  t.after(end);
+  for (const type of ["scene.import", "blender.import"]) core.registerJobHandler(type, () => ended);
+  const id = project();
+  for (const type of ["scene.import", "blender.import"]) {
+    const input = add(id);
+    await core.waitForJob(skp.startSkpMaterials(input)!.id);
+    const job = core.enqueueJob({ projectId: id, type, payload: { source: input.relPath, label: "house.skp" } });
+    core.cancelJob(job.id);
+  }
+  end();
+  const { files: [byScene, byBlender] } = await infoOf(id);
+  assert.equal(byBlender.geometry.status, "failed");
+  assert.deepEqual(byScene.geometry, byBlender.geometry);
+  assert.equal(byScene.audit.savedScenes, "unknown");
 });
 
 test("a project without a SketchUp file has no files to tell of", async () => {
