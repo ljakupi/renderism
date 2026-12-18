@@ -72,14 +72,14 @@ test("a scene.bin of 4 GiB is read; one of 4 GiB and 1 byte is refused as too la
   await assertRefused(sized(4 * 1024 ** 3 + 1), "scene-too-large");
 });
 
-test("an occurrence placed 1,000,000 m from the origin is read; one placed 1,000,001 m away is refused", async () => {
+test("an occurrence that reaches 1,000,000 m from the origin is read; one placed 1,000,001 m away is refused", async () => {
   const { readScene } = await load();
   const placedAt = (axis: 3 | 7 | 11, metres: number) => {
     const matrix = [...IDENTITY];
     matrix[axis] = metres;
     return folderWith(buildScene({ meshes: [cubeMesh()], occurrences: [{ name: "Far shed", parent: null, matrix, mesh: 0 }] }));
   };
-  await readScene(placedAt(3, 1_000_000));
+  await readScene(placedAt(3, 999_999)); // the cube is 1 m wide, so its far side is at 1,000,000 m (#177)
   await readScene(placedAt(11, -1_000_000));
   await assertRefused(placedAt(3, 1_000_001), "buffer-invalid");
   await assertRefused(placedAt(7, -1_000_001), "buffer-invalid");

@@ -233,7 +233,7 @@ test("5: a parent's scale that places its child beyond 1,000,000 m is refused; e
   ])), "buffer-invalid", "scale 2 × 500,000.5 m");
   const { scene } = await readScene(folderWith(sceneOf([
     { name: "Scaled site", parent: null, matrix: placed(0, 0, 0, 2), mesh: null },
-    { name: "House", parent: 0, matrix: placed(500_000), mesh: 0 },
+    { name: "House", parent: 0, matrix: placed(499_999), mesh: 0 }, // 1 m wide: its far side is at 2 × 500,000 m (#177)
   ])));
   assert.equal(scene.occurrences.length, 2);
 });
@@ -243,7 +243,7 @@ test("5: a child whose parent brings it back within 1,000,000 m is read", async 
   const { scene } = await readScene(folderWith(sceneOf([
     { name: "Site", parent: null, matrix: placed(600_000), mesh: null },
     { name: "House", parent: 0, matrix: placed(-100_000), mesh: 0 },
-    { name: "Shed", parent: 0, matrix: placed(400_000), mesh: 0 },
+    { name: "Shed", parent: 0, matrix: placed(399_999), mesh: 0 }, // its far side is at exactly 1,000,000 m (#177)
   ])));
   assert.equal(scene.occurrences.length, 3);
 });

@@ -34,6 +34,8 @@ async function projectHiding(hidden: Hidden) {
   const file = join(folder, "scene.json");
   const scene = JSON.parse(readFileSync(file, "utf8"));
   Object.assign(scene.views[0], hidden);
+  // A view can hide only parts of the scene (#177), so the sofa is given the id that the view hides.
+  scene.occurrences[1].id = hidden.hiddenOccurrences[0] ?? scene.occurrences[1].id;
   writeFileSync(file, JSON.stringify(scene));
   await readScene(folder); // what is asked of the views below is what the contract accepts
   return made;

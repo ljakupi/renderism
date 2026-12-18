@@ -1,10 +1,11 @@
 // scene.bin: the geometry of a scene, written by SceneWriter and checked by readScene before anything
 // uses it. All elements are little-endian; every buffer starts at an offset aligned to 4 bytes (the
 // one-byte `side` buffer at any offset).
-import { mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
+import { type FileHandle, mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
 import { endianness } from "node:os";
 import { join } from "node:path";
-import { type Finding, hold, SceneFailure } from "./findings.ts";
+import { type Finding, SceneFailure } from "./findings.ts";
+import { type Box, multiply, placeBox, placementFindings, pointPlacer } from "./placement.ts";
 import { type BufferRange, type Mesh, type Occurrence, type Scene, sceneSchema } from "./schema.ts";
 
 export const SCENE_JSON = "scene.json";
@@ -16,8 +17,6 @@ export const NO_MATERIAL = 0xffffffff;
 export const SCENE_LIMITS = { occurrences: 100_000, placedTriangles: 50_000_000, materials: 10_000, binBytes: 4 * 1024 ** 3 };
 /** Farther from the origin than this is a unit or placement error, not a building. */
 export const MAX_COORDINATE_M = 1_000_000;
-/** Below this a placement squashes its part flat. */
-const SINGULAR_DETERMINANT = 1e-12;
 
 type BufferName = keyof Mesh["buffers"];
 /** Bytes per vertex or per triangle, and the alignment of each buffer. */
@@ -60,7 +59,7 @@ export type ReadScene = {
 export async function readScene(folder: string, { signal }: ReadSceneOptions = {}): Promise<ReadScene> {
   signal?.throwIfAborted();
   const scene = await readSceneJson(folder);
-  checkLimitsAndReferences(scene);
+  const placements = checkLimitsAndReferences(scene);
   const binPath = join(folder, SCENE_BIN);
   const size = await stat(binPath).then((s) => s.size, () => { throw damaged(`${SCENE_BIN} is missing`); });
   if (size > SCENE_LIMITS.binBytes) throw tooLarge("bytes of geometry", size, SCENE_LIMITS.binBytes);
@@ -68,11 +67,13 @@ export async function readScene(folder: string, { signal }: ReadSceneOptions = {
   signal?.throwIfAborted();
   const handle = await open(binPath, "r");
   try {
-    for (const mesh of scene.meshes) await checkValues(handle, mesh, scene.materials.length, signal);
+    const boxes: Box[] = [];
+    for (const mesh of scene.meshes) boxes.push(await checkValues({ handle, mesh, materialCount: scene.materials.length, signal }));
+    const placedBoxes = await checkPlacedVertices({ handle, scene, placements, boxes, signal });
+    return { scene, findings: [...scene.findings, ...placementFindings(scene.occurrences, placedBoxes)] };
   } finally {
     await handle.close();
   }
-  return { scene, findings: [...scene.findings, ...placementFindings(scene.occurrences)] };
 }
 
 async function readSceneJson(folder: string): Promise<Scene> {
@@ -96,7 +97,8 @@ async function readSceneJson(folder: string): Promise<Scene> {
   return parsed.data;
 }
 
-function checkLimitsAndReferences(scene: Scene) {
+/** Returns where each occurrence stands in the model: its matrix with those of its parents applied. */
+function checkLimitsAndReferences(scene: Scene): number[][] {
   if (scene.occurrences.length > SCENE_LIMITS.occurrences) throw tooLarge("placed parts", scene.occurrences.length, SCENE_LIMITS.occurrences);
   if (scene.materials.length > SCENE_LIMITS.materials) throw tooLarge("materials", scene.materials.length, SCENE_LIMITS.materials);
   // Views refer to occurrences by id (hiddenOccurrences), so an id must name one thing.
@@ -106,6 +108,11 @@ function checkLimitsAndReferences(scene: Scene) {
       if (seen.has(id)) throw unreadable(`two of the ${what}s have the id ${JSON.stringify(id)}`);
       seen.add(id);
     }
+  }
+  const occurrenceIds = new Set(scene.occurrences.map(({ id }) => id));
+  for (const view of scene.views) {
+    const unknown = view.hiddenOccurrences.find((id) => !occurrenceIds.has(id));
+    if (unknown !== undefined) throw unreadable(`view ${view.id} hides ${JSON.stringify(unknown)}, and no occurrence has that id`);
   }
   let placed = 0;
   const world: number[][] = [];
@@ -125,6 +132,7 @@ function checkLimitsAndReferences(scene: Scene) {
     placed += mesh.triangles;
   });
   if (placed > SCENE_LIMITS.placedTriangles) throw tooLarge("placed triangles", placed, SCENE_LIMITS.placedTriangles);
+  return world;
 }
 
 /** The buffer lies inside the file, at an aligned offset, with the length its count needs. */
@@ -148,18 +156,50 @@ function checkPlace(mesh: Mesh, name: BufferName, fileSize: number) {
 /** A multiple of every element size (12, 8, 4, 1), so that no element is split between two reads. */
 const CHUNK_BYTES = 12 * 1024 * 1024;
 
-async function checkValues(handle: Awaited<ReturnType<typeof open>>, mesh: Mesh, materialCount: number, signal: AbortSignal | undefined) {
-  const where = (name: string) => `mesh ${mesh.id} (${mesh.name}): ${name}`;
-  const finite = (name: string, limit: number) => (view: DataView) => {
+type BinRead = { handle: FileHandle; mesh: Mesh; signal: AbortSignal | undefined };
+
+const bufferOf = (mesh: Mesh, name: BufferName) => `mesh ${mesh.id} (${mesh.name}): ${name}`;
+
+/** Give `check` one buffer of a mesh, chunk by chunk. */
+async function readBuffer({ handle, mesh, signal }: BinRead, name: BufferName, check: (view: DataView) => void) {
+  const range = mesh.buffers[name];
+  if (!range) return;
+  for (let done = 0; done < range.length; done += CHUNK_BYTES) {
+    signal?.throwIfAborted();
+    const bytes = new Uint8Array(Math.min(CHUNK_BYTES, range.length - done));
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, range.offset + done);
+    if (bytesRead !== bytes.length) throw damaged(`${bufferOf(mesh, name)} could not be read to its end`);
+    check(new DataView(bytes.buffer));
+  }
+}
+
+/** False for a coordinate that is not a number too. */
+const isWithinLimit = (x: number, y: number, z: number) => Math.abs(x) <= MAX_COORDINATE_M && Math.abs(y) <= MAX_COORDINATE_M && Math.abs(z) <= MAX_COORDINATE_M;
+
+/** Check every value of a mesh's buffers. Returns the box round its vertices, in the mesh's own coordinates. */
+async function checkValues({ materialCount, ...read }: BinRead & { materialCount: number }): Promise<Box> {
+  const { mesh } = read;
+  const where = (name: BufferName) => bufferOf(mesh, name);
+  const finite = (name: BufferName) => (view: DataView) => {
     for (let i = 0; i < view.byteLength; i += 4) {
       const v = view.getFloat32(i, true);
-      if (!Number.isFinite(v) || Math.abs(v) > limit) throw damaged(`${where(name)} holds ${v}`);
+      if (!Number.isFinite(v)) throw damaged(`${where(name)} holds ${v}`);
     }
   };
+  // A mesh without vertices is a point at its own origin.
+  const low = mesh.vertices ? Infinity : 0, high = -low;
+  const box: Box = [low, low, low, high, high, high];
   const checks: [BufferName, (view: DataView) => void][] = [
-    ["positions", finite("positions", MAX_COORDINATE_M)],
-    ["normals", finite("normals", Infinity)],
-    ["uvs", finite("uvs", Infinity)],
+    ["positions", (view) => {
+      for (let at = 0; at < view.byteLength; at += 12) {
+        const x = view.getFloat32(at, true), y = view.getFloat32(at + 4, true), z = view.getFloat32(at + 8, true);
+        if (!isWithinLimit(x, y, z)) throw damaged(`${where("positions")} holds ${x}, ${y}, ${z}`);
+        box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.min(box[2], z);
+        box[3] = Math.max(box[3], x); box[4] = Math.max(box[4], y); box[5] = Math.max(box[5], z);
+      }
+    }],
+    ["normals", finite("normals")],
+    ["uvs", finite("uvs")],
     ["indices", (view) => {
       for (let i = 0; i < view.byteLength; i += 4) {
         const v = view.getUint32(i, true);
@@ -179,85 +219,38 @@ async function checkValues(handle: Awaited<ReturnType<typeof open>>, mesh: Mesh,
       }
     }],
   ];
-  for (const [name, check] of checks) {
-    const range = mesh.buffers[name];
-    if (!range) continue;
-    for (let done = 0; done < range.length; done += CHUNK_BYTES) {
-      signal?.throwIfAborted();
-      const bytes = new Uint8Array(Math.min(CHUNK_BYTES, range.length - done));
-      const { bytesRead } = await handle.read(bytes, 0, bytes.length, range.offset + done);
-      if (bytesRead !== bytes.length) throw damaged(`${where(name)} could not be read to its end`);
-      check(new DataView(bytes.buffer));
-    }
-  }
+  for (const [name, check] of checks) await readBuffer(read, name, check);
+  return box;
 }
 
 /**
- * A hold for every occurrence whose matrix squashes flat something that would be drawn: its own mesh or
- * one beneath it. An empty group squashed flat hides nothing. The other occurrences are not touched.
+ * Every vertex lies within the limit where its occurrence puts it. The box round the mesh settles that
+ * for nearly all of them. Where a corner of the box is beyond the limit a vertex need not be, so the
+ * vertices are read again: the work of a second scan at most for what is placed, and only then.
+ * Returns the box round each occurrence's mesh in the model; undefined without a mesh.
  */
-function placementFindings(occurrences: Occurrence[]): Finding[] {
-  const drawn = occurrences.map((o) => o.mesh !== null);
-  // A parent comes before its children, so walking backwards reaches every child before its parent.
-  for (let i = occurrences.length - 1; i >= 0; i--) {
-    const parent = occurrences[i]?.parent;
-    if (drawn[i] && parent !== null && parent !== undefined) drawn[parent] = true;
+async function checkPlacedVertices({ handle, scene, placements, boxes, signal }: {
+  handle: FileHandle; scene: Scene; placements: number[][]; boxes: Box[]; signal: AbortSignal | undefined;
+}): Promise<(Box | undefined)[]> {
+  const placedBoxes: (Box | undefined)[] = [];
+  for (const [i, occurrence] of scene.occurrences.entries()) {
+    const placement = placements[i];
+    const mesh = occurrence.mesh === null ? undefined : scene.meshes[occurrence.mesh];
+    const box = occurrence.mesh === null ? undefined : boxes[occurrence.mesh];
+    const placed = placement && box ? placeBox(placement, box) : undefined;
+    placedBoxes.push(placed);
+    if (!placement || !mesh || !placed) continue;
+    const [x0, y0, z0, x1, y1, z1] = placed;
+    if (isWithinLimit(x0, y0, z0) && isWithinLimit(x1, y1, z1)) continue;
+    const place = pointPlacer(placement);
+    await readBuffer({ handle, mesh, signal }, "positions", (view) => {
+      for (let at = 0; at < view.byteLength; at += 12) {
+        const [x, y, z] = place(view.getFloat32(at, true), view.getFloat32(at + 4, true), view.getFloat32(at + 8, true));
+        if (!isWithinLimit(x, y, z)) throw damaged(`occurrence ${i} places a vertex of mesh ${mesh.id} at ${x}, ${y}, ${z} m`);
+      }
+    });
   }
-  return occurrences.flatMap((o, i) => {
-    if (!drawn[i] || Math.abs(determinant(o.matrix)) >= SINGULAR_DETERMINANT) return [];
-    const name = nameInModel(occurrences, i);
-    return [hold(
-      "singular-transform",
-      `${name} is scaled to nothing in the model, so it cannot be drawn.`,
-      `In the model, give ${name} its size back (or delete it if it is not needed), save, and add the file again.`,
-    )];
-  });
-}
-
-/**
- * How the architect can find an occurrence in the model: its name; where another shares it, the
- * groups it sits in (“Stair” in “South wing”); where those are the same too, which one of them it is.
- * Worked out only for an occurrence that has a finding, so a large model is not walked for each part.
- */
-function nameInModel(occurrences: Occurrence[], index: number): string {
-  const groupsOf = (i: number): string[] => {
-    const groups: string[] = [];
-    for (let parent = occurrences[i]?.parent ?? null; parent !== null; parent = occurrences[parent]?.parent ?? null) {
-      groups.unshift(occurrences[parent]?.name ?? "");
-    }
-    return groups;
-  };
-  const name = occurrences[index]?.name ?? "";
-  const quoted = `“${name}”`;
-  const sameName = occurrences.flatMap((o, i) => (o.name === name ? [i] : []));
-  if (sameName.length < 2) return quoted;
-  const groups = groupsOf(index);
-  const where = groups.length ? `${quoted} in ${groups.map((group) => `“${group}”`).join(" › ")}` : quoted;
-  const key = groups.join("\u0000");
-  const samePlace = sameName.filter((i) => groupsOf(i).join("\u0000") === key);
-  if (samePlace.length < 2) return where;
-  return `${where} (number ${samePlace.indexOf(index) + 1} of the ${samePlace.length} there with this name)`;
-}
-
-/** The product of two row-major 4 × 4 matrices: `a` applied after `b`. */
-function multiply(a: number[], b: number[]): number[] {
-  const out = new Array<number>(16);
-  for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < 4; c++) {
-      let sum = 0;
-      for (let k = 0; k < 4; k++) sum += (a[r * 4 + k] ?? 0) * (b[k * 4 + c] ?? 0);
-      out[r * 4 + c] = sum;
-    }
-  }
-  return out;
-}
-
-/** The determinant of a row-major 4 × 4 matrix, by its 2 × 2 minors. */
-export function determinant(m: number[]): number {
-  const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0, i = 0, j = 0, k = 0, l = 0, mm = 0, n = 0, o = 0, p = 0] = m;
-  const s0 = a * f - e * b, s1 = a * g - e * c, s2 = a * h - e * d, s3 = b * g - f * c, s4 = b * h - f * d, s5 = c * h - g * d;
-  const c5 = k * p - o * l, c4 = j * p - n * l, c3 = j * o - n * k, c2 = i * p - mm * l, c1 = i * o - mm * k, c0 = i * n - mm * j;
-  return s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0;
+  return placedBoxes;
 }
 
 // ---------------------------------------------------------------------------------------------

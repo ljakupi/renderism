@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { fromPixels, readPixels, type Pixels } from "./pixels.ts";
+import { fromPixels, openImage, readPixels, type Pixels } from "./pixels.ts";
 
 /** A rectangle inside an image as fractions of its width and height: [left, top, right, bottom], each 0 to 1. */
 export type Box = [number, number, number, number];
@@ -19,12 +19,6 @@ class BoxRefused extends Error {
     this.reason = reason;
   }
 }
-
-/**
- * Open an image file the one way every package does, so crops and outline maps agree on what is up:
- * tolerant of small damage, with the camera's orientation tag applied.
- */
-export const openImage = (path: string): sharp.Sharp => sharp(path, { failOn: "none" }).rotate();
 
 /** The size an image is displayed at, from its header: a photo stored on its side has width and height swapped. */
 function displayedSize(meta: sharp.Metadata): { width: number; height: number } | null {

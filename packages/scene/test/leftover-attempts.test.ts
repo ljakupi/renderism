@@ -2,7 +2,7 @@
 // scene.import removes the leftover .attempt-* folders it finds when it starts (the scene lane is
 // serial, so none can belong to a running job). Published revisions are left alone.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { mockAdapter, skpFile, temporaryData } from "./support/scene-files.ts";
@@ -85,4 +85,26 @@ test("1: a refused import (a picture named .skp) also removes the leftovers", as
   assert.match(done.error ?? "", /format-mismatch/);
   assert.equal(existsSync(left), false, "the leftover attempt is removed");
   assert.deepEqual(scenesFolder(id), []);
+});
+
+// Issue #177, item 5: cleaning up is housekeeping, so a leftover that cannot be removed does not stop the import.
+test("5 (#177): a leftover .attempt-* folder that cannot be removed does not fail the import, and the other leftovers are still removed", {
+  skip: process.getuid?.() === 0 ? "root can remove any folder" : process.platform === "win32" ? "needs POSIX permissions" : false,
+}, async () => {
+  await setup();
+  const id = project();
+  // Either side of the stuck one by name, so that one of them comes after it in whatever order they are listed.
+  const before = leaveAttempt(id, ".attempt-00000000");
+  const stuck = leaveAttempt(id, ".attempt-77777777");
+  const behind = leaveAttempt(id, ".attempt-ffffffff");
+  chmodSync(join(stuck, "textures"), 0o500); // its picture cannot be deleted
+  try {
+    const revision = await importFile(id, skpFile({ do: "cube", tag: "leftovers-stuck" }));
+    assert.equal(existsSync(core.resolveInProject(id, `scenes/${revision}/scene.json`)), true, "the scene is published");
+    assert.equal(existsSync(join(stuck, "textures", "brick.png")), true, "the folder could indeed not be removed");
+    assert.deepEqual([existsSync(before), existsSync(behind)], [false, false], "the other leftovers are removed");
+    assert.deepEqual(scenesFolder(id), [".attempt-77777777", revision].sort());
+  } finally {
+    chmodSync(join(stuck, "textures"), 0o700);
+  }
 });

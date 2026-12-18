@@ -182,6 +182,7 @@ export const BROKEN: Record<string, () => SceneFiles> = {
  * A valid scene whose scene.bin is a sparse file of about 2.45 GiB (#173): one mesh of 100,000,000
  * vertices and 30,000,000 triangles placed once, every value zero (which readScene accepts). Checking
  * all of it takes a minute or more; nothing but scene.json is written to disk.
+ * This relies on a filesystem with sparse files (APFS, ext4) under TMPDIR; on another, all 2.45 GiB are written.
  */
 export const LARGE_SPARSE = { vertices: 100_000_000, triangles: 30_000_000 } as const;
 export function largeSparseScene(spec: Pick<SceneSpec, "units" | "source"> = {}): { json: SceneJson; binBytes: number } {
