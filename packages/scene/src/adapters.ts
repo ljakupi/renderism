@@ -1,7 +1,7 @@
 // The readers of model files, and which one takes a file. The extension is the first guess; the
 // file's first bytes decide. A file whose name and content disagree, a format the model route does not
 // read, or a reader that cannot run here is refused in plain words before any reader starts.
-import { fileExtension } from "@renderism/core";
+import { fileExtension, guessInputKind } from "@renderism/core";
 import type { FindingCode } from "./findings.ts";
 
 export const SNIFFED_FORMATS = ["skp", "fbx-binary", "fbx-ascii", "collada", "ifc", "gltf", "image", "unknown"] as const;
@@ -106,7 +106,9 @@ export function adapterFor(filename: string, head: Uint8Array): SceneAdapter | R
   if (!byName.length) {
     return {
       code: "format-unsupported", detail: `no reader is registered for ${extension || "files without an extension"}`,
-      message: "This kind of file cannot be read as a 3D model. Save the model as a SketchUp file (.skp), or export it as FBX, and add that file.",
+      message: extension === ".fbx"
+        ? "FBX files cannot be read yet. Add the model as a SketchUp file (.skp), or add exported images of the views."
+        : "This kind of file cannot be read as a 3D model. Save the model as a SketchUp file (.skp), or export it as FBX, and add that file.",
     };
   }
   const format = sniffFormat(head);
@@ -114,6 +116,17 @@ export function adapterFor(filename: string, head: Uint8Array): SceneAdapter | R
   if (!adapter) return mismatch(extension, format);
   const available = adapter.available();
   return available.ok ? adapter : unavailable(format, `${adapter.id} cannot run here: ${available.reason}`);
+}
+
+/**
+ * Why a file added to a project cannot be used as a model: it is a model file, and no registered reader takes
+ * its format. Null for every other file. What is inside is only looked at once the file is imported.
+ */
+export function unreadableModelFile(filename: string): Refusal | null {
+  const isModel = fileExtension(filename) in UNSUPPORTED || guessInputKind(filename) === "model_3d";
+  if (!isModel || hasAdapterForName(filename)) return null;
+  const result = adapterFor(filename, new Uint8Array());
+  return isRefusal(result) ? result : null;
 }
 
 function unavailable(format: SniffedFormat, detail: string): Refusal {

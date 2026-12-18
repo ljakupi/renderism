@@ -123,8 +123,12 @@ export const sceneSchema = z.strictObject({
 export type Scene = z.infer<typeof sceneSchema>;
 
 const count = z.number().int().nonnegative();
-/** import.json. Timings and memory live here, never in scene.json, so identical scenes stay identical bytes. */
-export const importRecordSchema = z.strictObject({
+/**
+ * import.json. Timings and memory live here, never in scene.json, so identical scenes stay identical bytes.
+ * These are the fields every reader writes. A reader may add its own, which its package checks
+ * (`skpImportRecordSchema` in packages/skp).
+ */
+export const importRecordSchema = z.looseObject({
   sceneRevision: z.string().regex(/^[0-9a-f]{16}$/),
   adapter: z.strictObject({ id: z.string(), version: z.string(), settings: z.record(z.string(), z.unknown()) }),
   counts: z.strictObject({

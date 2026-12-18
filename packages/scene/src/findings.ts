@@ -15,6 +15,12 @@ export const FINDING_CODES = [
   "units-unknown",
   "texture-missing",
   "aspect-from-window",
+  "fov-axis-assumed",
+  "material-unmatched",
+  "hidden-objects-unresolved",
+  "section-plane-unapplied",
+  "sun-not-read",
+  "location-not-used",
 ] as const;
 export type FindingCode = (typeof FINDING_CODES)[number];
 
