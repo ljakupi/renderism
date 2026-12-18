@@ -1,5 +1,6 @@
 import type { Job, ProjectEvent } from "@renderism/core";
 import { renderAgain } from "@renderism/core/drawn-changes";
+import { routeOf } from "@renderism/core/view-route";
 import { keepJobs } from "./render-states";
 import type { ProjectState } from "./state";
 
@@ -52,9 +53,10 @@ export const sameButProgress = (a: readonly Job[], b: readonly Job[]): boolean =
     return other !== undefined && (job === other || sameContent(job, { ...other, progress: job.progress, message: job.message }));
   });
 
-/** The state with the views to render again as its marks, list, views and renders now say. */
+/** The state with the image views to render again as its marks, list, views and renders now say (as `viewsToRenderAgain` does on the server). */
 function withRenderAgain(state: ViewState): ViewState {
-  const ids = renderAgain(state.views, state.artifacts, { marks: state.marks, list: state.requestedChanges }).map((view) => view.id);
+  const imageViews = state.views.filter((view) => routeOf(view) === "image");
+  const ids = renderAgain(imageViews, state.artifacts, { marks: state.marks, list: state.requestedChanges }).map((view) => view.id);
   return { ...state, renderAgain: keep(state.renderAgain, ids) };
 }
 

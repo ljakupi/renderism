@@ -70,5 +70,5 @@ export function deleteInput(inputId: string) {
   removeThumbnails(input.projectId, input.relPath);
   db().delete(schema.inputs).where(eq(schema.inputs.id, inputId)).run();
   emitEvent(input.projectId, { type: "input.deleted", inputId });
-  refreshViews(input.projectId);
+  refreshViews(input.projectId, inputId);
 }
