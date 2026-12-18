@@ -66,7 +66,7 @@ The way to do it is **`/implement-issue <issues>`** (`.claude/skills/implement-i
 3. **Gates.** The orchestrator runs `tdd-gate.mjs` itself after each step: only tests in the RED commit and at least one failing for the right reason; then tests unchanged since RED, type check and every test passing.
 4. **Review**, by agents that did not write the code and have not seen its authors' reasoning: `issue-verifier` (each acceptance criterion), `code-reviewer` (security and code quality, on every issue), and `ui-reviewer` for interface changes. Blocking findings are fixed and checked again, in three rounds at most; a critical finding still open after the third becomes a follow-up issue and the pull request is a draft.
 5. **Pull request**, one per issue, with the record: acceptance criteria, RED and GREEN evidence, review verdicts, money spent. It asks before spending money.
-6. **Merge and close out.** The open decisions are put to the owner in one question; then each ready pull request is merged (dependencies first), its issue closed, `main` updated, its worktree removed, and the follow-ups the owner accepted filed. A draft or a pull request waiting on a paid run or a sign-off is not merged.
+6. **Merge and close out.** The open decisions are put to the owner interactively (`AskUserQuestion`), each with Claude's recommended answer first and why; then each ready pull request is merged (dependencies first), its issue closed, `main` updated, its worktree removed, and the follow-ups the owner accepted filed. A draft or a pull request waiting on a paid run or a sign-off is not merged.
 
 Rules that hold for anyone working on an issue, by that command or by hand:
 
