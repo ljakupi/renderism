@@ -813,5 +813,24 @@ Known limits:
 - **`openImage`** (`@renderism/images`) is the one way a picture file is opened, used by the crops and by `structure.ts`, so both apply the orientation tag the same way. The error for a refused box is named `BoxRefused`; its reason is unchanged. `mergeUsage` and `usageCost` take a typed `TokenUsage` instead of `any`.
 - Measured (free): all tests pass (scene 96); the request guard for the sample building now also covers a render with two reference crops and a style reference, unchanged by this issue.
 
+## The Mitsuba worker (M6, #155, 2026-12-18)
+
+The model route can draw: a published scene revision through an exact camera, with Mitsuba 3.9.1. Nothing in the app calls it yet; M9 (inspection images) is the first to.
+
+What exists:
+- **`workers/mitsuba`**: the Python worker (`server.py`, `requests.py`, `camera.py`, `scene.py`, `render.py`), set up once with `uv sync --frozen`. It runs on Metal, or else LLVM, or else the plain processor variant. It keeps the last 2 scenes loaded, checks each request against `contracts/worker/mitsuba-request.schema.json` again, and gets no keys.
+- **`packages/physical`**: `renderToFolder(projectId, request, signal, { timeoutMs })` and `physicalWorker()`. A request is refused before the worker sees it when it has an unknown field, a revision that is not published in the project, a long edge over 1400 px or samples outside 1–4096. A crash, a timeout (300 s unless set) or a cancel ends the process; nothing is left, and the next request starts a new one. Complete results are in the project's `physical/<id>/` and belong to the caller.
+- **The stand-in**, `RENDERISM_PHYSICAL_STUB=1`: the same files without Python or Mitsuba, each part drawn as its bounding box.
+- **Restart**: `physical.inspect` and `physical.render` jobs left open run again once (`jobs.requeued`, a migration); `physical.deliver` and all others fail as before. Unfinished `physical/.attempt-*` folders are removed.
+- Setup, the camera conversion with its test cases, and all measured times: `docs/physical-renderer.md`.
+
+Measured (free, Apple M2, under heavy other load): the four camera cases land within 0.5 px and 1 mm. A scene of 200,000 triangles in 1,500 occurrences loads in about 2 s and takes 11 s at 1400 × 934 and 64 samples per pixel on Metal. A simple scene at 4096 samples takes 115 s.
+
+Known limits:
+- Materials are a base colour or a texture: no opacity, tint or gloss yet (M11). The back of a face drawn with a texture uses the front's UVs.
+- Every occurrence is drawn, hidden ones too, and section cuts are not applied (M7, M9).
+- A detailed scene at thousands of samples takes longer than the 300 s a render has by default; the caller sets `timeoutMs`. Passes other than `beauty` are four times slower with the gaussian filter than with the box filter.
+- The LLVM variant was not tried here: this Mac has no LLVM library, and the worker passes over it as intended.
+
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, drawing views from the scene (#33). The order is in `PLAN.md`, section 6.

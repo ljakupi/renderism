@@ -11,6 +11,7 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 | Task | Command |
 |---|---|
 | Install | `corepack pnpm install` |
+| Install the physical renderer, once | `cd workers/mitsuba && uv sync --frozen` (Mitsuba 3.9.1 in an environment of its own; without it the tests that start it skip themselves) |
 | Type check everything | `corepack pnpm typecheck` |
 | Unit tests | `corepack pnpm test` (the `packages/blender` tests start a real Blender) |
 | Browser test of the whole flow | `corepack pnpm --filter @renderism/web test:e2e`: before every pull request that touches `apps/web`. It checks that the flows work, not how the screens look (rule 11). Free: image model and agent stubbed, no keys, temporary data folder; the app's own connections to outside hosts are refused and checked. It starts its own server on port 3245, so stop any `next dev` running in the same folder first. Once per machine, install its browser: `corepack pnpm --filter @renderism/web exec playwright install chromium` |
@@ -91,4 +92,5 @@ Interface work follows `.claude/rules/web-ui.md`, which also says which design s
 - **The output's aspect ratio** follows the first image sent to the image model, which must be the source view.
 - **Fully transparent glass** in a source view is easy for the image model to misplace.
 - **Blender** is 5.3 with Python 3.13. Anything that must run inside it has to be pure Python or built for that version.
+- **Mitsuba** is started by tests in `packages/physical/test` only. Everywhere else, switch on the stand-in with `RENDERISM_PHYSICAL_STUB=1`.
 - **Third-party code** (parsers, add-ons) is pinned to an exact version and read before it is installed.
