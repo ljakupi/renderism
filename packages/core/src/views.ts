@@ -1,12 +1,15 @@
 // The shot list: one ordered list of a project's views that the user controls (issue #39). A view
 // has an identity of its own, so renaming or moving it changes nothing that points at it; renders
-// still find their view by its image (`relPath`, a render's meta.source).
+// still find their view by its image (`relPath`, a render's meta.source). A view of the 3D model
+// (issue #151, model-views.ts) has no upload of its own and is left alone by the uploads.
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "./db/client.ts";
 import { emitEvent } from "./events.ts";
 import { newId, now } from "./ids.ts";
+import { parseViewSource, type ModelViewSource } from "./model-view-source.ts";
 import { MAX_VIEW_NAME, defaultViewName } from "./view-names.ts";
+import { routeOf } from "./view-route.ts";
 
 export { MAX_VIEW_NAME, defaultViewName };
 
@@ -18,7 +21,22 @@ export const VIEW_REVIEWS = ["approved", "needs-changes"] as const;
 export type ViewReview = (typeof VIEW_REVIEWS)[number];
 
 type ViewRow = typeof schema.views.$inferSelect;
-export type View = Omit<ViewRow, "group" | "review"> & { group: ViewGroup | null; review: ViewReview | null };
+
+/** What keeps a view from being rendered until it is resolved, in words for the architect. */
+export type ViewHold = { code: "source-missing"; message: string };
+export const SOURCE_MISSING: ViewHold = {
+  code: "source-missing",
+  message: "The model file of this view was removed. Add it again, or remove the view.",
+};
+
+export type View = Omit<ViewRow, "group" | "review" | "source"> & {
+  group: ViewGroup | null;
+  review: ViewReview | null;
+  /** Where a view of the 3D model comes from; null for a view of an uploaded image. */
+  source: ModelViewSource | null;
+  /** What keeps the view from being rendered; empty while nothing does. */
+  holds: ViewHold[];
+};
 
 export const viewName = z
   .string()
@@ -57,13 +75,24 @@ export type ViewReviewInput = z.input<typeof viewReviewInput>;
 
 const toGroup = (value: string | null): ViewGroup | null => VIEW_GROUPS.find((group) => group === value) ?? null;
 const toReview = (value: string | null): ViewReview | null => VIEW_REVIEWS.find((review) => review === value) ?? null;
-const fromRow = (row: ViewRow): View => ({ ...row, group: toGroup(row.group), review: toReview(row.review) });
+/** The ids of the project's uploads, against which a model view's file is checked. */
+const inputIdsOf = (projectId: string): ReadonlySet<string> =>
+  new Set(db().select({ id: schema.inputs.id }).from(schema.inputs).where(eq(schema.inputs.projectId, projectId)).all().map((input) => input.id));
+
+function fromRow(row: ViewRow, inputIds: ReadonlySet<string>): View {
+  const source = parseViewSource(row.source);
+  const holds = source && !inputIds.has(source.inputId) ? [SOURCE_MISSING] : [];
+  return { ...row, group: toGroup(row.group), review: toReview(row.review), source, holds };
+}
 
 /** A change to the shot list that was refused, with the reason in a sentence. */
 export class ShotListError extends Error {}
 
-const storedViews = (projectId: string): View[] =>
-  db().select().from(schema.views).where(eq(schema.views.projectId, projectId)).orderBy(asc(schema.views.position), asc(schema.views.createdAt)).all().map(fromRow);
+function storedViews(projectId: string): View[] {
+  const inputIds = inputIdsOf(projectId);
+  return db().select().from(schema.views).where(eq(schema.views.projectId, projectId))
+    .orderBy(asc(schema.views.position), asc(schema.views.createdAt)).all().map((row) => fromRow(row, inputIds));
+}
 
 /**
  * Bring the stored list in line with the project's uploads: every view of the design (an input of
@@ -121,12 +150,22 @@ export function listViews(projectId: string): View[] {
   return storedViews(projectId);
 }
 
+/** The views the image route renders, in the list's order: without the views of the 3D model. */
+export const listImageViews = (projectId: string): View[] => listViews(projectId).filter((view) => routeOf(view) === "image");
+
 /** Tell open pages the whole list, in its order. */
 const announce = (projectId: string, views: View[]) => emitEvent(projectId, { type: "views.updated", views });
 
-/** After the project's uploads changed: update the list, and tell open pages when it changed. */
-export function refreshViews(projectId: string) {
-  if (syncViews(projectId)) announce(projectId, storedViews(projectId));
+/**
+ * After the project's uploads changed: update the list, and tell open pages when it changed. With
+ * `removed`, the upload just removed: views of the 3D model made from it are now held, which open
+ * pages are told too.
+ */
+export function refreshViews(projectId: string, removed?: string) {
+  const changed = syncViews(projectId);
+  if (!changed && removed === undefined) return;
+  const views = storedViews(projectId);
+  if (changed || views.some((view) => view.source?.inputId === removed)) announce(projectId, views);
 }
 
 /** The view rendered from `relPath`, if that image is a view of the project. */
@@ -171,7 +210,7 @@ export function editViews(projectId: string, edits: readonly ViewEdit[], order?:
 /** One view by its id, or undefined when it is not (any longer) in a shot list. */
 export function getView(viewId: string): View | undefined {
   const row = db().select().from(schema.views).where(eq(schema.views.id, viewId)).get();
-  return row ? fromRow(row) : undefined;
+  return row ? fromRow(row, inputIdsOf(row.projectId)) : undefined;
 }
 
 /** Rename a view, sort it as exterior or interior, or leave it out or include it again. */

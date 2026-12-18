@@ -1,4 +1,4 @@
-import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const id = () => text("id").primaryKey();
 const createdAt = () => integer("created_at").notNull();
@@ -129,7 +129,25 @@ export const views = sqliteTable("views", {
   /** What needs changing; "" unless review is "needs-changes". */
   reviewNote: text("review_note").notNull().default(""),
   createdAt: createdAt(),
+  /** JSON: where a view of the 3D model comes from (`modelViewSource`); null for a view of an uploaded image. */
+  source: text("source"),
+  /** Raised by every change of the source; 1 for a new view and for every image view. */
+  revision: integer("revision").notNull().default(1),
 });
+
+/** Every source a view of the 3D model has had, with the keys later results are made stale by. */
+export const viewRevisions = sqliteTable("view_revisions", {
+  id: id(),
+  projectId: projectId(),
+  viewId: text("view_id").notNull(),
+  revision: integer("revision").notNull(),
+  /** JSON: the view's source at this revision. */
+  source: text("source").notNull(),
+  geometryKey: text("geometry_key").notNull(),
+  /** Null while the view has no camera. */
+  cameraKey: text("camera_key"),
+  createdAt: createdAt(),
+}, (table) => [uniqueIndex("idx_view_revisions_view").on(table.viewId, table.revision)]);
 
 /** What the user drew on a view. The id comes from the page, so it is unique within its project only. */
 export const marks = sqliteTable("marks", {
