@@ -99,7 +99,7 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, sor
           <span className="flex h-16 min-w-0 flex-1 flex-col justify-center">
             <ViewName name={row.name} className={cx("text-[13px] font-medium leading-4", leftOut && "text-ink-soft")} />
             <span className="figures truncate text-xs leading-4 text-ink-faint" title={leftOut ? undefined : row.detail}>{leftOut ? "Left out" : row.state}</span>
-            <span className={cx("truncate text-xs leading-4 text-ink-faint", controls && "group-has-focus-visible/row:opacity-0 group-hover/row:opacity-0")}>{ROUTE_LABELS[row.route]}</span>
+            <span className={cx("truncate text-xs leading-4 text-ink-faint", controls && "group-has-focus-visible/row:opacity-0 group-has-[button:focus]/row:opacity-0 group-hover/row:opacity-0")}>{ROUTE_LABELS[row.route]}</span>
           </span>
         </a>
       )}
@@ -107,14 +107,16 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, sor
       {listId && !editing && (
         <>
           {/*
-            Shown on hover or keyboard focus in the place of the route, never over the name (whose end
-            tells views apart) or the line of state: at most three 24 px buttons below those lines (the
-            row's 7 px border and padding, then three 16 px lines), in the right half of the
-            row, so a click on the middle of the row still selects the view. Hidden
-            while the panel shows the Outside and Inside choices, so each row offers one thing to do.
+            Shown on hover, on keyboard focus, and while one of the row's buttons has the focus: a click on
+            "Move down" takes the row from under the pointer, and the next click still has to reach it. In
+            the place of the route, never over the name (whose end tells views apart) or the line of state:
+            at most three 24 px buttons below those lines (the row's 7 px border and padding, then three
+            16 px lines), in the right half of the row, so a click on the middle of the row still selects
+            the view. Hidden while the panel shows the Outside and Inside choices, so each row offers one
+            thing to do.
           */}
           {controls && (
-            <span className="pointer-events-none absolute right-[30px] top-[53px] flex h-6 items-center rounded-lg opacity-0 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:bg-surface [@media(hover:none)]:opacity-100">
+            <span className="pointer-events-none absolute right-[30px] top-[53px] flex h-6 items-center rounded-lg opacity-0 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 group-has-[button:focus]/row:pointer-events-auto group-has-[button:focus]/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:bg-surface [@media(hover:none)]:opacity-100">
               <RowButton label={`Rename ${row.name}`} compact onClick={() => setEditing(true)}>
                 <Pencil className="size-4" aria-hidden />
               </RowButton>
