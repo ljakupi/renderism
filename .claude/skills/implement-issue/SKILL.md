@@ -1,6 +1,6 @@
 ---
 name: implement-issue
-description: "Implement one or more GitHub issues of this repository, test-first, from their specifications. Takes issue numbers or ids (for example 5 29, or G5 S1), orders them by their dependencies, and runs independent issues in parallel in separate worktrees and dependent ones one after the other. For each issue a test writer writes failing tests from the acceptance criteria (RED), a different agent implements against those locked tests (GREEN), and independent reviewers check acceptance, security and code quality. Then it pushes one branch and opens one pull request per issue. Never merges. Use when asked to implement, build or work on issues."
+description: "Implement one or more GitHub issues of this repository, test-first, from their specifications. Takes issue numbers or ids (for example 5 29, or G5 S1), orders them by their dependencies, and runs independent issues in parallel in separate worktrees and dependent ones one after the other. For each issue a test writer writes failing tests from the acceptance criteria (RED), a different agent implements against those locked tests (GREEN), and independent reviewers check acceptance, security and code quality. Then it pushes one branch and opens one pull request per issue, asks the owner the open decisions, merges each ready pull request and closes out. Use when asked to implement, build or work on issues."
 argument-hint: "<issues, e.g. 5 29 or G5 S1> [plan]"
 effort: medium
 ---
@@ -19,10 +19,11 @@ You are the orchestrator. You write no tests and no feature code yourself. For e
 | gate | you, `tdd-gate.mjs green` | Proof that tests are byte-for-byte what they were at RED, and that the type check and all tests pass |
 | **Review** | `issue-verifier`, `code-reviewer`, and `ui-reviewer` for interface work; all read-only, none of them saw the others' or the authors' reasoning | Acceptance criteria checked one by one; security and code quality reviewed; interface and browser performance reviewed |
 | Pull request | you | One branch, one pull request, with the evidence |
+| Merge and close out | you | Open decisions asked, ready pull requests merged, issues closed, `main` updated, worktrees removed, accepted follow-ups filed |
 
 Why it is built this way: whoever writes the code must not be the one who decides what "working" means, and nobody's report is taken as proof. The separation only holds if you keep it: **never let one agent do two of these roles for the same issue, never pass one agent's reasoning to another (pass facts: paths, commits, the criteria map), and run the gates yourself.**
 
-Running this command is the owner's request to commit, push branches and open pull requests for these issues. It is not a request to merge anything, close anything, or spend money.
+Running this command is the owner's request to commit, push branches, open pull requests for these issues, and merge and close out each one that is ready (step 8). It is not a request to spend money, and not a request to merge a pull request that is not ready.
 
 If no issue was given, list the open issues of the earliest open milestone (`gh issue list --state open --limit 100 --json number,title,milestone,labels`) and ask which. If the arguments end with `plan`, stop after step 3 and show the plan.
 
@@ -158,16 +159,23 @@ For each issue, when review is done:
    - for a stacked pull request, first line: "Stacked on #<pr>. Merge that one first.";
    - `Closes #<n>` only if every criterion that does not need the owner is met and no blocking finding is open; otherwise `Refs #<n>` and open it as a draft (`--draft`);
    - the attribution line your session was given.
-3. `docs/STATUS.md`: each branch adds its own section, so two pull requests of one run will conflict there when the second is merged. That is expected and cheap: when the owner has merged one, `/implement-issue <n>` on the other continues it, which merges `main` in and resolves the conflict.
-4. Never merge, never enable auto-merge, never close an issue by hand, never delete a branch or a worktree that has unmerged work.
+3. `docs/STATUS.md`: each branch adds its own section, so two pull requests of one run will conflict there when the second is merged. That is expected and cheap: step 8 brings the next branch up to date with `main` before merging it.
+4. Never enable auto-merge, and never delete a branch or a worktree that has unmerged work.
 
-## 8. Report
-One table: issue, pull request link, RED (tests written), GREEN, review rounds used, each reviewer's verdict, criteria met / total, what the owner has to do (sign off, a paid run and its cost, a decision), money spent. Then:
-- the order to merge in (dependencies and stacks first);
+## 8. Merge and close out
+This is the last step of every run, done unprompted. The owner merges through you: stopping at "pull requests opened" is not the end of the run.
+1. **Ask the open decisions, once.** Gather everything that is the owner's to decide across the run: unsure points and spec readings the reviewers or agents raised, criteria marked "needs the owner's sign-off", and the proposed new issues (the not-critical "Left open" items and what the agents found on the way). Put them in one `AskUserQuestion` call (offer to bundle the proposed issues into one follow-up issue). Skip this if there is nothing to decide.
+2. **A pull request is ready** when it is not a draft, says `Closes #<n>`, has no blocking finding open, and no answer from 1 asks for a change to it. An answer that asks for a change goes through test-first first (test writer, implementer, gates, re-check by the reviewer concerned), within the three rounds; then the pull request is ready. A draft, a pull request waiting on a paid run the owner has not approved, or one whose criteria need a sign-off the owner did not give, is not merged: say why in the report.
+3. **Merge in dependency order**, stacks first, with merge commits: `gh pr merge <pr> --merge`. Before merging a stacked pull request, retarget it to `main` (`gh pr edit <pr> --base main`) so it merges into `main` and its `Closes #<n>` fires. A sibling branch that `main` has moved past (a `docs/STATUS.md` conflict, typically) is brought up to date as in "Continuing an issue": merge `main` in, conflicts resolved by an implementer (test files by a test writer), `code-reviewer` on the merge, then typecheck, test and, for `apps/web`, the whole browser suite, before it is merged. After `main` is merged into a branch, `tdd-gate green` reports test files changed since RED: check those files equal `main`'s (`git -C <worktree> diff origin/main HEAD -- <files>` is empty) and run typecheck and test directly instead.
+4. **Close out:** check each issue closed (`gh issue view <n> --json state`; close it with a comment naming the pull request only if the merge did not); `git fetch origin` and fast-forward local `main`; `git worktree remove .claude/worktrees/issue-<n>` for every merged issue; record the owner's decisions as a comment on the pull request they concern; create the follow-up issues the owner accepted (one bundled issue unless they said otherwise), with the sections of `.github/ISSUE_TEMPLATE/spec.md`, the milestone and `area:` labels of the issues they came from, and nothing from `.env.local` or the owner's own designs.
+5. Also merge any other open pull request of this repository that is ready by the same test (left over from an earlier run), after its own checks still pass against current `main`.
+
+## 9. Report
+One table: issue, pull request link, RED (tests written), GREEN, review rounds used, each reviewer's verdict, criteria met / total, merged or not (and why not), money spent. Then:
 - anything not achieved, with the evidence, stated as plainly as the successes;
-- the follow-up issues you filed for critical findings still open after three review rounds, with their links;
-- other new issues proposed by the agents, as a list for the owner to accept or drop (do not create those unasked);
-- the worktrees still in place (`.claude/worktrees/issue-<n>`); they are removed with `git worktree remove` once their pull request is merged.
+- the follow-up issues filed (for critical findings still open after three review rounds, and those the owner accepted), with their links;
+- what is still the owner's to do (a paid run and its cost, a sign-off), and any pull request left unmerged with the reason;
+- the worktrees still in place (only those of unmerged pull requests).
 
 ## Continuing an issue
 An issue that already has a branch is picked up where it stands. Make sure its worktree exists (`git worktree add .claude/worktrees/issue-<n> issue-<n>-<slug>` if not). Merge its base in (`git merge <base>`; no rebase of pushed branches); have conflicts in implementation files resolved by an implementer and conflicts in test files by a test writer. Find the RED commit: the last commit on the branch that touches only test files. Read open review comments on the pull request (`gh pr view <pr> --comments`): a requested change in behaviour is a change to the specification, so it goes to the test writer first (new failing test, new RED commit), then to an implementer, then through the gates and the reviewers again.
