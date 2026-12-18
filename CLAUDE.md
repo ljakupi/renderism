@@ -11,6 +11,7 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 | Task | Command |
 |---|---|
 | Install | `corepack pnpm install` |
+| Install what reads a SketchUp file's sun and location, once per checkout | `cd workers/skp-metadata && uv sync --frozen` (without it imports go on and say it is missing) |
 | Type check everything | `corepack pnpm typecheck` |
 | Unit tests | `corepack pnpm test` (the `packages/blender` tests start a real Blender) |
 | Browser test of the whole flow | `corepack pnpm --filter @renderism/web test:e2e`: before every pull request that touches `apps/web`. It checks that the flows work, not how the screens look (rule 11). Free: image model and agent stubbed, no keys, temporary data folder; the app's own connections to outside hosts are refused and checked. It starts its own server on port 3245, so stop any `next dev` running in the same folder first. Once per machine, install its browser: `corepack pnpm --filter @renderism/web exec playwright install chromium` |

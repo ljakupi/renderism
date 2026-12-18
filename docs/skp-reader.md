@@ -77,6 +77,19 @@ How tight the match is (`fit_thumbnail.py`, run with `FIT=1`): from a wide rende
 - **Files saved before SketchUp 2021** (a different container) are claimed by both readers but **untested**: no such file was available.
 - Python package only: the export writes `model_metadata.json` and `model_thumbnail.png` next to the `.glb`, so its output folder must be inside the project folder.
 
+## Into the scene contract (M3, #152)
+
+`packages/skp/src/scene/` writes a `.skp` as a scene revision (`docs/architecture/model-route.md`). OpenSKP stays the one reader of geometry; skppy (`workers/skp-metadata`) is asked only for what OpenSKP does not read: the sun settings, the axis of the camera's angle, and which section planes a saved scene has switched on.
+
+- **Faces.** OpenSKP's meshes do not say which face a triangle came from. It is found from the triangle's corners (`model/faces.ts`); where two faces are drawn in the same place, as happens in the fixture, the way the triangle faces and its paint decide. `sourceFace` numbers the faces through the file: those outside any group first, then definition by definition.
+- **Splinters.** OpenSKP's triangulation leaves triangles whose corners are in one line. They have no surface and no direction, so they are left out and counted under `skipped`. A few thin ones are wound against their face and are turned round.
+- **Smoothing** is read: OpenSKP gives the smooth flag of every edge (43,786 in the fixture). A corner's normal is the average of the faces that smooth edges join there, when they are less than a right angle apart; at every other edge each face keeps its own. OpenSKP's own normals are not used: at a hard edge it can give two faces one shared normal.
+- **Section planes.** SketchUp's plane is ax + by + cz + d = 0 in inches. Its normal is taken to point at the viewer, so at the side that is cut away, as the contract has it. **Not checked against a real file with a cut**: no such file was available, and neither reader documents the side. A cut inside a group cuts that group only; the contract has no such cut, so the view gets the hold `section-plane-unapplied`.
+- **skppy's list of a scene's section planes** is read by `read_settings.py` itself: version 0.10.0 takes the list for one number, which gives a wrong id and, over four bytes, an error that loses the other settings too. Check whether this is still needed before changing the pin.
+- **North.** `site.northDeg` is the angle from the model's y axis to north, clockwise seen from above.
+
+Measured on the fixture: imported in 9 to 25 s (reading the file 3.4 to 9.7 s of it) with 664 to 728 MB at the peak, over three runs while the machine was loaded by other work (load average about 50 on 8 cores); `scene.bin` is 13.4 MB, `scene.json` 0.5 MB, the textures are 16.
+
 ## Installation and pinning
 
 For #32 (TypeScript package, chosen):
@@ -85,9 +98,12 @@ For #32 (TypeScript package, chosen):
 - Run the reader in a child process (not in the web server, not inside Blender) with a timeout and a memory cap, on a copy of the upload inside the project folder. It reads the bytes it is given; it does not touch the network.
 - Upgrades: read the diff between the pinned tag and the new one, rerun `spikes/skp/run.sh`, and compare the counts in this document before changing the pin.
 
-Fallback (skppy), when needed:
+For the settings (skppy, since #152):
 
-- A Python 3.13 environment of its own (`uv venv`), installed with `uv pip install --no-deps --require-hashes --only-binary :all: -r requirements.txt`, from a requirements file like `spikes/skp/requirements.txt` (skppy needs only `numpy`). Run with `python -I`. Never in Blender's Python.
+- `cd workers/skp-metadata && uv sync --frozen`: Python 3.13 in an environment of its own, with skppy 0.10.0 and numpy 2.5.5 by the hashes in `uv.lock`, wheels only. The app runs it with `python -I`, no keys in its environment, 60 s, and at most 64 KB of answer. Never in Blender's Python. `RENDERISM_SKPPY_PYTHON` names another Python.
+- Without it a `.skp` is still imported; the sun settings are then not read. Once it is installed, the same file added again gives a new revision.
+
+As the fallback for geometry skppy would be installed the same way.
 
 ## Versions read, and how
 

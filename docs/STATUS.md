@@ -728,7 +728,7 @@ Adding a SketchUp file to a project now also brings its model into the project's
 
 What exists:
 - **Reading** (`packages/skp/src/model`): `readSkpModel(file, folder)` starts a Node process of its own that reads the file with OpenSKP and leaves the model in a folder for Blender (`format.ts` describes it). The process gets no keys, 5 minutes and 4 GB for its objects; the file may unpack to 2 GB and have 100,000 placements. Every checksum in the file is compared first: OpenSKP does not do so, and read some damaged copies in part without saying it.
-- **The job `blender.import`** ("Importing the 3D model") starts when a `.skp` is uploaded or added by `node evals/seed.ts`, and runs in the lane of the scene. `packages/blender/worker/import_model.py` builds: an object per placement with its parents, a collection per tag, each material once with its texture packed into the scene file, a camera per saved scene. Units are metres, z is up.
+- **The job `blender.import`** ("Importing the 3D model") started when a `.skp` was uploaded; since #152 (below) only `node evals/seed.ts` starts it. It runs in the lane of the scene. `packages/blender/worker/import_model.py` builds: an object per placement with its parents, a collection per tag, each material once with its texture packed into the scene file, a camera per saved scene. Units are metres, z is up.
 - **Faces**: a SketchUp face can have other paint on its back, a Blender one cannot. So each face is there once per side, and the scene's flat view and the materials draw only the side that faces the camera. Whoever counts faces or casts rays has to expect two for each.
 - **Tags**: faces drawn outside any group become one object per tag. A tag that was switched off when the file was saved is not rendered, nor is anything inside a group on it, whatever its own tag. `hide_tags(names)` in `packages/blender/worker/server.py`, which scene scripts can call too, does this for any set of tags and undoes it for the others; applying a saved scene's hidden tags (#33) goes through it, not through the collections alone.
 - **The record**: an artifact of the kind `scene_import`, a JSON file with the counts, the cameras (name in SketchUp and in Blender, angle or height, hidden tags) and what was skipped, with the reason.
@@ -792,7 +792,7 @@ What exists:
 - **`readScene`** checks a scene folder before anything uses it: `scene.json` against the contract, the limits (100,000 occurrences, 50,000,000 placed triangles, 10,000 materials, `scene.bin` at most 4 GiB), parents and meshes, and every buffer of `scene.bin` (inside the file, aligned, of the length its count needs, indices, material indices, sides, finite values, coordinates within 1,000,000 m). It refuses with `buffer-invalid`, `scene-invalid` or `scene-too-large`. A placement whose matrix has |det| < 1e-12 gives the hold `singular-transform` naming it. `scene.bin` is read in chunks of 12 MiB, never whole.
 - **The job `scene.import`** (lane `scene`) hashes the file, picks the reader by the file's content, lets it write into `scenes/.attempt-<job>/`, checks the result and `import.json`, and renames it to `scenes/<revision>/` with one artifact `scene_revision` only if the file is still in the project. The attempt folder goes in every outcome. A second import of the same bytes with the same reader finds the published revision. Refusals (`format-mismatch`, `format-unsupported` for `.pln`, `.pla`, `.rvt`, `.dae`, `.ifc`, `.3dm`, `reader-unavailable`) say in plain words what to do.
 - **Contracts**: `contracts/scene/scene.schema.json` and `import.schema.json`, written by `corepack pnpm contracts` (`packages/scene/scripts/contracts.ts`); a test fails when they differ from the zod schemas.
-- `scenes` is a project folder. The app registers the job, and every upload calls `startSceneImport`; no reader is registered yet (M3 adds SketchUp, M4 FBX), so nothing changes for users.
+- `scenes` is a project folder. The app registers the job, and every upload calls `startSceneImport`; the reader of SketchUp files is registered since M3 (below), FBX follows in M4.
 
 Measured (free): the package's 65 tests run in about 1 s, with mock readers only.
 
@@ -812,6 +812,26 @@ Known limits:
 - **The advice on a misnamed file** suggests renaming it only when a reader of its real format can run here; otherwise it gives the `reader-unavailable` wording.
 - **`openImage`** (`@renderism/images`) is the one way a picture file is opened, used by the crops and by `structure.ts`, so both apply the orientation tag the same way. The error for a refused box is named `BoxRefused`; its reason is unchanged. `mergeUsage` and `usageCost` take a typed `TokenUsage` instead of `any`.
 - Measured (free): all tests pass (scene 96); the request guard for the sample building now also covers a render with two reference crops and a style reference, unchanged by this issue.
+
+## SketchUp files in the scene contract (M3, #152, 2026-12-18)
+
+A `.skp` added to a project is now read into a scene revision (`scenes/<revision>/`), and Blender is no longer started for it. Nothing renders from the scene yet.
+
+What exists:
+- **The reader `sketchup-openskp`** (version 1, `packages/skp/src/scene/`), registered by `registerSkpJobs()`. The reading process of #32, with its limits and checksum checks, writes `scene.json`, `scene.bin`, `textures/` and `import.json`. New against the Blender model: the side and the face of the file for every triangle, the path and the hidden flag of every placement, normals from SketchUp's smooth edges, the materials joined with #30's (size of one repeat, physically based values, the tint already applied), and the saved scenes as views with what each hides and cuts. How it reads each of these: `docs/skp-reader.md`, "Into the scene contract".
+- **Sun and location** come from skppy 0.10.0 in an environment of its own (`cd workers/skp-metadata && uv sync --frozen`, once per checkout). They are kept in `import.json` (`settingsFromFile`) for the architect to confirm later (M12). `scene.sun` stays null; `scene.site` is set only for a model that was given a location. Without the environment the import goes on and says so.
+- **Findings**: `aspect-from-window`, `fov-axis-assumed`, `sun-not-read`, `location-not-used`; and the holds `hidden-objects-unresolved`, `section-plane-unapplied` and `material-unmatched`, each for the views it concerns.
+- **`import.json` is open**: `importRecordSchema` holds the fields every reader writes; a reader may add its own, checked by its package (`skpImportRecordSchema`: `site`, `settingsFromFile`).
+- **Unsupported model files are refused on upload** (`.pln`, `.ifc`, `.dae`, `.fbx` until M4, and the others no reader takes): the file's tile says what to do instead, nothing is stored and no job starts. Drawings (`.dwg`, `.dxf`), PDFs and images are accepted as before.
+
+Measured on the fixture (free): 1439 placements, 27 materials (16 with a texture), 4 tags, 1 view; imported in 9 to 25 s (reading the file 3.4 to 9.7 s of it) with 664 to 728 MB at the peak, over three runs while the machine was loaded by other work (load average about 50 on 8 cores); `scene.bin` is 13.4 MB, `scene.json` 0.5 MB, the textures are 16. Of 160 copies with random bytes changed, 154 were refused in plain words and 6 published whole.
+
+Known limits:
+- The Model card does not list the saved scenes of a newly added file, nor does the assistant: both still read Blender's record, and the card says "The saved scenes of this file are not listed here yet." M5 reads them from the scene. The site check is in `import.json`.
+- `node evals/seed.ts modern-house` still imports into Blender only.
+- If skppy is installed but fails on a file (it has 60 s), the scene is published without the settings, and adding the same file again finds that revision.
+- The side a section plane cuts away was not checked on a real file with a cut.
+- The advice for an Archicad file names FBX, which is refused until M4 (#153).
 
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, drawing views from the scene (#33). The order is in `PLAN.md`, section 6.
