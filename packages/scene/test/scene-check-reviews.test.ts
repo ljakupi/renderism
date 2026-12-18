@@ -178,8 +178,8 @@ test("2: a scene without views is still read (regression guard)", async () => {
 
 type Part = OccurrenceSpec & { sourcePath: string };
 /** Ids follow the order of the list, so nothing but the source path and the place stays with a part that moves in it. */
-function sceneOfParts(parts: Part[]) {
-  const scene = buildScene({ meshes: [cubeMesh()], occurrences: parts });
+function sceneOfParts(parts: Part[], mesh = cubeMesh()) {
+  const scene = buildScene({ meshes: [mesh], occurrences: parts });
   scene.json.occurrences.forEach((occurrence, i) => { occurrence.sourcePath = parts[i]!.sourcePath; });
   return scene;
 }
@@ -188,9 +188,9 @@ const flatAt = (x: number) => scaled(0, 0, 0, [x, 0, 0]);
 const wing = (sourcePath: string, x: number): Part => ({ name: "Wing", parent: null, matrix: scaled(1, 1, 1, [x, 0, 0]), mesh: null, sourcePath });
 const stair = (sourcePath: string, parent: number | null, x: number): Part => ({ name: "Stair", parent, matrix: flatAt(x), mesh: 0, sourcePath });
 /** The words of each singular-transform hold, in the order of the findings. */
-async function holdsOf(parts: Part[]): Promise<string[]> {
+async function holdsOf(parts: Part[], mesh = cubeMesh()): Promise<string[]> {
   const { readScene } = await load();
-  const { findings } = await readScene(folderWith(sceneOfParts(parts)));
+  const { findings } = await readScene(folderWith(sceneOfParts(parts, mesh)));
   return findings.filter((f: Finding) => f.code === "singular-transform").map((f) => `${f.message} ${f.resolve}`);
 }
 
@@ -245,6 +245,38 @@ test("3: a part whose name nothing shares is named by its name alone, without it
   assert.deepEqual(others, []);
   assert.match(words!, /“Chimney”/);
   assert.doesNotMatch(words!, /Wing|641|\b37\b/);
+});
+
+/** The place a hold gives: the only numbers in its first sentence, as no name or source path below has a digit. */
+const placeIn = (words: string) => (words.split(" is scaled")[0]!.match(/[-−]?\d+(?:\.\d+)?/g) ?? []).map((number) => Number(number.replace("−", "-")));
+/** The place leads to the part: each of x, y and z is within 1 m of what is drawn of it, from `low` to `high`. */
+function assertLeadsTo(words: string, low: number[], high: number[]) {
+  const place = placeIn(words);
+  assert.equal(place.length, 3, `gives x, y and z: ${words}`);
+  for (const [axis, at] of place.entries()) {
+    assert.ok(at >= low[axis]! - 1 && at <= high[axis]! + 1, `${"xyz"[axis]} = ${at} m is at the part (${low[axis]} to ${high[axis]} m): ${words}`);
+  }
+}
+
+test("3: the place given for a squashed group without a mesh of its own is where the parts in it stand, not the group's origin", async () => {
+  // Each group is flattened in height at 3 m; its two steps stand 40 m to 45 m along x and 20 m to 21 m along y from its origin.
+  const group = (sourcePath: string, x: number): Part => ({ name: "Stair", parent: null, matrix: scaled(1, 1, 0, [x, 0, 3]), mesh: null, sourcePath });
+  const step = (sourcePath: string, parent: number, x: number): Part => ({ name: "Step", parent, matrix: scaled(1, 1, 1, [x, 20, 0]), mesh: 0, sourcePath });
+  const holds = await holdsOf([group("a", 100), group("b", -300), step("a/c", 0, 40), step("a/d", 0, 44), step("b/c", 1, 40), step("b/d", 1, 44)]);
+  assert.equal(holds.length, 2, JSON.stringify(holds));
+  assertLeadsTo(holds[0]!, [140, 20, 3], [145, 21, 3]);
+  assertLeadsTo(holds[1]!, [-260, 20, 3], [-255, 21, 3]);
+});
+
+test("3: the place given for a part whose geometry lies away from its own origin is where the part is seen, not its origin", async () => {
+  // The cube is modelled 60 m, 25 m and 8 m from the origin of its part, and the part is flattened along x.
+  const cube = cubeMesh();
+  const mesh = { ...cube, positions: cube.positions.map((value, i) => value + [60, 25, 8][i % 3]!) };
+  const part = (sourcePath: string, y: number): Part => ({ name: "Panel", parent: null, matrix: scaled(0, 1, 1, [10, y, 0]), mesh: 0, sourcePath });
+  const holds = await holdsOf([part("a", 100), part("b", -300)], mesh);
+  assert.equal(holds.length, 2, JSON.stringify(holds));
+  assertLeadsTo(holds[0]!, [10, 125, 8], [10, 126, 9]);
+  assertLeadsTo(holds[1]!, [10, -275, 8], [10, -274, 9]);
 });
 
 // ---------------------------------------------------------------------------------------------
