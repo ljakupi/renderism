@@ -77,14 +77,16 @@ def handle(line, render):
 def serve(path):
     from render import render  # uses the types of the chosen variant, so not before there is one
 
-    if os.path.exists(path):
-        os.remove(path)
+    unfinished = path + ".new"
+    for left in (path, unfinished):  # by a worker that was killed
+        if os.path.exists(left):
+            os.remove(left)
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     # Appears under its name only once it accepts connections, and only for this user.
-    server.bind(path + ".new")
-    os.chmod(path + ".new", 0o600)
+    server.bind(unfinished)
+    os.chmod(unfinished, 0o600)
     server.listen(1)
-    os.rename(path + ".new", path)
+    os.rename(unfinished, path)
     print(f"ready: Mitsuba {mi.__version__}, {mi.variant()}", flush=True)
     try:
         while True:
