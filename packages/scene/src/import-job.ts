@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { addArtifact, enqueueJob, ensureProjectDirs, FailureWithReason, getArtifactByPath, reasonOf, registerJobHandler, resolveInProject, type InputFile, type Job, type JobContext } from "@renderism/core";
 import { z } from "zod";
 import { adapterFor, hasAdapterForName, isRefusal, SNIFF_BYTES } from "./adapters.ts";
-import { IMPORT_JSON, readScene, SCENE_JSON, type ReadScene } from "./buffers.ts";
+import { IMPORT_JSON, readScene, SCENE_JSON, type ReadScene, type ReadSceneOptions } from "./buffers.ts";
 import { SceneFailure } from "./findings.ts";
 import { SCENE_REVISION, sceneRevision } from "./revision.ts";
 import { importRecordSchema } from "./schema.ts";
@@ -37,11 +37,11 @@ export function startSceneImport(input: InputFile): Job | null {
 }
 
 /** A published scene revision, checked; null when the project has no such revision. */
-export async function publishedScene(projectId: string, revision: string): Promise<ReadScene | null> {
+export async function publishedScene(projectId: string, revision: string, options: ReadSceneOptions = {}): Promise<ReadScene | null> {
   if (!SCENE_REVISION.test(revision)) return null;
   const folder = resolveInProject(projectId, `${SCENES}/${revision}`);
   if (!existsSync(join(folder, SCENE_JSON))) return null;
-  return readScene(folder);
+  return readScene(folder, options);
 }
 
 const removed = (source: string) => new FailureWithReason(
@@ -77,7 +77,7 @@ async function importScene(job: Job, { signal, progress }: JobContext): Promise<
     await adapter.extract(file, attempt, { signal, progress: (value, message) => progress(0.05 + 0.85 * value, message) });
     signal.throwIfAborted();
     progress(0.9, "Checking the 3D model");
-    await readScene(attempt);
+    await readScene(attempt, { signal });
     await checkImportRecord(attempt, revision);
     signal.throwIfAborted();
     if (!existsSync(file)) throw removed(source);

@@ -2,7 +2,7 @@
 // exactly one thing in them, and mock adapters that a test registers in place of the SketchUp and FBX
 // readers. Nothing here imports the package under test: what a mock needs from it is passed in.
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Scene, SniffedFormat } from "../../src/index.ts";
@@ -178,6 +178,41 @@ export const BROKEN: Record<string, () => SceneFiles> = {
   },
 };
 
+/**
+ * A valid scene whose scene.bin is a sparse file of about 2.45 GiB (#173): one mesh of 100,000,000
+ * vertices and 30,000,000 triangles placed once, every value zero (which readScene accepts). Checking
+ * all of it takes a minute or more; nothing but scene.json is written to disk.
+ */
+export const LARGE_SPARSE = { vertices: 100_000_000, triangles: 30_000_000 } as const;
+export function largeSparseScene(spec: Pick<SceneSpec, "units" | "source"> = {}): { json: SceneJson; binBytes: number } {
+  const { vertices: v, triangles: t } = LARGE_SPARSE;
+  const { json } = buildScene({ meshes: [cubeMesh()], occurrences: [{ name: "Block", parent: null, matrix: IDENTITY, mesh: 0 }], ...spec });
+  let size = 0;
+  const place = (length: number) => {
+    const range = { offset: size, length };
+    size += length;
+    return range;
+  };
+  json.meshes = [{
+    id: "mesh-0", name: "Block", vertices: v, triangles: t,
+    buffers: { positions: place(12 * v), uvs: place(8 * v), indices: place(12 * t), material: place(4 * t), sourceFace: place(4 * t), side: place(t) },
+  }];
+  return { json, binBytes: size };
+}
+
+/** Write a large sparse scene folder: scene.json, a scene.bin of zeros written as a hole, textures/ (and import.json when given). */
+export function writeLargeSparseSceneFolder(folder: string, scene: { json: SceneJson; binBytes: number }, record?: unknown) {
+  mkdirSync(join(folder, "textures"), { recursive: true });
+  writeFileSync(join(folder, "scene.json"), JSON.stringify(scene.json));
+  const handle = openSync(join(folder, "scene.bin"), "w");
+  try {
+    ftruncateSync(handle, scene.binBytes);
+  } finally {
+    closeSync(handle);
+  }
+  if (record !== undefined) writeFileSync(join(folder, "import.json"), JSON.stringify(record, null, 2));
+}
+
 /** The bounds of every vertex in a scene folder whose occurrences are all placed with the identity matrix. */
 export function positionBounds(folder: string): [number[], number[]] {
   const json = JSON.parse(readFileSync(join(folder, "scene.json"), "utf8")) as SceneJson;
@@ -213,7 +248,9 @@ export type Instructions =
   | { do: "singular" }
   | { do: "throw-halfway" }
   | { do: "wait-for-cancel"; gate: string }
-  | { do: "wait-for-release"; gate: string };
+  | { do: "wait-for-release"; gate: string }
+  /** Write a valid large sparse scene (see largeSparseScene), say so at the gate, and return at once. */
+  | { do: "large-sparse"; gate: string };
 
 const MARKER = Buffer.from("\nRENDERISM-TEST:", "latin1");
 export const modelFile = (header: Buffer, instructions: Instructions) => Buffer.concat([header, MARKER, Buffer.from(JSON.stringify(instructions))]);
@@ -319,6 +356,12 @@ export function mockAdapter(options: {
           gates.get(instructions.gate)!.reach(folder);
           await new Promise<void>((resolve) => (signal.aborted ? resolve() : signal.addEventListener("abort", () => resolve(), { once: true })));
           throw signal.reason ?? new Error("aborted");
+        }
+        case "large-sparse": {
+          const scene = largeSparseScene({ units, source });
+          writeLargeSparseSceneFolder(folder, scene, importRecord(scene.json, adapter, revision));
+          gates.get(instructions.gate)!.reach(folder);
+          return;
         }
         case "wait-for-release": {
           write(placed(cubeMesh()));
