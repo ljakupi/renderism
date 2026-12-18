@@ -2,7 +2,7 @@
 // goes by the stored paths themselves, character for character: another spelling of the same file
 // ("inputs/./a.jpg", a different case on a disk that ignores case) would otherwise get round a
 // view the user left out.
-import { FailureWithReason, getArtifactByPath, listArtifactsOfKind, listInputs, listViews, type Artifact } from "@renderism/core";
+import { FailureWithReason, getArtifactByPath, listArtifactsOfKind, listInputs, listViews, routeOf, type Artifact, type View } from "@renderism/core";
 
 /** The renders of the project by their file; the browser copy of a render stands for the render. */
 function rendersByFile(projectId: string): Map<string, Artifact> {
@@ -32,12 +32,25 @@ export function originOf(projectId: string, file: string): string | undefined {
   }
 }
 
+/** A view of the 3D model promises the building exactly as modelled: the image model never redraws it. */
+const modelViewRefused = () =>
+  new FailureWithReason(
+    "This is a view of the 3D model. It is rendered from the model, not redrawn from a picture. The image route cannot render it.",
+    "This view comes from the 3D model, so it is rendered from the model.",
+  );
+
+const isModelView = (view: View | undefined) => view !== undefined && routeOf(view) === "model";
+
 /**
- * Refuse a source that is not exactly a file of the project (an upload, or something the app
- * generated), and a source that is a view the user left out of the renders, or a render of one at
- * any depth of a chain of renders made from renders.
+ * Refuse a view of the 3D model (by its key or its id) and a render made from one, a source that is
+ * not exactly a file of the project (an upload, or something the app generated), and a source that
+ * is a view the user left out of the renders, or a render of one at any depth of a chain of renders
+ * made from renders.
  */
 export function checkRenderSource(projectId: string, source: string): void {
+  const views = listViews(projectId);
+  if (isModelView(views.find(({ id, relPath }) => relPath === source || id === source))) throw modelViewRefused();
+
   const inputs = new Set(listInputs(projectId).map((input) => input.relPath));
   if (!inputs.has(source) && !rendersByFile(projectId).has(source) && !getArtifactByPath(projectId, source)) {
     throw new FailureWithReason(
@@ -54,7 +67,8 @@ export function checkRenderSource(projectId: string, source: string): void {
     );
   }
   // An upload that is not a view, another generated file, or a render whose origin is gone: no view to check.
-  const view = listViews(projectId).find(({ relPath }) => relPath === origin);
+  const view = views.find(({ relPath }) => relPath === origin);
+  if (isModelView(view)) throw modelViewRefused();
   if (view && !view.included) {
     throw new FailureWithReason(
       `"${view.name}" was left out of the renders by the user, so it is not rendered. Carry on with the other views; the user can include it again in the list of views.`,

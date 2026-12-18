@@ -1,7 +1,7 @@
 // The assistant's side of the project's one sun (issue #115): what it saves of the sun and of the sides
 // of the building, and what it is told of them. The turns that the sun control starts are in sun-turn.ts.
 import {
-  listArtifactsOfKind, listViews, requireProject, setSides, setSun, sunName, turn, viewsWithOtherSun,
+  listArtifactsOfKind, listImageViews, requireProject, setSides, setSun, sunName, turn, viewsWithOtherSun,
   type BuildingSides, type Project, type Sun, type SunRead,
 } from "@renderism/core";
 import { asText } from "./block-text.ts";
@@ -40,7 +40,7 @@ export function saveSun(projectId: string, { sides, sun }: { sides?: SidesInput;
 export function sunLines(projectId: string): string {
   const { sides, sun } = requireProject(projectId);
   if (!sides) return "sides of the building: not saved yet; save them with set_brief when you map the views, and the sun you read from the views with them";
-  const views = listViews(projectId);
+  const views = listImageViews(projectId);
   const cameras = new Map(sides.cameras.map((camera) => [camera.view, camera]));
   const lines = [
     `sides of the building and where each faces, in degrees clockwise as seen from above: ${facing(sides)}`,
