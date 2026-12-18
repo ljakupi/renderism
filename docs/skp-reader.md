@@ -89,7 +89,7 @@ How tight the match is (`fit_thumbnail.py`, run with `FIT=1`): from a wide rende
 - **skppy's list of a scene's section planes** is read by `read_settings.py` itself: version 0.10.0 takes the list for one number, which gives a wrong id and, over four bytes, an error that loses the other settings too. Check whether this is still needed before changing the pin.
 - **North.** `site.northDeg` is the angle from the model's y axis to north, clockwise seen from above.
 
-Measured on the fixture: imported in 9 to 25 s (reading the file 3.4 to 9.7 s of it) with 664 to 728 MB at the peak, over three runs while the machine was loaded by other work (load average about 50 on 8 cores); `scene.bin` is 13.4 MB, `scene.json` 0.5 MB, the textures are 16.
+Measured on the fixture: imported in 5.9 to 7.2 s (reading the file 2.0 to 2.8 s of it) with 615 to 632 MB at the peak, over three runs; on a machine busy with other work up to 25 s and 728 MB were seen; `scene.bin` is 13.4 MB, `scene.json` 0.5 MB, the textures are 16.
 
 ## Installation and pinning
 

@@ -841,10 +841,11 @@ What exists:
 - **`import.json` is open**: `importRecordSchema` holds the fields every reader writes; a reader may add its own, checked by its package (`skpImportRecordSchema`: `site`, `settingsFromFile`).
 - **Unsupported model files are refused on upload** (`.pln`, `.ifc`, `.dae`, `.fbx` until M4, and the others no reader takes): the file's tile says what to do instead, nothing is stored and no job starts. Drawings (`.dwg`, `.dxf`), PDFs and images are accepted as before.
 
-Measured on the fixture (free): 1439 placements, 27 materials (16 with a texture), 4 tags, 1 view; imported in 9 to 25 s (reading the file 3.4 to 9.7 s of it) with 664 to 728 MB at the peak, over three runs while the machine was loaded by other work (load average about 50 on 8 cores); `scene.bin` is 13.4 MB, `scene.json` 0.5 MB, the textures are 16. Of 160 copies with random bytes changed, 154 were refused in plain words and 6 published whole.
+Measured on the fixture (free): 1439 placements, 27 materials (16 with a texture), 4 tags, 1 view; imported in 5.9 to 7.2 s (reading the file 2.0 to 2.8 s of it) with 615 to 632 MB at the peak, over three runs; on a machine busy with other work up to 25 s and 728 MB were seen; `scene.bin` is 13.4 MB, `scene.json` 0.5 MB, the textures are 16. Of 160 copies with random bytes changed, 154 were refused in plain words and 6 published whole.
 
 Known limits:
-- The Model card does not list the saved scenes of a newly added file, nor does the assistant: both still read Blender's record, and the card says "The saved scenes of this file are not listed here yet." M5 reads them from the scene. The site check is in `import.json`.
+- The site check is in `import.json`, and neither the card nor the assistant reads it there yet: for a newly added file the site is "unknown" until M5. The saved scenes are told from the published scene.
+- A part that was hidden when the file was saved, but that a saved scene shows, is not shown by the view: `hidden` in the contract means hidden in every view. The view gets the hold `hidden-objects-unresolved`.
 - `node evals/seed.ts modern-house` still imports into Blender only.
 - If skppy is installed but fails on a file (it has 60 s), the scene is published without the settings, and adding the same file again finds that revision.
 - The side a section plane cuts away was not checked on a real file with a cut.
