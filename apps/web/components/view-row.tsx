@@ -3,12 +3,14 @@
 import { ChevronDown, ChevronUp, Eye, EyeOff, Pencil } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { ViewGroup } from "@renderism/core";
+import type { ViewRoute } from "@renderism/core/view-route";
 import { followInPlace } from "@/lib/address";
+import { ROUTE_LABELS } from "@/lib/model-views";
 import { GroupChoices } from "./group-choice";
 import { Thumbnail } from "./thumbnail";
 import { cx } from "./ui";
 
-/** One row of the views panel. `id` is the view's upload (what the address holds); `listId` its place in the shot list. */
+/** One row of the views panel. `id` is what the address holds: the view's upload, or a model view's own id; `listId` its place in the shot list. */
 export type ViewRow = {
   id: string;
   listId: string | null;
@@ -16,6 +18,9 @@ export type ViewRow = {
   relPath: string;
   thumbnail: string | null;
   state: string;
+  /** What the state means and what to do about it, where the one line cannot say it. */
+  detail?: string;
+  route: ViewRoute;
   group: ViewGroup | null;
   included: boolean;
 };
@@ -67,6 +72,8 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, sor
   const [editing, setEditing] = useState(false);
   const { listId } = row;
   const leftOut = !row.included;
+  /** Whether the controls to rename and move the view show on hover. */
+  const controls = listId !== null && !sorting;
 
   return (
     <li className="group/row relative flex flex-wrap items-center gap-0.5">
@@ -83,17 +90,16 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, sor
           )}
         >
           <span className={cx("shrink-0", leftOut && "opacity-50")}>
-            <Thumbnail key={row.thumbnail} projectId={projectId} relPath={row.thumbnail} eager={eager} />
+            <Thumbnail key={row.thumbnail} projectId={projectId} relPath={row.thumbnail} eager={eager} ofModel={row.route === "model"} />
           </span>
           {/*
-            As tall as two lines of name and a 24 px line of state, so every row is the same height
-            whatever its name, and the controls shown on hover fit over the line of state alone.
+            As tall as two lines of name, the line of state and the route, so every row is the same height
+            whatever its name, and the controls shown on hover take the place of the route.
           */}
-          <span className="flex h-14 min-w-0 flex-1 flex-col justify-center">
+          <span className="flex h-16 min-w-0 flex-1 flex-col justify-center">
             <ViewName name={row.name} className={cx("text-[13px] font-medium leading-4", leftOut && "text-ink-soft")} />
-            <span className="figures flex h-6 min-w-0 items-center text-xs text-ink-faint">
-              <span className="truncate">{leftOut ? "Left out" : row.state}</span>
-            </span>
+            <span className="figures truncate text-xs leading-4 text-ink-faint" title={leftOut ? undefined : row.detail}>{leftOut ? "Left out" : row.state}</span>
+            <span className={cx("truncate text-xs leading-4 text-ink-faint", controls && "group-has-focus-visible/row:opacity-0 group-has-[button:focus]/row:opacity-0 group-hover/row:opacity-0")}>{ROUTE_LABELS[row.route]}</span>
           </span>
         </a>
       )}
@@ -101,14 +107,16 @@ export function ViewRowItem({ projectId, row, current, eager, href, canMove, sor
       {listId && !editing && (
         <>
           {/*
-            Shown on hover or focus over the end of the line of state, never over the name (whose end
-            tells views apart): at most three 24 px buttons, at the height of that line (the row's
-            7 px border and padding, then the two 16 px lines of name), in the right half of the
-            row, so a click on the middle of the row still selects the view. Hidden
-            while the panel shows the Outside and Inside choices, so each row offers one thing to do.
+            Shown on hover, on keyboard focus, and while one of the row's buttons has the focus: a click on
+            "Move down" takes the row from under the pointer, and the next click still has to reach it. In
+            the place of the route, never over the name (whose end tells views apart) or the line of state:
+            at most three 24 px buttons below those lines (the row's 7 px border and padding, then three
+            16 px lines), in the right half of the row, so a click on the middle of the row still selects
+            the view. Hidden while the panel shows the Outside and Inside choices, so each row offers one
+            thing to do.
           */}
-          {!sorting && (
-            <span className="pointer-events-none absolute right-[30px] top-[39px] flex items-center rounded-lg bg-surface opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+          {controls && (
+            <span className="pointer-events-none absolute right-[30px] top-[53px] flex h-6 items-center rounded-lg opacity-0 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 group-has-[button:focus]/row:pointer-events-auto group-has-[button:focus]/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:bg-surface [@media(hover:none)]:opacity-100">
               <RowButton label={`Rename ${row.name}`} compact onClick={() => setEditing(true)}>
                 <Pencil className="size-4" aria-hidden />
               </RowButton>

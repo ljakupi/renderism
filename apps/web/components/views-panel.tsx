@@ -6,6 +6,7 @@ import type { InputFile, View } from "@renderism/core";
 import type { Destination } from "@/lib/address";
 import { followInPlace } from "@/lib/address";
 import { isImageName, webOf } from "@/lib/client";
+import { modelViewState, rowsInOrder } from "@/lib/model-views";
 import type { ReviewState } from "@/lib/render-states";
 import { groupLabel, viewGroups, viewName } from "@/lib/shot-list";
 import type { RenderGroup } from "./renders";
@@ -25,7 +26,7 @@ export function stateLine(state: ReviewState, rejectedOnly: number): string {
 }
 
 /**
- * Every view of the project, in the order of the shot list, with its name there, the image its
+ * Every view of an uploaded image, in the order of the shot list, with its name there, the image its
  * thumbnail is made from (its chosen render once it has one) and its line of state (`lines[i]` for
  * `views[i]`). A view whose place in the list has not arrived yet has the name the list will give it.
  */
@@ -37,10 +38,18 @@ export function viewRows(views: InputFile[], groups: RenderGroup[], lines: reado
     const thumbnail = group ? webOf(group.chosen) : isImageName(view.filename) ? view.relPath : null;
     return {
       id: view.id, listId: listed?.id ?? null, name: viewName(view, listed), relPath: view.relPath, thumbnail,
-      state: lines[index] ?? "", group: listed?.group ?? null, included: listed?.included ?? true,
+      state: lines[index] ?? "", route: "image", group: listed?.group ?? null, included: listed?.included ?? true,
     };
   });
 }
+
+const modelRow = (view: View): ViewRow => ({
+  id: view.id, listId: view.id, name: view.name, relPath: view.relPath, thumbnail: null,
+  ...modelViewState(view), route: "model", group: view.group, included: view.included,
+});
+
+/** Every row of the panel, in the order of the shot list: the views of uploaded images (`viewRows`) and those of the model. */
+export const panelRows = (list: readonly View[], imageRows: readonly ViewRow[]): ViewRow[] => rowsInOrder(list, imageRows, modelRow);
 
 /** Views whose thumbnails load at once; the rest wait until they are scrolled into the panel. */
 const EAGER = 12;

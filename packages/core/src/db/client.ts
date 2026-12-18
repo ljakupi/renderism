@@ -107,11 +107,23 @@ const MIGRATIONS: (string | ((raw: Database.Database) => void))[] = [
   `,
   // 12: the names of what the views share, as a list (issue #24)
   `ALTER TABLE projects ADD COLUMN shared_elements TEXT;`,
-  // Whether a job was queued again after a restart (issue #155): no job from before was.
+  // 13: views of the 3D model (issue #151). A view's source (JSON; null for a view of an uploaded image,
+  // as every view before) and its revision; each change of a model view's source is one row of
+  // view_revisions with the keys it was made with.
+  `
+  ALTER TABLE views ADD COLUMN source TEXT;
+  ALTER TABLE views ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE view_revisions (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, view_id TEXT NOT NULL, revision INTEGER NOT NULL,
+    source TEXT NOT NULL, geometry_key TEXT NOT NULL, camera_key TEXT, created_at INTEGER NOT NULL);
+  CREATE UNIQUE INDEX idx_view_revisions_view ON view_revisions(view_id, revision);
+  `,
+  // 14: whether a job was queued again after a restart (issue #155): no job from before was.
   `ALTER TABLE jobs ADD COLUMN requeued INTEGER NOT NULL DEFAULT 0;`,
 ];
 
-export type Db = BetterSQLite3Database<typeof schema>;
+/** The connection; `$client` is the SQLite handle under it, for a query Drizzle cannot express. */
+export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
 type Holder = {
   db?: Db; raw?: Database.Database; path?: string;
   /** Told of the jobs to run again each time a database is opened (jobs.ts). */

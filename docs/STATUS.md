@@ -326,7 +326,7 @@ Known limits:
 
 What exists:
 - **Names without the extension.** Every place that names a view (views panel, Look, Render, Model's contact sheet) uses `viewName` in `apps/web/lib/shot-list.ts`: the name in the shot list, or, for a view whose place has not arrived yet, the name the list will give it (`defaultViewName`, now in `packages/core/src/view-names.ts`, browser-safe as `@renderism/core/view-names` and still exported from `@renderism/core`).
-- **Long names in the panel** (`ViewName` in `apps/web/components/view-row.tsx`): up to two lines; a name longer than that shows its start on the first line and its end on the second ("Garden side…" / "…race view 08"), so names that differ only at the end can be told apart without hovering. Every row is the same height (70 px) whatever its name; the line of state sits under the name, 24 px high, and the rename and move controls shown on hover cover only its end, never the name.
+- **Long names in the panel** (`ViewName` in `apps/web/components/view-row.tsx`): up to two lines; a name longer than that shows its start on the first line and its end on the second ("Garden side…" / "…race view 08"), so names that differ only at the end can be told apart without hovering. Every row is the same height (78 px since #151) whatever its name; under the name sit the line of state and the line of the view's route. The rename and move controls take the place of the route on hover, on keyboard focus and while one of the row's buttons has the focus, so a row moved from under the pointer still takes the next click; they never cover the name or the state.
 - **Counts.** `renderCoverage` and `coverageLine` in `apps/web/lib/render-states.ts`: while some views have no render, Render's line under the title and Look (under the sample renders) say "8 of 20 views have a render." with a link to Render filtered by Not rendered ("Show the views not rendered yet"), or, when no view is merely not rendered, by Failed ("Show the views whose render failed"; a view whose latest render failed may have an earlier one); `withoutRenderFilter` chooses. Look counts the views of the group it shows. `Destination` in `lib/address.ts` can now set or clear Render's filter.
 
 Measured: unit tests (`apps/web/test/names-counts.test.ts`, 11) and the browser test `e2e/names-counts.spec.ts` (2), free, image model and agent stubbed. In the running app with 20 views (18 long names, 8 rendered): layout shift 0 on Look and Render at 1440, 1280 and 1024 px; nothing cut off at 1024 px; all panel rows 70 px high, the whole name visible while a row's controls show.
@@ -813,6 +813,23 @@ Known limits:
 - **`openImage`** (`@renderism/images`) is the one way a picture file is opened, used by the crops and by `structure.ts`, so both apply the orientation tag the same way. The error for a refused box is named `BoxRefused`; its reason is unchanged. `mergeUsage` and `usageCost` take a typed `TokenUsage` instead of `any`.
 - Measured (free): all tests pass (scene 96); the request guard for the sample building now also covers a render with two reference crops and a style reference, unchanged by this issue.
 
+## Model views: each view knows its source (M2, #151, 2026-12-18)
+
+The shot list holds two kinds of view. A view of an uploaded image is what it was. A **model view** is a view of a published scene revision of a model file; it has no image and cannot be rendered yet.
+
+- **Stored** (migration 13): `views.source` (JSON, null for an image view), `views.revision`, and the table `view_revisions`, one row per change of a model view's source with its `geometry_key` and `camera_key`. A model view has no `input_id` and the key `model-view/<id>`, which is never a file.
+- **Code** in `packages/core/src`: `view-route.ts` (`routeOf`, the one place that decides the route), `model-view-source.ts` (the source, its keys, `whatIsStale`), `model-views.ts` (`addModelView`, `moveModelView`, `setModelVisibility`), `published-scenes.ts` (which revisions were read from which file: by the revision's record, and by each file's own import when its bytes were read before), `saved-views.ts` (the saved views of a revision). `geometryKey` and `cameraKey` moved to `content-key.ts` in core, because `scene` depends on `core`; `@renderism/scene` re-exports them.
+- **What is hidden is a set**: the geometry key and the stored source take it in one order, each name once, so another order makes nothing stale. Every name the scene contract takes can be stored.
+- **The image route refuses a model view** by its key, its id, or any render that goes back to one (`refuseModelView`), before a job or a charge: when it is rendered, checked (`check_render`) and chosen by the assistant (`set_final_render`). Model views are also left out of the estimates, the sun's cameras, the sun control, "n of m approved" and the views a list of requested changes renders.
+- **API**: `GET` and `POST /api/projects/<id>/views`; `GET /api/projects/<id>/model-scenes` gives what views can be made from; a scene that cannot be read any more comes with `problem`, a sentence its card shows, and the other files keep theirs.
+- **Assistant**: `<project_state>` gives every view its id and route, and for a model view the file, the saved view or "placed by hand", and "needs a camera". `set_shot_list` takes ids and files.
+- **App**: each row of the views panel says "From an image" or "From the model", and a model view "Needs a camera" or "File removed". The card of a model file whose scene was read lists its saved views with "Add as a view", and has "New view of the model".
+
+Known limits:
+- The camera is always null until M7, so `camera_key` is too, and the stored source accepts no camera yet.
+- Section planes of a saved view are not stored on the view and not part of its geometry key: the source has no place for them yet.
+- A removed model file that is added again offers its saved views again, but it is a new file: its old views keep the hold "source-missing", and a view cannot be removed from the list yet, only left out.
+
 ## The Mitsuba worker (M6, #155, 2026-12-18)
 
 The model route can draw: a published scene revision through an exact camera, with Mitsuba 3.9.1. Nothing in the app calls it yet; M9 (inspection images) is the first to.
@@ -821,7 +838,7 @@ What exists:
 - **`workers/mitsuba`**: the Python worker (`server.py`, `requests.py`, `camera.py`, `scene.py`, `render.py`), set up once with `uv sync --frozen`. It runs on Metal, or else LLVM, or else the plain processor variant. It keeps the last 2 scenes loaded, checks each request against `contracts/worker/mitsuba-request.schema.json` again, and gets no keys.
 - **`packages/physical`**: `renderToFolder(projectId, request, signal, { timeoutMs })` and `physicalWorker()`. A request is refused before the worker sees it when it has an unknown field, a revision that is not published in the project, a long edge over 1400 px or samples outside 1–4096. A crash, a timeout (300 s unless set) or a cancel ends the process; nothing is left, and the next request starts a new one. Complete results are in the project's `physical/<id>/` and belong to the caller.
 - **The stand-in**, `RENDERISM_PHYSICAL_STUB=1`: the same files without Python or Mitsuba, each part drawn as its bounding box.
-- **Restart**: `physical.inspect` and `physical.render` jobs left open run again once (`jobs.requeued`, a migration); `physical.deliver` and all others fail as before. Unfinished `physical/.attempt-*` folders are removed.
+- **Restart**: `physical.inspect` and `physical.render` jobs left open run again once (`jobs.requeued`, migration 14); `physical.deliver` and all others fail as before. Unfinished `physical/.attempt-*` folders are removed.
 - Setup, the camera conversion with its test cases, and all measured times: `docs/physical-renderer.md`.
 
 Measured (free, Apple M2, under heavy other load): the four camera cases land within 0.5 px and 1 mm. A scene of 200,000 triangles in 1,500 occurrences loads in about 2 s and takes 9 to 11 s at 1400 × 934 and 64 samples per pixel on Metal, 76 to 202 s on the processor variant. A simple scene at 4096 samples takes 115 s.

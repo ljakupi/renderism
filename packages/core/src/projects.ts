@@ -84,7 +84,7 @@ export function deleteProject(id: string) {
   cancelProjectJobs(id);
   const d = db();
   d.transaction((tx) => {
-    for (const table of [schema.inputs, schema.marks, schema.requestedChanges, schema.views, schema.jobs, schema.artifacts, schema.approvals, schema.costLedger, schema.messages]) {
+    for (const table of [schema.inputs, schema.marks, schema.requestedChanges, schema.views, schema.viewRevisions, schema.jobs, schema.artifacts, schema.approvals, schema.costLedger, schema.messages]) {
       tx.delete(table).where(eq(table.projectId, id)).run();
     }
     tx.delete(schema.agentSessions).where(eq(schema.agentSessions.projectId, id)).run();

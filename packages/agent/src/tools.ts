@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { sceneExec, sceneInfo, scenePreview } from "@renderism/blender";
-import { buildingSidesInput, editViews, emitEvent, listViews, MARK_SHAPES, MAX_CHANGE_WORDS, resolveInProject, setSharedElements, sharedElementsInput, sunInput, updateProject, VIEW_GROUPS, viewName } from "@renderism/core";
+import { buildingSidesInput, editViews, emitEvent, listViews, MARK_SHAPES, MAX_CHANGE_WORDS, resolveInProject, routeOf, setSharedElements, sharedElementsInput, sunInput, updateProject, VIEW_GROUPS, viewName } from "@renderism/core";
 import { CHECK_ESTIMATE_USD, ESTIMATED_PRICE_USD, WORKING_SIZE } from "@renderism/ai";
 import { encodeImage, imageSize, type Box } from "@renderism/images";
 import { imagePath, renderView, type RenderResult } from "@renderism/render";
@@ -196,21 +196,23 @@ export function projectTools(projectId: string, signal: AbortSignal, turnId?: st
 
   const setShotList = tool(
     "set_shot_list",
-    "Name views of the design, sort them as exterior or interior, and propose their order (the order the user walks through them and the renders follow). `view` and the entries of `order` are a view's file exactly as the shot list in <project_state> gives it. Names and groups are stored for the views given; the others keep theirs. `order`, when given, lists every view of the project once. Whether a view is included is the user's decision and cannot be changed here.",
+    "Name views of the design, sort them as exterior or interior, and propose their order (the order the user walks through them and the renders follow). `view` and the entries of `order` are a view's id as the shot list in <project_state> gives it, or the file of a view on the image route; one call may mix the two. Names and groups are stored for the views given; the others keep theirs. `order`, when given, lists every view of the project once. Whether a view is included is the user's decision and cannot be changed here.",
     {
       views: z.array(z.object({
-        view: z.string().describe("The view's file, e.g. inputs/ab12cd34-front.jpg"),
+        view: z.string().describe("The view's id, or the file of a view on the image route, e.g. inputs/ab12cd34-front.jpg"),
         name: viewName.optional().describe("A short name for what the view shows, e.g. 'Street side' or 'Kitchen'"),
         group: z.enum(VIEW_GROUPS).optional(),
       })).max(200),
-      order: z.array(z.string()).max(200).optional().describe("Every view's file, in the new order"),
+      order: z.array(z.string()).max(200).optional().describe("Every view's id or file, in the new order"),
     },
     async ({ views, order }) => {
       try {
         const list = listViews(projectId);
-        const idOf = (file: string) => {
-          const view = list.find((candidate) => candidate.relPath === file);
-          if (!view) throw new Error(`${file} is not a view of the design in this project. Use the files listed under the shot list in <project_state>.`);
+        const idOf = (ref: string) => {
+          const view = list.find((candidate) => candidate.id === ref || (routeOf(candidate) === "image" && candidate.relPath === ref));
+          if (!view) {
+            throw new Error(`${ref} is not a view of the design in this project. Name a view by its id or, on the image route, by its file, as the shot list in <project_state> gives them. The views' ids: ${list.map((candidate) => candidate.id).join(", ") || "none"}.`);
+          }
           return view.id;
         };
         const edits = views.map(({ view, name, group }) => ({ id: idOf(view), name, group }));

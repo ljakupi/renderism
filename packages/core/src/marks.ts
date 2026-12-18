@@ -11,7 +11,7 @@ import {
 import { emitEvent } from "./events.ts";
 import { FailureWithReason } from "./failures.ts";
 import { newId } from "./ids.ts";
-import { getView, listViews, type View } from "./views.ts";
+import { getView, listImageViews, listViews, type View } from "./views.ts";
 
 /** Marks that were refused, with the reason in a sentence. */
 export class MarksError extends Error {}
@@ -145,7 +145,7 @@ export function setRequestedChanges(projectId: string, input: readonly ChangeInp
   const parsed = changeInputs.safeParse(input);
   if (!parsed.success) throw refused(parsed.error.issues[0]?.message ?? "That list of changes is not valid.");
   const marks = new Map(listMarks(projectId).map((mark) => [mark.id, mark]));
-  const files = new Map(listViews(projectId).map((view) => [view.id, view.relPath]));
+  const files = new Map(listImageViews(projectId).map((view) => [view.id, view.relPath]));
   const changes = parsed.data.map((change) => toChange(change, marks, files));
   const listed = new Set(changes.flatMap((change) => change.marks));
   const left = [...marks.values()].filter(({ id }) => !listed.has(id));
@@ -189,6 +189,6 @@ export function confirmRequestedChanges(listId: string): RequestedChanges {
   return { ...publicList(list), confirmed: true };
 }
 
-/** The included views whose render was made with other requested changes than the marks and the list ask for now, in the order of the shot list. */
+/** The included image views whose render was made with other requested changes than the marks and the list ask for now, in the order of the shot list. */
 export const viewsToRenderAgain = (projectId: string): View[] =>
-  renderAgain(listViews(projectId), listArtifactsOfKind(projectId, "render"), { marks: listMarks(projectId), list: requestedChanges(projectId) });
+  renderAgain(listImageViews(projectId), listArtifactsOfKind(projectId, "render"), { marks: listMarks(projectId), list: requestedChanges(projectId) });

@@ -1,7 +1,7 @@
 // The assistant's side of what the user draws on the views (issue #114): the marks as it reads
 // them, and the question that shows the user the list it made from them before anything is rendered.
 import {
-  addMessage, chosenRender, confirmRequestedChanges, createApproval, emitEvent, listArtifactsOfKind, listMarks, listViews, reasonOf, requestedChanges,
+  addMessage, chosenRender, confirmRequestedChanges, createApproval, emitEvent, listArtifactsOfKind, listImageViews, listMarks, listViews, reasonOf, requestedChanges,
   setRequestedChanges, viewsToRenderAgain, waitForApproval, type Approval, type ChangeInput, type Mark, type RequestedChange, type View,
 } from "@renderism/core";
 import { changeLine, placeText } from "@renderism/render";
@@ -56,7 +56,7 @@ function changeSummary({ kind, what, places }: RequestedChange, names: ReadonlyM
 function viewsToRender(projectId: string): View[] {
   const renders = listArtifactsOfKind(projectId, "render");
   const again = new Set(viewsToRenderAgain(projectId).map((view) => view.id));
-  return listViews(projectId).filter((view) =>
+  return listImageViews(projectId).filter((view) =>
     view.included && (again.has(view.id) || !chosenRender(renders.filter((render) => render.meta.source === view.relPath))));
 }
 

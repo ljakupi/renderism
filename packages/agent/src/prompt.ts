@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { CHECK_ESTIMATE_USD } from "@renderism/ai";
-import { chosenRender, costSummary, fileExtension, isRejected, listArtifacts, listInputs, listViews, requireProject, resolveInProject, type InputFile, type View, type ViewGroup } from "@renderism/core";
+import { chosenRender, costSummary, fileExtension, isRejected, listArtifacts, listInputs, listViews, requireProject, resolveInProject, routeOf, savedViewOf, type InputFile, type ModelViewSource, type View, type ViewGroup } from "@renderism/core";
 import { PRICE_RENDER_USD } from "@renderism/core/estimates";
 import { SCENE_FILE } from "@renderism/blender";
 import { asText, estimateRange } from "./block-text.ts";
@@ -29,7 +29,7 @@ Style references are sample renders or photos of OTHER buildings whose look the 
 - check_render: have a render compared with its source, area by area and enlarged, by a checker that has not seen your work (paid, about $${CHECK_ESTIMATE_USD.toFixed(2)}).
 - compare_elements: measure whether the elements that views share have the same colour and light in each chosen render, and see which were not compared yet (free).
 - set_final_render: mark the chosen version of a view. It takes only a render that was checked.
-- set_shot_list: name views, sort them as exterior or interior, and propose their order. The shot list in <project_state> is the user's: they see these names and this order in the app, renders follow it, and a view they left out is not rendered (render_view refuses it). Name views the user has not named by what they show, so the names mean something to them; only the user includes or leaves out a view.
+- set_shot_list: name views, sort them as exterior or interior, and propose their order. The shot list in <project_state> is the user's: they see these names and this order in the app, renders follow it, and a view they left out is not rendered (render_view refuses it). Name views the user has not named by what they show, so the names mean something to them; only the user includes or leaves out a view. A view on the model route is a view of the user's 3D model: it is rendered from the model, never redrawn from a picture, so render_view refuses it; render the views on the image route.
 - set_requested_changes: turn what the user drew on their views into one list, show it to them with its cost, and wait for their yes (free). While there are marks that are not in a confirmed list, render_view renders nothing.
 - scene_info, blender_exec, blender_preview: read, change and look at the project's Blender scene (scratch projects).
 - request_approval: ask the user to approve or reject something before you continue.
@@ -181,6 +181,7 @@ export function projectStateBlock(projectId: string, briefStays = false): string
     bySource.set(source, [...(bySource.get(source) ?? []), render]);
   }
   const views = listViews(projectId);
+  const imageViews = views.filter((view) => routeOf(view) === "image");
   const viewNames = new Map(views.map((view) => [view.relPath, view.name]));
   const fileLine = (i: (typeof inputs)[number]) => `  - ${i.relPath} (${size(i.sizeBytes)})`;
   const isSketchUp = (i: (typeof inputs)[number]) => fileExtension(i.filename) === ".skp";
@@ -193,9 +194,9 @@ export function projectStateBlock(projectId: string, briefStays = false): string
     project.description && `description: ${project.description}`,
     project.styleNotes && `style notes from the user: ${project.styleNotes}`,
     `budget: $${cost.spentUsd.toFixed(2)} spent of $${cost.budgetUsd.toFixed(2)}`,
-    estimateLine(views.filter((view) => view.included).length),
+    estimateLine(imageViews.filter((view) => view.included).length),
     inputs.length ? undefined : "uploaded files: none",
-    shotListLines(views, inputs),
+    shotListLines(projectId, views, inputs),
     marksLines(projectId),
     group("style references (other buildings, look only)", ["reference"]),
     group("floor plans", ["floor_plan"]),
@@ -206,7 +207,7 @@ export function projectStateBlock(projectId: string, briefStays = false): string
     sharedLine(project.sharedElements, briefStays),
     `render brief, scene: ${project.briefScene || "not written yet"}`,
     `render brief, look: ${project.briefLook || "not written yet"}`,
-    views.length ? sunLines(projectId) : undefined,
+    imageViews.length ? sunLines(projectId) : undefined,
     bySource.size
       ? `renders so far:\n${[...bySource].map(([source, list]) => {
           const chosen = chosenRender(list.toReversed());
@@ -238,25 +239,37 @@ function estimateLine(views: number): string | undefined {
 
 const GROUP_HEADINGS: Record<ViewGroup, string> = { exterior: "exterior views", interior: "interior views" };
 
+/** Where a view of the 3D model comes from: the model file, the saved view or "placed by hand", and what it still needs. */
+function modelSourceText(projectId: string, source: ModelViewSource, inputs: InputFile[]): string {
+  const file = inputs.find((input) => input.id === source.inputId);
+  if (!file) return "its model file was removed; nothing is rendered for it until the user adds the file again or removes the view";
+  const saved = source.savedViewId === null ? undefined : savedViewOf(projectId, source);
+  const from = source.savedViewId === null ? "placed by hand" : `saved view "${asText(saved?.name ?? source.savedViewId)}"`;
+  return `from ${asText(file.filename)}, ${from}${source.camera === null ? "; needs a camera" : ""}`;
+}
+
 /**
- * The shot list as the agent reads it: each view by its name in the list, with its file (what the
- * tools take), in the list's order, grouped by exterior and interior once they are sorted. A group
- * without views is not mentioned, so nothing suggests the project has a kind of view it has not.
+ * The shot list as the agent reads it: each view by its name in the list, with its id and its route,
+ * in the list's order, grouped by exterior and interior once they are sorted. A view of an uploaded
+ * image also gives its file (what the image tools take); a view of the 3D model where it comes from.
+ * A group without views is not mentioned, so nothing suggests the project has a kind of view it has not.
  */
-function shotListLines(views: View[], inputs: InputFile[]): string | undefined {
+function shotListLines(projectId: string, views: View[], inputs: InputFile[]): string | undefined {
   if (!views.length) return undefined;
   const sizes = new Map(inputs.map((input) => [input.relPath, input.sizeBytes]));
   const line = (view: View) => {
-    const bytes = sizes.get(view.relPath);
     const leftOut = view.included ? "" : "; left out by the user: do not render it";
-    return `  - ${asText(view.name)}: ${view.relPath}${bytes === undefined ? "" : ` (${size(bytes)})`}${leftOut}`;
+    const head = `  - ${asText(view.name)} (id ${view.id}`;
+    if (view.source) return `${head}, model route): ${modelSourceText(projectId, view.source, inputs)}${leftOut}`;
+    const bytes = sizes.get(view.relPath);
+    return `${head}, image route): ${view.relPath}${bytes === undefined ? "" : ` (${size(bytes)})`}${leftOut}`;
   };
   const sections = [
     ...(["exterior", "interior"] as const).map((group) => ({ heading: GROUP_HEADINGS[group], views: views.filter((view) => view.group === group) })),
     { heading: "not sorted yet", views: views.filter((view) => view.group === null) },
   ].filter((section) => section.views.length);
   const only = sections.length === 1 ? sections[0] : undefined;
-  const title = "views of the design (the shot list, in the user's order; refer to each view by its name)";
+  const title = "views of the design (the shot list, in the user's order; refer to each view by its name; set_shot_list takes its id, or the file of an image view)";
   if (only && only.heading === "not sorted yet") return `${title}:\n${only.views.map(line).join("\n")}`;
   return `${title}:\n${sections.map((section) => ` ${section.heading}:\n${section.views.map(line).join("\n")}`).join("\n")}`;
 }

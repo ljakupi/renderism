@@ -19,12 +19,12 @@ export function SkpThumbnail({ projectId, relPath }: { projectId: string; relPat
   );
 }
 
-/** The saved scenes and the tags of a SketchUp file, as far as they have been read. */
-export function ScenesAndTags({ file: { surfaces, geometry } }: { file: ModelFile }) {
+/** The saved scenes and the tags of a SketchUp file, as far as they have been read. `scenesListed`: its saved scenes are listed elsewhere on the card. */
+export function ScenesAndTags({ file: { surfaces, geometry }, scenesListed }: { file: ModelFile; scenesListed: boolean }) {
   const tags = surfaces.status === "read" ? surfaces.tags : [];
   return (
     <>
-      {geometry.status === "read" && (
+      {geometry.status === "read" && !scenesListed && (
         <Contents number={geometry.scenes.length} one="saved scene" many="saved scenes" className="flex flex-wrap gap-x-4 gap-y-1">
           {geometry.scenes.map((name, index) => <li key={index} className="max-w-full truncate text-[13px]" title={name}>{name}</li>)}
         </Contents>
