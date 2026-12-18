@@ -22,7 +22,11 @@ export const POST = route<IdParams>(async (request, { params }) => {
   try {
     return Response.json({ view: withRoute(addModelView(project.id, input)) }, { status: 201 });
   } catch (error) {
-    if (error instanceof ShotListError) throw new HttpError(422, error.message);
+    if (error instanceof ShotListError) {
+      // A scene that cannot be read: the user gets the sentence, the log what was wrong.
+      if (error.cause) console.error(error);
+      throw new HttpError(422, error.message);
+    }
     throw error;
   }
 });

@@ -99,10 +99,11 @@ const ModelFileCard = memo(function ModelFileCard({ projectId, file, contents, s
           </div>
           {reading && <p role="status" className="flex items-center gap-2 text-[13px] text-ink-soft"><Spinner />{reading}</p>}
           {(contents ? failures(contents) : isSketchUp(file) && error ? [error] : []).map((reason) => <ErrorNote key={reason}>{reason}</ErrorNote>)}
-          {contents && <ScenesAndTags file={contents} scenesListed={scene !== undefined} />}
+          {scene?.problem && <ErrorNote>{scene.problem}</ErrorNote>}
+          {contents && <ScenesAndTags file={contents} scenesListed={scene !== undefined && !scene.problem} />}
         </div>
       </div>
-      {scene && <ModelFileViews projectId={projectId} scene={scene} />}
+      {scene && !scene.problem && <ModelFileViews projectId={projectId} scene={scene} />}
       {surfaces?.status === "read" && <Materials projectId={projectId} materials={surfaces.materials} />}
     </article>
   );

@@ -16,6 +16,7 @@ export * from "./view-route.ts";
 export * from "./content-key.ts";
 export * from "./model-view-source.ts";
 export * from "./model-views.ts";
+export { publishedScenes, type PublishedScene } from "./published-scenes.ts";
 export type { SavedView } from "./saved-views.ts";
 export * from "./drawn-changes.ts";
 export * from "./marks.ts";

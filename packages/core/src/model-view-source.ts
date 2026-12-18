@@ -8,15 +8,14 @@ import { geometryKey, type SectionState } from "./content-key.ts";
 /** The key of a model view's row in the shot list (`relPath`). It names no file, so the image route cannot resolve it. */
 export const modelViewKey = (viewId: string) => `model-view/${viewId}`;
 
-/** As many hidden layers or parts as a scene may hold parts (SCENE_LIMITS.occurrences in @renderism/scene). */
-const MAX_HIDDEN = 100_000;
-const names = (what: string) =>
-  z.array(z.string().min(1).max(1000), { error: `${what} is a list of names.` }).max(MAX_HIDDEN, `At most ${MAX_HIDDEN.toLocaleString("en")} ${what} can be hidden.`);
-
-/** What of the scene is hidden in a view: layer names and the ids of placed parts. */
+/**
+ * What of the scene is hidden in a view: layer names and the ids of placed parts. It takes every name
+ * the scene contract takes (viewSchema in @renderism/scene), an empty or very long one too: a source
+ * that could not be read back would break the list of the whole project.
+ */
 export const modelVisibility = z.strictObject({
-  hiddenLayers: names("hidden layers"),
-  hiddenOccurrences: names("hidden parts"),
+  hiddenLayers: z.array(z.string(), { error: "The hidden layers are a list of names." }),
+  hiddenOccurrences: z.array(z.string(), { error: "The hidden parts are a list of ids." }),
 });
 export type ModelVisibility = z.infer<typeof modelVisibility>;
 

@@ -42,8 +42,12 @@ export type SectionState = { planes: { point: Vec3; normal: Vec3 }[] };
 /** Anything with a JSON form, such as a view's camera as scene.json has it. */
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue | undefined };
 
+/** What is hidden is a set: in one order, each name once, so that the same content is the same value. */
+export const normalVisibility = ({ hiddenLayers, hiddenOccurrences }: Visibility): Visibility =>
+  ({ hiddenLayers: [...new Set(hiddenLayers)].sort(), hiddenOccurrences: [...new Set(hiddenOccurrences)].sort() });
+
 export const geometryKey = (sceneRevision: string, visibility: Visibility, sectionState: SectionState): string =>
-  contentKey({ sceneRevision, visibility, sectionState });
+  contentKey({ sceneRevision, visibility: normalVisibility(visibility), sectionState });
 
 export const cameraKey = (geometryKey: string, camera: JsonValue, aspect: [number, number]): string =>
   contentKey({ geometryKey, camera, aspect });

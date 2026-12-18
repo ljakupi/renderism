@@ -11,9 +11,11 @@ import { Button, ErrorNote } from "./ui";
 export function useModelScenes(projectId: string): { scenes: ReadonlyMap<string, ModelScene>; error: string } {
   const [scenes, setScenes] = useState<ReadonlyMap<string, ModelScene>>(new Map());
   const [error, setError] = useState("");
-  const published = useLive((state) => state.artifacts.filter(({ kind }) => kind === "scene_revision").map(({ id }) => id).join());
+  // A file with the bytes of an earlier one gives no new revision, only an import that ends.
+  const readings = useLive((state) => [
+    ...state.artifacts.filter(({ kind }) => kind === "scene_revision"), ...state.jobs.filter(({ type, status }) => type === "scene.import" && status === "succeeded"),
+  ].map(({ id }) => id).join());
   useEffect(() => {
-    if (!published) return;
     const request = new AbortController();
     api<{ scenes: ModelScene[] }>(`/api/projects/${projectId}/model-scenes`, { signal: request.signal }).then(
       ({ scenes: read }) => {
@@ -25,7 +27,7 @@ export function useModelScenes(projectId: string): { scenes: ReadonlyMap<string,
       },
     );
     return () => request.abort();
-  }, [projectId, published]);
+  }, [projectId, readings]);
   return { scenes, error };
 }
 

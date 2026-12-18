@@ -818,16 +818,17 @@ Known limits:
 The shot list holds two kinds of view. A view of an uploaded image is what it was. A **model view** is a view of a published scene revision of a model file; it has no image and cannot be rendered yet.
 
 - **Stored** (migration 13): `views.source` (JSON, null for an image view), `views.revision`, and the table `view_revisions`, one row per change of a model view's source with its `geometry_key` and `camera_key`. A model view has no `input_id` and the key `model-view/<id>`, which is never a file.
-- **Code** in `packages/core/src`: `view-route.ts` (`routeOf`, the one place that decides the route), `model-view-source.ts` (the source, its keys, `whatIsStale`), `model-views.ts` (`addModelView`, `moveModelView`, `setModelVisibility`, `publishedScenes`), `saved-views.ts` (the saved views of a revision). `geometryKey` and `cameraKey` moved to `content-key.ts` in core, because `scene` depends on `core`; `@renderism/scene` re-exports them.
-- **The image route refuses a model view** by its key, its id, or any render that goes back to one (`checkRenderSource`), before a job or a charge. Model views are also left out of the estimates, the sun's cameras, the sun control, "n of m approved" and the views a list of requested changes renders.
-- **API**: `GET` and `POST /api/projects/<id>/views`; `GET /api/projects/<id>/model-scenes` gives what views can be made from.
+- **Code** in `packages/core/src`: `view-route.ts` (`routeOf`, the one place that decides the route), `model-view-source.ts` (the source, its keys, `whatIsStale`), `model-views.ts` (`addModelView`, `moveModelView`, `setModelVisibility`), `published-scenes.ts` (which revisions were read from which file: by the revision's record, and by each file's own import when its bytes were read before), `saved-views.ts` (the saved views of a revision). `geometryKey` and `cameraKey` moved to `content-key.ts` in core, because `scene` depends on `core`; `@renderism/scene` re-exports them.
+- **What is hidden is a set**: the geometry key and the stored source take it in one order, each name once, so another order makes nothing stale. Every name the scene contract takes can be stored.
+- **The image route refuses a model view** by its key, its id, or any render that goes back to one (`refuseModelView`), before a job or a charge: when it is rendered, checked (`check_render`) and chosen by the assistant (`set_final_render`). Model views are also left out of the estimates, the sun's cameras, the sun control, "n of m approved" and the views a list of requested changes renders.
+- **API**: `GET` and `POST /api/projects/<id>/views`; `GET /api/projects/<id>/model-scenes` gives what views can be made from; a scene that cannot be read any more comes with `problem`, a sentence its card shows, and the other files keep theirs.
 - **Assistant**: `<project_state>` gives every view its id and route, and for a model view the file, the saved view or "placed by hand", and "needs a camera". `set_shot_list` takes ids and files.
 - **App**: each row of the views panel says "From an image" or "From the model", and a model view "Needs a camera" or "File removed". The card of a model file whose scene was read lists its saved views with "Add as a view", and has "New view of the model".
 
 Known limits:
 - The camera is always null until M7, so `camera_key` is too, and the stored source accepts no camera yet.
 - Section planes of a saved view are not stored on the view and not part of its geometry key: the source has no place for them yet.
-- A removed model file that is added again is a new file: its old views keep the hold "source-missing", and a view cannot be removed from the list yet, only left out.
+- A removed model file that is added again offers its saved views again, but it is a new file: its old views keep the hold "source-missing", and a view cannot be removed from the list yet, only left out.
 
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, drawing views from the scene (#33). The order is in `PLAN.md`, section 6.
