@@ -79,14 +79,17 @@ Proved by a sphere of 1 cm radius, whose centre has to land within 0.5 px and 1 
 
 ## Measured
 
-On the owner's Apple M2 (8 cores, 24 GB), 2026-12-18, with `node packages/physical/scripts/measure.ts`: a generated scene of 200,000 triangles in 1,500 occurrences, 1400 × 934, path tracing to 8 bounces, 64 samples per pixel, gaussian filter. The machine was running other test suites throughout (load averages over one minute in the last column, on 8 cores), so an idle one is faster, above all on the processor variant.
+On the owner's Apple M2 (8 cores, 24 GB), 2026-12-18, with `node packages/physical/scripts/measure.ts`: a generated scene of 200,000 triangles in 1,500 occurrences, 1400 × 934, path tracing to 8 bounces, 64 samples per pixel, gaussian filter. The machine was running other test suites throughout, at one-minute load averages of 38 to 186 on its 8 cores, so these are not the times of an idle one. Three runs on Metal and two on the processor; the last run of both, then the range of all:
 
-| | `metal_ad_rgb` | `scalar_rgb` | Load average |
-|---|---|---|---|
-| Cold start, to the first answer | 0.9 s | 1.5 s | 135 / 110 |
-| Load of the scene | 2.1 s | 2.3 s | |
-| Render, first | 10.8 s | 193 s | 116 / 133 |
-| Render, second (scene still loaded) | 11.3 s | 76 s | 115 / 85 |
+| | `metal_ad_rgb` | range | `scalar_rgb` | range |
+|---|---|---|---|---|
+| Cold start, to the first answer | 1.4 s | 0.5–1.4 s | 0.9 s | 0.9–1.5 s |
+| Load of the scene | 2.0 s | 1.0–2.1 s | 0.8 s | 0.8–2.3 s |
+| Render, first | 9.3 s | 8.6–10.8 s | 138 s | 138–193 s |
+| Render, second (scene still loaded) | 9.6 s | 9.6–11.3 s | 202 s | 76–202 s |
+| Load average at the end of the second render | 49 | 38–115 | 186 | |
+
+The processor variant competes with everything else for the cores and suffers most; the GPU variant hardly changes.
 
 - 4096 samples per pixel at 1400 × 934 of a single box, path tracing to 4 bounces, on Metal: 115 s (load average 153), 291 MB of memory beside what the GPU holds.
 - 64 samples per pixel of `depth`, `normal`, `albedo` and `shape` at 1400 × 934 on Metal: 1.8 s with the box filter, 6.4 s with the gaussian one.

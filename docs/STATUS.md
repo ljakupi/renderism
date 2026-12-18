@@ -824,7 +824,7 @@ What exists:
 - **Restart**: `physical.inspect` and `physical.render` jobs left open run again once (`jobs.requeued`, a migration); `physical.deliver` and all others fail as before. Unfinished `physical/.attempt-*` folders are removed.
 - Setup, the camera conversion with its test cases, and all measured times: `docs/physical-renderer.md`.
 
-Measured (free, Apple M2, under heavy other load): the four camera cases land within 0.5 px and 1 mm. A scene of 200,000 triangles in 1,500 occurrences loads in about 2 s and takes 11 s at 1400 × 934 and 64 samples per pixel on Metal. A simple scene at 4096 samples takes 115 s.
+Measured (free, Apple M2, under heavy other load): the four camera cases land within 0.5 px and 1 mm. A scene of 200,000 triangles in 1,500 occurrences loads in about 2 s and takes 9 to 11 s at 1400 × 934 and 64 samples per pixel on Metal, 76 to 202 s on the processor variant. A simple scene at 4096 samples takes 115 s.
 
 Known limits:
 - Materials are a base colour or a texture: no opacity, tint or gloss yet (M11). The back of a face drawn with a texture uses the front's UVs.
