@@ -1,8 +1,9 @@
 /**
  * Stand-ins for the paid services, for the browser test of the whole flow (apps/web/e2e):
- * RENDERISM_STUB_IMAGE_MODEL replaces the image model, RENDERISM_STUB_AGENT the agent.
+ * RENDERISM_STUB_IMAGE_MODEL replaces the image model, RENDERISM_STUB_AGENT the agent. And one for the
+ * physical renderer, which is free but slow and has to be installed: RENDERISM_PHYSICAL_STUB (packages/physical).
  */
-export type StubSwitch = "RENDERISM_STUB_IMAGE_MODEL" | "RENDERISM_STUB_AGENT";
+export type StubSwitch = "RENDERISM_STUB_IMAGE_MODEL" | "RENDERISM_STUB_AGENT" | "RENDERISM_PHYSICAL_STUB";
 
 /** The keys of the paid services. An empty value, as in a copied .env.example, is not a key. */
 const REAL_KEYS = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"] as const;

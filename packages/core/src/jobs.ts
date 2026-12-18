@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { db, schema } from "./db/client.ts";
+import { db, onJobsRequeued, schema } from "./db/client.ts";
 import { emitEvent } from "./events.ts";
 import { FailureWithReason, GENERAL_REASON, reasonOf } from "./failures.ts";
 import { newId, now } from "./ids.ts";
@@ -23,10 +23,12 @@ type State = {
   lanes: Map<string, Promise<void>>;
   waiters: Map<string, Array<(job: Job) => void>>;
   controllers: Map<string, AbortController>;
+  /** Jobs queued again after a restart whose type has no handler yet: the ids by type, oldest first. */
+  requeued: Map<string, string[]>;
 };
 // Handlers and running jobs live in this process, also across Next.js dev reloads.
 const state: State = ((globalThis as any).__renderismJobs ??= {
-  handlers: new Map(), lanes: new Map(), waiters: new Map(), controllers: new Map(),
+  handlers: new Map(), lanes: new Map(), waiters: new Map(), controllers: new Map(), requeued: new Map(),
 });
 
 const TERMINAL: JobStatus[] = ["succeeded", "failed", "canceled"];
@@ -65,9 +67,23 @@ function patch(id: string, values: Partial<typeof schema.jobs.$inferInsert>): Jo
   return job;
 }
 
-/** Handlers are registered once per process by the package that owns the job type. */
+/** Handlers are registered once per process by the package that owns the job type. Jobs queued again after a restart start with it. */
 export function registerJobHandler(type: string, handler: JobHandler) {
   state.handlers.set(type, handler);
+  startRequeued(type);
+}
+
+onJobsRequeued((jobs) => {
+  state.requeued.clear();
+  for (const { id, type } of jobs) state.requeued.set(type, [...(state.requeued.get(type) ?? []), id]);
+  for (const type of [...state.requeued.keys()]) startRequeued(type);
+});
+
+function startRequeued(type: string) {
+  if (!state.handlers.has(type)) return;
+  const ids = state.requeued.get(type) ?? [];
+  state.requeued.delete(type);
+  for (const id of ids) schedule(id, defaultLane(type));
 }
 
 /**
@@ -84,13 +100,18 @@ export function enqueueJob(input: { projectId: string; type: string; payload?: u
   const job = getJob(id)!;
   emitEvent(job.projectId, { type: "job.updated", job });
 
+  schedule(id, input.lane ?? defaultLane(input.type), input.stop);
+  return job;
+}
+
+const defaultLane = (type: string) => type.split(".")[0]!;
+
+/** Run a queued job once the jobs before it in its lane are done. */
+function schedule(id: string, lane: string, stop?: AbortSignal) {
   const controller = new AbortController();
   state.controllers.set(id, controller);
-  const lane = input.lane ?? input.type.split(".")[0]!;
   const previous = state.lanes.get(lane) ?? Promise.resolve();
-  const run = previous.then(() => execute(id, controller, input.stop));
-  state.lanes.set(lane, run);
-  return job;
+  state.lanes.set(lane, previous.then(() => execute(id, controller, stop)));
 }
 
 async function execute(id: string, controller: AbortController, stop?: AbortSignal) {

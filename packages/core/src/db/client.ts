@@ -2,9 +2,9 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { INTERRUPTED_REASON } from "../failures.ts";
 import { dataDir } from "../paths.ts";
 import { correctImageCosts } from "./correct-image-costs.ts";
+import { recoverAfterRestart, type RequeuedJob } from "./recover-after-restart.ts";
 import * as schema from "./schema.ts";
 
 /**
@@ -107,10 +107,16 @@ const MIGRATIONS: (string | ((raw: Database.Database) => void))[] = [
   `,
   // 12: the names of what the views share, as a list (issue #24)
   `ALTER TABLE projects ADD COLUMN shared_elements TEXT;`,
+  // Whether a job was queued again after a restart (issue #155): no job from before was.
+  `ALTER TABLE jobs ADD COLUMN requeued INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema>;
-type Holder = { db?: Db; raw?: Database.Database; path?: string };
+type Holder = {
+  db?: Db; raw?: Database.Database; path?: string;
+  /** Told of the jobs to run again each time a database is opened (jobs.ts). */
+  onRequeued?: (jobs: RequeuedJob[]) => void;
+};
 // One connection per process, also across Next.js dev reloads.
 const holder: Holder = ((globalThis as any).__renderismDb ??= {});
 
@@ -126,23 +132,6 @@ function migrate(raw: Database.Database) {
   }
 }
 
-/**
- * Job handlers, approval waiters and agent turns live in memory, so anything still open when the
- * process starts belongs to a previous run and can never finish. A turn's cost so far stays as it is.
- */
-function recoverAfterRestart(raw: Database.Database) {
-  const t = Date.now();
-  raw.prepare(
-    "UPDATE jobs SET status = 'failed', error = 'Interrupted: the app was restarted.', reason = ?, finished_at = ? WHERE status IN ('queued', 'running')",
-  ).run(INTERRUPTED_REASON, t);
-  raw.prepare(
-    "UPDATE approvals SET status = 'expired', note = 'The app was restarted before this was answered.', resolved_at = ? WHERE status = 'pending'",
-  ).run(t);
-  raw.prepare(
-    "UPDATE cost_ledger SET meta = json_set(json_remove(meta, '$.running'), '$.stopped', json('true')) WHERE kind = 'agent_turn' AND CASE WHEN json_valid(meta) THEN json_extract(meta, '$.running') END",
-  ).run();
-}
-
 export function db(): Db {
   const path = resolve(dataDir(), "renderism.sqlite");
   if (holder.db && holder.path === path) return holder.db;
@@ -151,11 +140,17 @@ export function db(): Db {
   raw.pragma("journal_mode = WAL");
   raw.pragma("foreign_keys = ON");
   migrate(raw);
-  recoverAfterRestart(raw);
+  const requeued = recoverAfterRestart(raw);
   holder.raw = raw;
   holder.path = path;
   holder.db = drizzle(raw, { schema });
+  holder.onRequeued?.(requeued);
   return holder.db;
+}
+
+/** Who runs the jobs that are queued again when a database is opened. One per process. */
+export function onJobsRequeued(listener: (jobs: RequeuedJob[]) => void) {
+  holder.onRequeued = listener;
 }
 
 export function closeDb() {
