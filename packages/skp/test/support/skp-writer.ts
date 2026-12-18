@@ -30,26 +30,47 @@ export function box(target: Target, size: Point, options?: FaceOptions, at: Poin
 type VffRecord = { tag: number; payload: Uint8Array; children: VffRecord[] | null; child(tag: number): VffRecord | null };
 
 /** What a scene keeps, as SketchUp has it in a scene's properties. */
-export const KEEPS = { camera: 0x001, tags: 0x020, hiddenObjects: 0x100 };
-// The parts of a saved scene in model.dat, by OpenSKP's reader.
+export const KEEPS = { camera: 0x001, tags: 0x020, sectionPlanes: 0x040, hiddenObjects: 0x100 };
+// The parts of a saved scene in model.dat, by OpenSKP's reader; the last two by skppy's.
 const [SCENE, HEAD, NAME, PROPERTIES, HIDDEN_ENTITIES] = [29_000, 28_500, 28_501, 29_001, 29_003];
+const [ACTIVE_SECTION_PLANES, ANGLE_IS_OVER_HEIGHT] = [29_009, 13_510];
 
-/** Change what the scene called `name` keeps, and which single objects it hides. OpenSKP writes neither. */
-export function changeScene(model: VffBuilder, name: string, { keeps, hides = [] }: { keeps: number; hides?: number[] }) {
+/** A list of ids as a scene has it: the length of each id in bytes, then the id, its lowest byte first. */
+const idList = (ids: number[]) => Uint8Array.from(ids.flatMap((id) => {
+  const bytes: number[] = [];
+  for (let rest = id; rest > 0; rest = Math.floor(rest / 256)) bytes.push(rest % 256);
+  return [bytes.length, ...bytes];
+}));
+
+export type SceneChange = {
+  /** What the scene keeps (KEEPS). */
+  keeps: number;
+  /** The single objects it hides, by their ids. */
+  hides?: number[];
+  /** The section planes it has switched on, by their ids. */
+  cuts?: number[];
+  /** Its angle is measured over the width of the picture. */
+  angleOverWidth?: boolean;
+};
+
+/** Change what the scene called `name` keeps, hides and cuts, and how its angle is measured. OpenSKP writes none of it. */
+export function changeScene(model: VffBuilder, name: string, { keeps, hides = [], cuts = [], angleOverWidth = false }: SceneChange) {
   const template = model._template as unknown as { buildPages(): void; sections: Map<number, VffRecord> };
   const build = template.buildPages.bind(template);
   template.buildPages = () => {
     build();
-    const all = [...template.sections.values()].flatMap(function within(record: VffRecord): VffRecord[] {
-      return [record, ...(record.children ?? []).flatMap(within)];
-    });
+    const within = (record: VffRecord): VffRecord[] => [record, ...(record.children ?? []).flatMap(within)];
+    const all = [...template.sections.values()].flatMap(within);
     const scene = all.find((record) => record.tag === SCENE && Buffer.from(record.child(HEAD)?.child(NAME)?.payload ?? []).toString() === name);
-    const [properties, hidden] = [scene?.child(PROPERTIES), scene?.child(HIDDEN_ENTITIES)];
-    if (!properties || !hidden) throw new Error(`no scene "${name}" in the file`);
+    const [properties, hidden, active] = [scene?.child(PROPERTIES), scene?.child(HIDDEN_ENTITIES), scene?.child(ACTIVE_SECTION_PLANES)];
+    const angle = scene && within(scene).find((record) => record.tag === ANGLE_IS_OVER_HEIGHT);
+    if (!properties || !hidden || !active || !angle) throw new Error(`no scene "${name}" in the file`);
     const flags = Buffer.alloc(4);
     flags.writeUInt32LE(keeps);
     properties.payload = new Uint8Array(flags);
-    hidden.payload = Uint8Array.from(hides.flatMap((id) => [1, id]));
+    hidden.payload = idList(hides);
+    active.payload = idList(cuts);
+    angle.payload = Uint8Array.of(angleOverWidth ? 0 : 1);
   };
 }
 

@@ -13,6 +13,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { fbxFile, mockAdapter } from "../../../packages/scene/test/support/scene-files.ts";
 import { box, newModel } from "../../../packages/skp/test/support/skp-writer.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-scene-upload-"));
@@ -107,4 +108,23 @@ test("regression guard: a project that already has a scene_import record from Bl
   const { files } = (await response.json()) as { files: { source: string; geometry: { status: string; scenes?: string[]; site?: unknown } }[] };
   assert.equal(files.length, 1);
   assert.deepEqual(files[0]!.geometry, { status: "read", scenes: ["Scene 1", "Garden side"], site: { ground: true, neighbours: false } });
+});
+
+// Last in the file: a reader that is registered stays so for the process.
+test("an added .fbx is refused while no reader for it is registered, and nothing is stored; with a reader registered it is added and its import starts", async () => {
+  const { id } = core.createProject({ title: "FBX" });
+  const bytes = fbxFile({ do: "cube", tag: "upload" });
+  const refusal = scene.adapterFor("house.fbx", bytes);
+  assert.ok(scene.isRefusal(refusal) && refusal.code === "format-unsupported", "no reader for .fbx is registered");
+  const refused = await upload(id, "house.fbx", bytes);
+  assert.ok(refused.status >= 400 && refused.status < 500, `refused, not ${refused.status}`);
+  assert.equal(refused.body.error, refusal.message);
+  assert.deepEqual([core.listInputs(id), core.listJobs(id), core.listArtifacts(id)], [[], [], []]);
+
+  scene.registerSceneAdapter(mockAdapter({ kind: "archicad", sceneRevision: scene.sceneRevision }));
+  const added = await upload(id, "house.fbx", bytes);
+  assert.equal(added.status, 201);
+  const [job, ...more] = core.listJobs(id);
+  assert.deepEqual([job?.type, job?.payload, more.length], ["scene.import", { source: added.body.inputs?.[0]?.relPath, label: "house.fbx" }, 0]);
+  assert.equal((await core.waitForJob(job!.id)).status, "succeeded");
 });

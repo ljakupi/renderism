@@ -30,9 +30,10 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
+import { buildInstancedScene } from "openskp";
 import sharp from "sharp";
 import { FIXTURE } from "./support/skp-files.ts";
-import { allNear, type Folder, meshData, near, readFolder, temporaryData, worldBox } from "./support/skp-scene.ts";
+import { allNear, apply, type Folder, meshData, near, PATIENT, readFolder, temporaryData, WITH_SKPPY, worldBox, worldMatrices } from "./support/skp-scene.ts";
 
 const { dir, remove } = temporaryData("skp-scene");
 const core = await import("@renderism/core");
@@ -42,8 +43,6 @@ after(() => {
 });
 
 const REPO = resolve(import.meta.dirname, "../../..");
-const SKPPY_PYTHON = process.env.RENDERISM_SKPPY_PYTHON ?? join(REPO, "workers/skp-metadata/.venv/bin/python");
-const SKPPY_INSTALLED = existsSync(SKPPY_PYTHON);
 
 type Modules = { skp: typeof import("../src/index.ts"); scene: typeof import("../../scene/src/index.ts") };
 let loaded: Promise<Modules> | undefined;
@@ -89,7 +88,7 @@ const concerns = (finding: { views: string[] | "all" }, viewId: string) => findi
 // ---------------------------------------------------------------------------------------------
 // The reader
 
-test("the SketchUp reader is registered with M1's registry as sketchup-openskp, version 1, for .skp files", async () => {
+test("the SketchUp reader is registered with M1's registry as sketchup-openskp, version 1, for .skp files", PATIENT, async () => {
   const { scene } = await load();
   const adapter = scene.adapterFor("modern-house-furnished.skp", readFileSync(FIXTURE).subarray(0, scene.SNIFF_BYTES));
   assert.ok(!scene.isRefusal(adapter), `no reader for .skp: ${scene.isRefusal(adapter) ? adapter.detail : ""}`);
@@ -99,7 +98,7 @@ test("the SketchUp reader is registered with M1's registry as sketchup-openskp, 
 // ---------------------------------------------------------------------------------------------
 // Modern House publishes one scene revision with ...
 
-test("Modern House publishes one scene revision, written by sketchup-openskp from a SketchUp file in inches", async () => {
+test("Modern House publishes one scene revision, written by sketchup-openskp from a SketchUp file in inches", PATIENT, async () => {
   const folder = await house();
   assert.equal(folder.revisions, 1);
   assert.deepEqual(readdirSync(core.resolveInProject(folder.projectId, "scenes")), [folder.record.sceneRevision]);
@@ -107,7 +106,7 @@ test("Modern House publishes one scene revision, written by sketchup-openskp fro
   assert.deepEqual([folder.json.source.product, folder.json.source.format, folder.json.units.sourceUnit], ["sketchup", "skp", "inch"]);
 });
 
-test("Modern House: 1439 placements among its occurrences, each with its own sourcePath", async () => {
+test("Modern House: 1439 placements among its occurrences, each with its own sourcePath", PATIENT, async () => {
   const { json, record } = await house();
   // Beside the 1439 placements there is at most one occurrence per tag for the faces drawn outside any group.
   const others = json.occurrences.length - 1439;
@@ -117,7 +116,7 @@ test("Modern House: 1439 placements among its occurrences, each with its own sou
   assert.equal(record.counts.occurrences, json.occurrences.length);
 });
 
-test("Modern House: 27 materials, the file's own, 16 of them with a texture", async () => {
+test("Modern House: 27 materials, the file's own, 16 of them with a texture", PATIENT, async () => {
   const folder = await house();
   const expected = (await fileMaterials()).map((material) => material.name).sort();
   assert.equal(expected.length, 27);
@@ -127,7 +126,7 @@ test("Modern House: 27 materials, the file's own, 16 of them with a texture", as
   assert.deepEqual(findingsWith(folder, "material-unmatched"), [], "every material is joined by its name");
 });
 
-test("Modern House: layers Layer0, 1st floor, 2nd floor and roof, all visible", async () => {
+test("Modern House: layers Layer0, 1st floor, 2nd floor and roof, all visible", PATIENT, async () => {
   const { json } = await house();
   const layers = [...json.layers].sort((a, b) => a.name.localeCompare(b.name));
   assert.deepEqual(layers, [
@@ -135,13 +134,13 @@ test("Modern House: layers Layer0, 1st floor, 2nd floor and roof, all visible", 
   ]);
 });
 
-test("Modern House: one saved view, \"Scene 1\"", async () => {
+test("Modern House: one saved view, \"Scene 1\"", PATIENT, async () => {
   const { json, record } = await house();
   assert.deepEqual(json.views.map((view) => view.name), ["Scene 1"]);
   assert.equal(record.counts.views, 1);
 });
 
-test("Modern House: bounds of 13.416 × 20.444 × 7.047 m within 1 mm, in the geometry and in import.json", async () => {
+test("Modern House: bounds of 13.416 × 20.444 × 7.047 m within 1 mm, in the geometry and in import.json", PATIENT, async () => {
   const folder = await house();
   const [min, max] = worldBox(folder);
   allNear(max.map((value, axis) => value - min[axis]!), [13.416, 20.444, 7.047], 0.001, "size of the placed geometry");
@@ -153,7 +152,7 @@ test("Modern House: bounds of 13.416 × 20.444 × 7.047 m within 1 mm, in the ge
 // ---------------------------------------------------------------------------------------------
 // Two extracts are the same bytes
 
-test("two extracts of the fixture into different temporary folders give byte-identical scene.json, scene.bin and textures; only import.json timings differ", { timeout: 300_000 }, async () => {
+test("two extracts of the fixture into different temporary folders give byte-identical scene.json, scene.bin and textures; only import.json timings differ", PATIENT, async () => {
   const { scene } = await load();
   const adapter = scene.adapterFor("modern-house-furnished.skp", readFileSync(FIXTURE).subarray(0, scene.SNIFF_BYTES));
   assert.ok(!scene.isRefusal(adapter), "a reader for .skp is registered");
@@ -176,7 +175,7 @@ test("two extracts of the fixture into different temporary folders give byte-ide
 // ---------------------------------------------------------------------------------------------
 // Two sides of a face
 
-test("for every source face of the fixture with side-1 triangles, they share the face's sourceFace with its side-0 triangles, facing the other way; faces painted differently on each side carry different materials", async () => {
+test("for every source face of the fixture with side-1 triangles, they share the face's sourceFace with its side-0 triangles, facing the other way; faces painted differently on each side carry different materials", PATIENT, async () => {
   const { json, bin } = await house();
   let backs = 0;
   let paintedDifferently = 0;
@@ -227,7 +226,7 @@ test("for every source face of the fixture with side-1 triangles, they share the
 // ---------------------------------------------------------------------------------------------
 // Known sizes
 
-test("the inner doors measure 1.000 m × 2.25 m within 1 mm, as in #32's test", async () => {
+test("the inner doors measure 1.000 m × 2.25 m within 1 mm, as in #32's test", PATIENT, async () => {
   const folder = await house();
   const doors = folder.json.occurrences.flatMap((occurrence, i) => (occurrence.name === "interior door" ? [i] : []));
   assert.equal(doors.length, 14);
@@ -239,7 +238,7 @@ test("the inner doors measure 1.000 m × 2.25 m within 1 mm, as in #32's test", 
   }
 });
 
-test("one repeat of the siding is 0.973 m ± 0.002 m in texture.repeatM, and every textured material has extractSkp's size of one repeat", async () => {
+test("one repeat of the siding is 0.973 m ± 0.002 m in texture.repeatM, and every textured material has extractSkp's size of one repeat", PATIENT, async () => {
   const folder = await house();
   const siding = byName(folder, "Modern Siding").texture;
   assert.ok(siding?.repeatM, "the siding has the size of one repeat");
@@ -266,7 +265,7 @@ const TINTED = {
   "*1": [[0, 0, [57, 53, 54], [40, 41, 37]], [300, 77, [91, 87, 88], [75, 76, 70]], [450, 400, [24, 20, 21], [6, 7, 5]]],
 } as const;
 
-test("a colorized texture is tinted exactly once: the written texture has the source pixels tinted once, not as in the file and not tinted twice", async () => {
+test("a colorized texture is tinted exactly once: the written texture has the source pixels tinted once, not as in the file and not tinted twice", PATIENT, async () => {
   const folder = await house();
   for (const [name, pixels] of Object.entries(TINTED)) {
     const { texture } = byName(folder, name);
@@ -286,7 +285,7 @@ test("a colorized texture is tinted exactly once: the written texture has the so
 // ---------------------------------------------------------------------------------------------
 // The saved view
 
-test("\"Scene 1\" has position (25.204, −8.796, 4.295) m within 1 mm, fovDeg 35, fovAxis vertical, aspect null, and the finding aspect-from-window", async () => {
+test("\"Scene 1\" has position (25.204, −8.796, 4.295) m within 1 mm, fovDeg 35, fovAxis vertical, aspect null, and the finding aspect-from-window", PATIENT, async () => {
   const folder = await house();
   const [view] = folder.json.views;
   assert.ok(view);
@@ -311,7 +310,7 @@ test("\"Scene 1\" has position (25.204, −8.796, 4.295) m within 1 mm, fovDeg 3
 // Sun and site, through skppy
 
 test("with the skppy environment installed, the fixture's location and shadow time are in import.json with geoReferenced: false, scene.site is null, and an info finding says the location was not used",
-  { skip: !SKPPY_INSTALLED && `the skppy environment is not installed at ${SKPPY_PYTHON}: run \`uv sync --frozen\` in workers/skp-metadata` },
+  WITH_SKPPY,
   async () => {
     const folder = await house();
     const settings = folder.record.settingsFromFile as Record<string, unknown> | undefined;
@@ -338,7 +337,7 @@ test("the skppy environment is pinned: workers/skp-metadata has pyproject.toml a
   assert.match(lock, /name = "skppy"\s*\nversion = "0\.10\.0"/, "uv.lock pins skppy 0.10.0");
 });
 
-test("import.json keeps the site check of #31 as `site`, with provenance derived", async () => {
+test("import.json keeps the site check of #31 as `site`, with provenance derived", PATIENT, async () => {
   const { record } = await house();
   assert.deepEqual(record.site, { ground: false, neighbours: false, provenance: "derived" });
 });
@@ -353,7 +352,7 @@ const HIDDEN_FACE = [
   [0, 0.365, 0.1749], [0, 0.3616, 0.1746], [0, 0.3584, 0.1735], [0, 0.3555, 0.1717], [0, 0.3531, 0.1693], [0, 0.3512, 0.1665],
 ];
 
-test("the fixture's one hidden face is in no mesh and is counted in skipped", async () => {
+test("the fixture's one hidden face is in no mesh and is counted in skipped", PATIENT, async () => {
   const folder = await house();
   const groups = folder.json.occurrences.filter((occurrence) => occurrence.name === "Group#604");
   assert.equal(groups.length, 1, "the group with the hidden face is placed once");
@@ -377,7 +376,7 @@ test("the fixture's one hidden face is in no mesh and is counted in skipped", as
 // ---------------------------------------------------------------------------------------------
 // Smoothing, either way it is read
 
-test("smoothing is read with a unit normal per vertex in every mesh, or not read: no normals, unsupported-by-reader and the info finding smoothing-not-read", async () => {
+test("smoothing is read with a unit normal per vertex in every mesh, or not read: no normals, unsupported-by-reader and the info finding smoothing-not-read", PATIENT, async () => {
   const folder = await house();
   const { smoothing } = folder.json.capabilities;
   if (smoothing === "read") {
@@ -392,4 +391,52 @@ test("smoothing is read with a unit normal per vertex in every mesh, or not read
     assert.ok(folder.json.meshes.every((mesh) => mesh.buffers.normals === undefined), "no normals");
     assert.ok(findingsWith(folder, "smoothing-not-read").some((finding) => finding.severity === "info"));
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Triangles without a surface, and which way up a texture is
+
+test("triangles without a surface are left out and counted in skipped: what OpenSKP gives for the fixture is in the meshes or in that count", PATIENT, async () => {
+  const { json, bin, record } = await house();
+  for (const mesh of json.meshes) {
+    const { positions, indices } = meshData(bin, mesh);
+    for (let t = 0; t < mesh.triangles; t++) {
+      const [p, q, r] = [0, 1, 2].map((k) => [0, 1, 2].map((axis) => positions[indices[t * 3 + k]! * 3 + axis]!));
+      const u = q!.map((value, i) => value - p![i]!), v = r!.map((value, i) => value - p![i]!);
+      const area = Math.hypot(u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!);
+      if (!(area > 0)) assert.fail(`${mesh.name}: triangle ${t} has no surface`);
+    }
+  }
+  // A set with a material for both sides stands for a triangle on each.
+  const read = buildInstancedScene(readFileSync(FIXTURE), {});
+  const sides = (read.gltfMaterials as { doubleSided?: boolean }[]).map(({ doubleSided }) => (doubleSided ? 2 : 1));
+  const given = read.meshResources.flatMap(({ primitives }) => primitives).reduce((sum, { indices, materialIndex }) => sum + (indices.length / 3) * sides[materialIndex]!, 0);
+  const left = record.skipped.filter(({ what }) => /triangle/i.test(what));
+  assert.equal(left.length, 1, JSON.stringify(record.skipped));
+  assert.equal(json.meshes.reduce((sum, { triangles }) => sum + triangles, 0) + left[0]!.count, given);
+});
+
+// In the image file the panel's writing is upright. One repeat of it is 0.1214 m high, and the panel stands upright.
+test("v = 0 is at the bottom of the texture image: on the fixture's oven panel v grows with the height, one repeat for the height of one image", PATIENT, async () => {
+  const folder = await house();
+  const { json, bin } = folder;
+  const material = json.materials.indexOf(byName(folder, "<Burnt Umber>1"));
+  const repeatM = json.materials[material]!.texture!.repeatM![1];
+  const world = worldMatrices(json.occurrences);
+  const points: { height: number; v: number }[] = [];
+  json.occurrences.forEach((occurrence, i) => {
+    const mesh = occurrence.name === "Group#63" ? json.meshes[occurrence.mesh ?? -1] : undefined;
+    if (!mesh) return;
+    const { positions, uvs, indices, material: materials, side } = meshData(bin, mesh);
+    for (let t = 0; t < mesh.triangles; t++) {
+      if (materials[t] !== material || side[t] !== 0) continue;
+      for (const vertex of indices.subarray(t * 3, t * 3 + 3)) {
+        points.push({ height: apply(world[i]!, [...positions.subarray(vertex * 3, vertex * 3 + 3)])[2]!, v: uvs[vertex * 2 + 1]! });
+      }
+    }
+  });
+  const heights = points.map(({ height }) => height);
+  const bottom = points[heights.indexOf(Math.min(...heights))];
+  assert.ok(bottom && Math.max(...heights) - bottom.height > 0.1, "the panel is there, upright");
+  for (const { height, v } of points) near(v - bottom.v, (height - bottom.height) / repeatM, 0.02, `v ${height - bottom.height} m above the bottom`);
 });

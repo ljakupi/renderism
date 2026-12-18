@@ -1,11 +1,17 @@
 // What the tests of issue #152 (SketchUp files into the scene contract) share: reading a published scene
-// folder back (scene.json, scene.bin, import.json) and placing its meshes in the world. Nothing here
-// imports the package under test or the scene package; what a helper needs from them is passed in.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+// folder back (scene.json, scene.bin, import.json) and placing its meshes in the world. The packages are
+// only imported when a helper is called, so RENDERISM_DATA_DIR is set first and a missing export fails a test.
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 export const NO_MATERIAL = 0xffffffff;
+/**
+ * The limit of a test that imports files. It only ends a test that hangs: each import starts a process, which
+ * takes a second on a quiet machine and has taken half a minute on one with other work (a load of 200 on 8 cores).
+ */
+export const PATIENT = { timeout: 1_800_000 };
 export const SENTENCE = /^[A-Z].{14,}[.!]$/s;
 
 /** A data folder of its own, set before @renderism/core is imported. */
@@ -13,6 +19,29 @@ export function temporaryData(prefix: string) {
   const dir = mkdtempSync(join(tmpdir(), `renderism-${prefix}-`));
   process.env.RENDERISM_DATA_DIR = join(dir, "data");
   return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+const REPO = resolve(import.meta.dirname, "../../../..");
+export const SKPPY_PYTHON = process.env.RENDERISM_SKPPY_PYTHON ?? join(REPO, "workers/skp-metadata/.venv/bin/python");
+/** Options of a test that needs skppy: skipped, with the reason, where its environment is not installed. */
+export const WITH_SKPPY = {
+  ...PATIENT,
+  skip: !existsSync(SKPPY_PYTHON) && `the skppy environment is not installed at ${SKPPY_PYTHON}: run \`uv sync --frozen\` in workers/skp-metadata`,
+};
+
+/** Add the file to a new project, import it with the job scene.import, and read the published folder back. */
+export async function imported(bytes: Uint8Array): Promise<Folder> {
+  const core = await import("@renderism/core");
+  const skp = await import("../../src/index.ts");
+  const scene = await import("../../../scene/src/index.ts");
+  skp.registerSkpJobs();
+  scene.registerSceneJobs();
+  const { id } = core.createProject({ title: "Small file" });
+  const job = scene.startSceneImport(core.saveInput(id, { filename: "model.skp", mime: "", bytes }));
+  assert.ok(job, "adding the .skp starts scene.import: a reader for .skp is registered");
+  const done = await core.waitForJob(job.id);
+  assert.equal(done.status, "succeeded", `${done.error} / ${done.reason}`);
+  return readFolder(core.resolveInProject(id, `scenes/${String(core.listArtifactsOfKind(id, "scene_revision")[0]?.meta.sceneRevision)}`));
 }
 
 type Range = { offset: number; length: number };
@@ -77,6 +106,7 @@ export function meshData(bin: Buffer, mesh: SceneMesh) {
   return {
     positions: new Float32Array(bytes(buffers.positions)),
     normals: buffers.normals ? new Float32Array(bytes(buffers.normals)) : null,
+    uvs: new Float32Array(bytes(buffers.uvs)),
     indices: new Uint32Array(bytes(buffers.indices)),
     material: new Uint32Array(bytes(buffers.material)),
     side: new Uint8Array(bytes(buffers.side)),

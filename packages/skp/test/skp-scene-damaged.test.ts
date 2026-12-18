@@ -5,7 +5,9 @@
 // scene.json, apart from what it says of the file itself (`source`), as the unchanged file gives.
 //
 // skppy reads settings only, so it is left out here (RENDERISM_SKPPY_PYTHON names a missing file), which
-// keeps the 160 imports to about a minute and a half.
+// saves a process per import. The 160 imports still start one each, one after the other: a minute and a half
+// on a quiet machine, over ten on one with a load of 200. The reader ends a single file that hangs after five
+// minutes itself, so the limit of the test is only there for what the reader does not notice.
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -53,6 +55,8 @@ function oneBox(): Uint8Array {
   return model.toBytes();
 }
 
+const MANY_IMPORTS = { timeout: 3 * 3_600_000 };
+
 type Outcome = { projectId: string; job: Awaited<ReturnType<typeof core.waitForJob>> };
 async function importInNewProject(bytes: Uint8Array): Promise<Outcome> {
   const scene = await load();
@@ -73,7 +77,7 @@ function publishedContent(projectId: string): string {
   return `${JSON.stringify(json)}\n${readFileSync(join(folder, "scene.bin")).toString("base64")}`;
 }
 
-test("of 160 copies of the test files with random bytes changed (fixed seed), none is published in part; each refused copy has a reason in plain words and leaves no folder under scenes/", { timeout: 600_000 }, async () => {
+test("of 160 copies of the test files with random bytes changed (fixed seed), none is published in part; each refused copy has a reason in plain words and leaves no folder under scenes/", MANY_IMPORTS, async () => {
   const files = [room(), oneBox()];
   const whole: string[] = [];
   for (const bytes of files) {

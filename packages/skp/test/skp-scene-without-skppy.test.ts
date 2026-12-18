@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { FIXTURE } from "./support/skp-files.ts";
-import { readFolder, temporaryData } from "./support/skp-scene.ts";
+import { imported, PATIENT, temporaryData } from "./support/skp-scene.ts";
+import { box, changeScene, KEEPS, m, newModel } from "./support/skp-writer.ts";
 
 const { dir, remove } = temporaryData("skp-scene-without-skppy");
 process.env.RENDERISM_SKPPY_PYTHON = join(dir, "no-python");
@@ -16,18 +17,8 @@ after(() => {
   remove();
 });
 
-test("with RENDERISM_SKPPY_PYTHON pointing at a missing file, the fixture still publishes, with capabilities.sun = \"unsupported-by-reader\"", async () => {
-  const skp = await import("../src/index.ts");
-  const scene = await import("../../scene/src/index.ts");
-  skp.registerSkpJobs();
-  scene.registerSceneJobs();
-  const { id } = core.createProject({ title: "Without skppy" });
-  const job = scene.startSceneImport(core.saveInput(id, { filename: "modern-house-furnished.skp", mime: "", bytes: readFileSync(FIXTURE) }));
-  assert.ok(job, "adding the .skp starts scene.import: a reader for .skp is registered");
-  const done = await core.waitForJob(job.id);
-  assert.equal(done.status, "succeeded", `${done.error} / ${done.reason}`);
-  const revision = String(core.listArtifactsOfKind(id, "scene_revision")[0]?.meta.sceneRevision);
-  const { json, findings } = readFolder(core.resolveInProject(id, `scenes/${revision}`));
+test("with RENDERISM_SKPPY_PYTHON pointing at a missing file, the fixture still publishes, with capabilities.sun = \"unsupported-by-reader\"", PATIENT, async () => {
+  const { json, findings } = await imported(readFileSync(FIXTURE));
 
   assert.equal(json.capabilities.sun, "unsupported-by-reader");
   assert.equal(json.sun, null);
@@ -36,4 +27,27 @@ test("with RENDERISM_SKPPY_PYTHON pointing at a missing file, the fixture still 
   // Without skppy the axis of the angle is SketchUp's default, and the scene says it was assumed.
   assert.equal(json.views[0]?.camera.fovAxis, "vertical");
   assert.ok(findings.some((finding) => finding.code === "fov-axis-assumed" && finding.severity === "info"), "the info finding fov-axis-assumed");
+});
+
+test("without skppy a view that keeps its section cuts, in a model with section planes, gets the hold section-plane-unapplied; a view that keeps none does not", PATIENT, async () => {
+  const model = newModel();
+  model.addGroup("Box", (group) => box(group, [1, 1, 1]));
+  model.addSectionPlane(m(0, 0, 0.5), [0, 0, 1], { name: "Cut" });
+  for (const name of ["Cut open", "Whole"]) model.addScene(name, m(2, -8, 1.6), m(2, 0, 0.5), { fov: 40 });
+  changeScene(model, "Cut open", { keeps: KEEPS.camera | KEEPS.sectionPlanes });
+  changeScene(model, "Whole", { keeps: KEEPS.camera });
+  const { json, findings } = await imported(model.toBytes());
+  const cut = json.views.find((view) => view.name === "Cut open");
+  assert.ok(cut);
+  assert.deepEqual(json.views.map((view) => view.sectionPlanes), [[], []]);
+  assert.deepEqual(findings.filter(({ code }) => code === "section-plane-unapplied").map(({ severity, views }) => [severity, views]), [["hold", [cut.id]]]);
+});
+
+test("without skppy a model without section planes has no hold for them", PATIENT, async () => {
+  const model = newModel();
+  model.addGroup("Box", (group) => box(group, [1, 1, 1]));
+  model.addScene("Street", m(2, -8, 1.6), m(2, 0, 0.5), { fov: 40 });
+  changeScene(model, "Street", { keeps: KEEPS.camera | KEEPS.sectionPlanes });
+  const { findings } = await imported(model.toBytes());
+  assert.deepEqual(findings.filter(({ severity }) => severity === "hold"), []);
 });

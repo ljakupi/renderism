@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { parseSkp } from "openskp";
 import { materialXml } from "./support/skp-files.ts";
-import { type Folder, meshData, readFolder, temporaryData } from "./support/skp-scene.ts";
+import { imported, meshData, PATIENT, temporaryData } from "./support/skp-scene.ts";
 import { box, changeScene, KEEPS, m, newModel, rewrite } from "./support/skp-writer.ts";
 
 const { remove } = temporaryData("skp-scene-files");
@@ -20,28 +20,6 @@ after(() => {
   core.closeDb();
   remove();
 });
-
-let loaded: Promise<typeof import("../../scene/src/index.ts")> | undefined;
-const load = () => (loaded ??= (async () => {
-  const skp = await import("../src/index.ts");
-  const scene = await import("../../scene/src/index.ts");
-  skp.registerSkpJobs();
-  scene.registerSceneJobs();
-  return scene;
-})());
-
-/** Add the file to a new project, import it with scene.import, and read the published folder back. */
-async function imported(bytes: Uint8Array): Promise<Folder> {
-  const scene = await load();
-  const { id } = core.createProject({ title: "Small file" });
-  const input = core.saveInput(id, { filename: "model.skp", mime: "", bytes });
-  const job = scene.startSceneImport(input);
-  assert.ok(job, "adding the .skp starts scene.import: a reader for .skp is registered");
-  const done = await core.waitForJob(job.id);
-  assert.equal(done.status, "succeeded", `${done.error} / ${done.reason}`);
-  const revision = String(core.listArtifactsOfKind(id, "scene_revision")[0]?.meta.sceneRevision);
-  return readFolder(core.resolveInProject(id, `scenes/${revision}`));
-}
 
 /** Two groups side by side and a saved scene "Street"; `hides` are the entity ids the scene hides. */
 function twoGroups(hides: number[]): Uint8Array {
@@ -59,7 +37,7 @@ const hiddenGroupId = () => {
   return found as number;
 };
 
-test("a test file whose page hides one placement publishes that placement's id in the view's hiddenOccurrences", async () => {
+test("a test file whose page hides one placement publishes that placement's id in the view's hiddenOccurrences", PATIENT, async () => {
   const { json, findings } = await imported(twoGroups([hiddenGroupId()]));
   const [view, ...more] = json.views;
   assert.ok(view && more.length === 0, "one view");
@@ -70,7 +48,7 @@ test("a test file whose page hides one placement publishes that placement's id i
   assert.deepEqual(findings.filter((finding) => finding.code === "hidden-objects-unresolved"), []);
 });
 
-test("a hidden id of a page that names no placement gives that view the hold hidden-objects-unresolved", async () => {
+test("a hidden id of a page that names no placement gives that view the hold hidden-objects-unresolved", PATIENT, async () => {
   const { json, findings } = await imported(twoGroups([999_999]));
   const [view] = json.views;
   assert.ok(view);
@@ -83,7 +61,7 @@ test("a hidden id of a page that names no placement gives that view the hold hid
   }
 });
 
-test("the page's hidden tags are the view's hiddenLayers, and a tag switched off in the file is a hidden layer", async () => {
+test("the page's hidden tags are the view's hiddenLayers, and a tag switched off in the file is a hidden layer", PATIENT, async () => {
   const model = newModel();
   const survey = model.addLayer("Old survey", { hidden: true });
   const garden = model.addLayer("Garden");
@@ -99,7 +77,7 @@ test("the page's hidden tags are the view's hiddenLayers, and a tag switched off
   assert.deepEqual([occurrence("Survey")?.layer, occurrence("Bench")?.layer], ["Old survey", "Garden"]);
 });
 
-test("a face painted differently on each side: one sourceFace, side 0 as wound with the front material, side 1 reversed with the back material", async () => {
+test("a face painted differently on each side: one sourceFace, side 0 as wound with the front material, side 1 reversed with the back material", PATIENT, async () => {
   const model = newModel();
   const oak = model.addMaterial("Oak", [150, 111, 51]);
   const red = model.addMaterial("Red", [200, 20, 20]);
@@ -138,7 +116,7 @@ test("a face painted differently on each side: one sourceFace, side 0 as wound w
   for (const t of bottom[1]) assert.ok(normalZ(t) > 0, "side 1 of the bottom faces up, into the box");
 });
 
-test("materials are joined with the file's material.xml by name: pbr carries its physically based values, and a material without them has none", async () => {
+test("materials are joined with the file's material.xml by name: pbr carries its physically based values, and a material without them has none", PATIENT, async () => {
   const model = newModel();
   const oak = model.addMaterial("Oak", [150, 111, 51]);
   const red = model.addMaterial("Red", [200, 20, 20]);
