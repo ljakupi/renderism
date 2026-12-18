@@ -191,3 +191,55 @@ test("set_shot_list (regression guard): a file that is not a view is still refus
   assert.ok(result.text.includes("inputs/00000000-nowhere.jpg"), result.text);
   assert.deepEqual(listed(projectId), before);
 });
+
+// ---------------------------------------------------------------------------------------------
+// What the image route counts, reads and renders leaves model views out (added after GREEN)
+// ---------------------------------------------------------------------------------------------
+
+/** The lines of <project_state> that state an amount of money: the budget and the estimates. */
+const amounts = (projectId: string) => agent.projectStateBlock(projectId).split("\n").filter((line) => line.includes("$"));
+
+test("project state: the cost estimates are for the image views only; adding a model view changes none of them", async () => {
+  const { projectId, model, sceneRevision } = await projectWithModel(core, "Estimates");
+  const add = (name: string) => mv.addModelView(projectId, { inputId: model.id, sceneRevision, savedViewId: SCENE_1.id, name, group: null, aspect: null });
+  const without = amounts(projectId);
+  await add("First model view");
+  assert.deepEqual(amounts(projectId), without, "with model views only, no render of the image route is estimated");
+
+  addImageView(core, projectId, "street-side.png");
+  addImageView(core, projectId, "from-above.png");
+  const before = amounts(projectId);
+  assert.ok(before.length > without.length, `two image views have an estimate: ${before.join(" | ")}`);
+  await add("Second model view");
+  assert.deepEqual(amounts(projectId), before);
+});
+
+test("project state: a model view is not among the views that need a sun camera, an image view is", async () => {
+  const { projectId, image, fromScene, byHand } = await project("Sun cameras");
+  core.setSides(projectId, { sides: [{ name: "street side", faces: 0 }], cameras: [{ view: image.relPath, looks: 180, shows: ["street side"] }], north: null });
+  const cameras = agent.projectStateBlock(projectId).split("\n").filter((line) => line.includes("camera of "));
+  assert.equal(cameras.length, 1, cameras.join("\n"));
+  assert.ok(cameras[0]!.includes("Street side"), cameras[0]);
+  for (const view of [fromScene, byHand]) assert.ok(!cameras[0]!.includes(view.name));
+});
+
+test("set_requested_changes: the views a yes renders, as the question names them, are the image views without the model views", async () => {
+  const { projectId, street, image, fromScene, byHand } = await project("Change list");
+  core.setViewMarks(image.id, [{ id: "path-1", shape: "point", kind: "add", points: [[0.4, 0.6]], note: "a bench" }]);
+  const tool = (toolsModule.projectTools(projectId, new AbortController().signal) as unknown as Record<string, ToolDefinition | undefined>).set_requested_changes;
+  assert.ok(tool);
+  const answered = call(tool, { changes: [{ marks: ["path-1"], what: "a timber bench", also_in: [{ view: street.relPath, shape: "point", points: [[0.5, 0.6]] }] }] });
+  // The approval is stored before the tool waits for the answer, within the same turn of the event loop or a few later.
+  let asked = core.listApprovals(projectId).find((approval) => approval.status === "pending");
+  for (let tries = 0; !asked && tries < 500; tries++) {
+    await new Promise((done) => setTimeout(done, 10));
+    asked = core.listApprovals(projectId).find((approval) => approval.status === "pending");
+  }
+  assert.ok(asked, "the user is asked");
+  core.resolveApproval(asked.id, "approved");
+  const { refused, text } = await answered;
+  assert.equal(refused, false, text);
+  assert.ok(asked.detail.includes("1 view"), `one view is rendered: ${asked.detail}`);
+  assert.ok(asked.detail.includes("Street side"), asked.detail);
+  for (const view of [fromScene, byHand]) assert.ok(!asked.detail.includes(view.name), `${view.name} is not among the views to render: ${asked.detail}`);
+});

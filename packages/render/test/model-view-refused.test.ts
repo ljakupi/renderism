@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import sharp from "sharp";
-import { addImageView, projectWithModel, SCENE_1 } from "../../core/test/support/model-scene.ts";
+import { projectWithModel, SCENE_1 } from "../../core/test/support/model-scene.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-model-view-refused-"));
 process.env.RENDERISM_DATA_DIR = dir;
@@ -45,9 +45,13 @@ registerRenderJobs({
   },
 });
 
+/** An image view whose file can be opened: the render job decodes the picture before it sends it. */
+const addPicture = (projectId: string) =>
+  core.saveInput(projectId, { filename: "street-side.png", mime: "image/png", bytes: image, kind: "snapshot", size: { width: 600, height: 300 } });
+
 async function projectWithBothRoutes() {
   const { projectId, model, sceneRevision } = await projectWithModel(core, "Both routes");
-  const street = core.saveInput(projectId, { filename: "street-side.png", mime: "image/png", bytes: image, kind: "snapshot", size: { width: 600, height: 300 } });
+  const street = addPicture(projectId);
   const modelView = await mv.addModelView(projectId, { inputId: model.id, sceneRevision, savedViewId: SCENE_1.id, name: "Model street", group: "exterior", aspect: null });
   return { projectId, street, modelView };
 }
@@ -101,7 +105,7 @@ test("an image view in the same project as a model view still renders (stubbed i
 test("an exterior image view added to a project that has only an interior model view follows the image route unchanged", async () => {
   const { projectId, model, sceneRevision } = await projectWithModel(core, "Interior model, exterior image");
   await mv.addModelView(projectId, { inputId: model.id, sceneRevision, savedViewId: SCENE_1.id, name: "Kitchen", group: "interior", aspect: null });
-  const street = addImageView(core, projectId, "street-side.png");
+  const street = addPicture(projectId);
   core.updateView(mv.listViews(projectId).find((view) => view.inputId === street.id)!.id, { group: "exterior" });
   const before = calls;
   await renderView(projectId, { source: street.relPath });
