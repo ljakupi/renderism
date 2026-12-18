@@ -811,7 +811,7 @@ Known limits:
 - **`frameSize`** refuses an aspect whose short side would be under 2 px at the given long edge; every other size is unchanged.
 - **The advice on a misnamed file** suggests renaming it only when a reader of its real format can run here; otherwise it gives the `reader-unavailable` wording.
 - **`openImage`** (`@renderism/images`) is the one way a picture file is opened, used by the crops and by `structure.ts`, so both apply the orientation tag the same way. The error for a refused box is named `BoxRefused`; its reason is unchanged. `mergeUsage` and `usageCost` take a typed `TokenUsage` instead of `any`.
-- Measured (free): all tests pass (scene 134); the request guard for the sample building now also covers a render with two reference crops and a style reference, unchanged by this issue.
+- Measured (free): all tests pass (scene 136); the request guard for the sample building now also covers a render with two reference crops and a style reference, unchanged by this issue.
 
 ### Follow-ups from the reviews of #173 and #174 (#177, 2026-12-18)
 - **`readScene`** checks the 1,000,000 m limit on every vertex where its occurrence puts it, scales and turns included (`buffer-invalid`), not only on the mesh's own coordinates and the placement. The box round each mesh settles it for nearly every occurrence; only where a corner of the box is beyond the limit are the vertices themselves read again. A part that stands at the limit and reaches past it is now refused.
@@ -819,8 +819,8 @@ Known limits:
 - **The hold `singular-transform`** tells same-named parts in same-named groups apart by where they stand and by the number the file gives them: “Stair” in “Wing” (at x 37 m, y 0 m, z 0 m, number 512/641 in the file). The place is the middle of what the part draws. Names and placements are in `placement.ts`; naming many parts takes a time that grows with their number, not with its square.
 - **`scene.import`** goes on when a leftover `.attempt-*` folder cannot be removed; the server's log names it.
 - `readPixels` opens its picture with `openImage`, which takes a file or its bytes. `mergeUsage` has one generic signature. `sharp` stays a dependency of `packages/verification`: `check-areas.ts` uses it.
-- Measured (free): a scene of 100,000 squashed parts with one name is read in about 0.2 s (10,000 in 0.02 to 0.05 s). A mesh of 20 million vertices is read in 0.5 s (0.6 s before) and 100,000 placements of a cube in 0.15 s (as before), with at most 30 MB more memory.
-- Known limit: where the corners of many boxes are beyond the limit and their vertices are not, the check reads those vertices again, about 0.9 s for 40 million placed vertices and 1.3 s for 100,000 placements of a small mesh. It can be cancelled.
+- Measured (free): a scene of 100,000 squashed parts with one name is read in about 0.2 s (10,000 in 0.02 to 0.05 s). A mesh of 20 million vertices is read in 0.5 s (0.6 s before) and 100,000 placements of a cube in 0.15 s (as before), with no more memory at the peak for the large mesh and 15 to 34 MB more for the placements.
+- Known limit: where the corners of many boxes are beyond the limit and their vertices are not, the check reads those vertices again, about 0.9 s for 40 million placed vertices and 1.3 s for 100,000 placements of a small mesh, with up to 46 MB more memory at the peak. It can be cancelled.
 
 ## Model views: each view knows its source (M2, #151, 2026-12-18)
 
