@@ -100,7 +100,8 @@ async function importScene(job: Job, { signal, progress }: JobContext): Promise<
 
 /**
  * Remove the attempt folders an interrupted import left behind (a crash or a restart during extract).
- * The scene lane runs one job at a time, so none of them belongs to a running job.
+ * The scene lane runs one job at a time, so none of them belongs to a running job. Housekeeping: one
+ * that cannot be removed does not stop the import; the next import tries again.
  */
 async function removeLeftoverAttempts(projectId: string) {
   const scenes = resolveInProject(projectId, SCENES);
@@ -109,7 +110,12 @@ async function removeLeftoverAttempts(projectId: string) {
     throw error;
   });
   for (const entry of entries) {
-    if (entry.isDirectory() && entry.name.startsWith(ATTEMPT_PREFIX)) await rm(join(scenes, entry.name), { recursive: true, force: true });
+    if (!entry.isDirectory() || !entry.name.startsWith(ATTEMPT_PREFIX)) continue;
+    try {
+      await rm(join(scenes, entry.name), { recursive: true, force: true });
+    } catch (error) {
+      console.error(`The unfinished import ${entry.name} of project ${projectId} could not be removed:`, error);
+    }
   }
 }
 
