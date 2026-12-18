@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@renderism/core": "workspace:*",
+    "@renderism/scene": "workspace:*",
     "openskp": "1.8.0",
     "sharp": "^0.34.0",
     "yauzl": "3.4.0",

@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@renderism/core": "workspace:*",
+    "@renderism/scene": "workspace:*",
     "@renderism/skp": "workspace:*",
     "zod": "^4.6.7"
   },

@@ -1,0 +1,11 @@
+[project]
+name = "skp-metadata"
+version = "1.0.0"
+description = "Reads the sun, the place and the saved scenes of a SketchUp file with skppy, for packages/skp (docs/skp-reader.md)"
+requires-python = "==3.13.*"
+dependencies = ["skppy==0.10.0", "numpy==2.5.5"]
+
+[tool.uv]
+# A script, not a package to install; wheels only, so nothing is built or run while installing.
+package = false
+no-build = true

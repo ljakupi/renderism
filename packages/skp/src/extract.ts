@@ -2,7 +2,7 @@
 // version, the thumbnail of the model, the materials with their texture images, and the tag colours.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
-import { openContainer, type ContainerEntry, type Limits } from "./container.ts";
+import { openContainer, type Container, type ContainerEntry, type Limits } from "./container.ts";
 import type { SkpContents } from "./contents.ts";
 import { parseMaterial, type MaterialDescription } from "./material-xml.ts";
 import { damaged, tooLarge } from "./refusals.ts";
@@ -23,17 +23,7 @@ const MAX_MATERIAL_XML_BYTES = 16 * 1024 * 1024;
  */
 export async function extractSkp(file: string, outDir: string, { limits, signal }: ExtractOptions = {}): Promise<SkpContents> {
   const { version, entries } = await openContainer(await readFile(file, { signal }), limits);
-
-  const surfaces: { entryName: string; description: MaterialDescription }[] = [];
-  const tags: SkpContents["tags"] = [];
-  for (const [entryName, entry] of entries) {
-    const folder = MATERIAL_XML.exec(entryName)?.[1];
-    if (!folder) continue;
-    signal?.throwIfAborted();
-    const description = await readMaterial(entryName, entry);
-    if (folder.startsWith(TAG_PREFIX)) tags.push({ name: tagName(description.name), color: description.color });
-    else surfaces.push({ entryName, description });
-  }
+  const { surfaces, tags } = await describeMaterials(entries, signal);
 
   const write = async (entry: ContainerEntry, name: string) => {
     const path = join(outDir, name);
@@ -63,6 +53,21 @@ export async function extractSkp(file: string, outDir: string, { limits, signal 
     });
   }
   return contents;
+}
+
+/** What the file says of each material, with the entry that says it; and the colours of its tags. */
+export async function describeMaterials(entries: Container["entries"], signal?: AbortSignal) {
+  const surfaces: { entryName: string; description: MaterialDescription }[] = [];
+  const tags: SkpContents["tags"] = [];
+  for (const [entryName, entry] of entries) {
+    const folder = MATERIAL_XML.exec(entryName)?.[1];
+    if (!folder) continue;
+    signal?.throwIfAborted();
+    const description = await readMaterial(entryName, entry);
+    if (folder.startsWith(TAG_PREFIX)) tags.push({ name: tagName(description.name), color: description.color });
+    else surfaces.push({ entryName, description });
+  }
+  return { surfaces, tags };
 }
 
 async function readMaterial(name: string, entry: ContainerEntry): Promise<MaterialDescription> {
