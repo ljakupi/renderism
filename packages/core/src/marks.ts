@@ -189,6 +189,6 @@ export function confirmRequestedChanges(listId: string): RequestedChanges {
   return { ...publicList(list), confirmed: true };
 }
 
-/** The included views whose render was made with other requested changes than the marks and the list ask for now, in the order of the shot list. */
+/** The included image views whose render was made with other requested changes than the marks and the list ask for now, in the order of the shot list. */
 export const viewsToRenderAgain = (projectId: string): View[] =>
-  renderAgain(listViews(projectId), listArtifactsOfKind(projectId, "render"), { marks: listMarks(projectId), list: requestedChanges(projectId) });
+  renderAgain(listImageViews(projectId), listArtifactsOfKind(projectId, "render"), { marks: listMarks(projectId), list: requestedChanges(projectId) });
