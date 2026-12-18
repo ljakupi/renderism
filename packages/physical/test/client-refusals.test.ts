@@ -85,6 +85,21 @@ test("refused by the client: spp of 0 or above 4096", async () => {
   await refused(renderRequest(revision, camera, { spp: 1.5 }));
 });
 
+test("refused by the client: a camera that looks nowhere, or has no right side, with a message about the camera", async () => {
+  const degenerate = {
+    "the target at the position": { ...camera, target: camera.position },
+    "up along the line of sight": { ...camera, up: [0, 1, 0] as [number, number, number] },
+    "up against the line of sight": { ...camera, up: [0, -2, 0] as [number, number, number] },
+    "an up of no length": { ...camera, up: [0, 0, 0] as [number, number, number] },
+  };
+  for (const [what, broken] of Object.entries(degenerate)) assert.match(await refused(renderRequest(revision, broken)), /camera/i, what);
+});
+
+test("refused by the client: an aov render that asks for no pass, with a message about the passes", async () => {
+  assert.match(await refused(renderRequest(revision, camera, { integrator: "aov", aovs: undefined })), /aovs|pass/i);
+  assert.match(await refused(renderRequest(revision, camera, { integrator: "aov", aovs: [] })), /aovs|pass/i);
+});
+
 test("each refusal has its own message", async () => {
   const messages = {
     unknown: await refused({ ...renderRequest(revision, camera), denoise: true }),

@@ -103,6 +103,38 @@ test("with the stand-in, the occurrence pass is non-zero inside the projected bo
   for (const [x, y] of [[5, 5], [590, 10], [560, 60], [100, 395], [420, 150]]) assert.equal(at(x!, y!), 0, `pixel (${x}, ${y}) is background`);
 });
 
+// A block 2 m wide and high whose front is 4 m before a camera at the origin looking along +y, in 800 × 400 px.
+// 90° across the height is 200 px for a step of 1 at 1 m depth, so the front is 50 px to each side of the principal
+// point; 90° across the width is 400 px, so 100. The shift [0.125, -0.125] moves that point by (+100, -50).
+const PERSPECTIVE = [
+  { name: "a perspective camera", fovAxis: "vertical", shift: undefined, box: [350, 150, 450, 250] },
+  { name: "a shifted perspective camera", fovAxis: "vertical", shift: [0.125, -0.125], box: [450, 100, 550, 200] },
+  { name: "a shifted perspective camera with a horizontal field of view", fovAxis: "horizontal", shift: [0.125, -0.125], box: [400, 50, 600, 250] },
+] satisfies { name: string; fovAxis: "vertical" | "horizontal"; shift: [number, number] | undefined; box: [number, number, number, number] }[];
+
+for (const { name, fovAxis, shift, box } of PERSPECTIVE) {
+  test(`the stand-in with ${name}: the occurrence pass fills the block's projected box and nothing beside it, at the front's axial depth`, async () => {
+    const block = await publishScene(project.id, "stub-block", {
+      materials: [{ name: "Timber", color: [140, 100, 60] }], meshes: [boxMesh([-1, 4, -1], [1, 5, 1])], occurrences: [{ name: "Block", mesh: 0 }],
+    });
+    const result = await render({
+      sceneRevision: block, width: 800, height: 400, aovs: ["depth"],
+      camera: { projection: "perspective", position: [0, 0, 0], target: [0, 1, 0], up: [0, 0, 1], fovDeg: 90, fovAxis, ...(shift ? { shift } : {}) },
+    });
+    const occurrence = readPass(result, "occurrence").values;
+    const depth = readPass(result, "depth").values;
+    const [left, top, right, bottom] = box;
+    // The corners of the box, 2 px inside it and 2 px outside it.
+    for (const [x, y] of [[left + 2, top + 2], [right - 3, top + 2], [left + 2, bottom - 3], [right - 3, bottom - 3]] as const) {
+      assert.equal(occurrence[y * 800 + x], 1, `pixel (${x}, ${y}) is inside the block`);
+      assert.ok(Math.abs(depth[y * 800 + x]! - 4) < 1e-3, `the depth at (${x}, ${y}) is ${depth[y * 800 + x]}`);
+    }
+    for (const [x, y] of [[left - 3, top + 20], [right + 2, top + 20], [left + 20, top - 3], [left + 20, bottom + 2]] as const) {
+      assert.equal(occurrence[y * 800 + x], 0, `pixel (${x}, ${y}) is beside the block`);
+    }
+  });
+}
+
 test("the stand-in's passes.json follows the committed contracts/worker/mitsuba-result.schema.json", async () => {
   const result = await render();
   const schema = z.fromJSONSchema(JSON.parse(readFileSync(join(ROOT, "contracts/worker/mitsuba-result.schema.json"), "utf8")));

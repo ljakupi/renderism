@@ -73,7 +73,9 @@ test("with RENDERISM_MITSUBA_VARIANT=scalar_rgb, status reports scalar_rgb", { s
   }
 });
 
-// The four cases of the issue. Camera at `position`; the point is where the sphere's centre sits.
+// The four cases of the issue, and a fifth worked out from its definitions: with fovAxis "horizontal" the 90° span
+// the 800 px width, so a step of 1 at 1 m depth is 400 px; the shift puts the principal point at (560, 240), and the
+// point is 0.2 to the left of it and 0.1 below at 1 m depth: (560 - 80, 240 + 40). Camera at `position`; the point is where the sphere's centre sits.
 const R = 0.01;
 const CASES: { name: string; width: number; height: number; camera: RequestCamera; point: Vec3; pixel: [number, number]; depth: number }[] = [
   {
@@ -87,6 +89,10 @@ const CASES: { name: string; width: number; height: number; camera: RequestCamer
   {
     name: "rolled portrait", width: 400, height: 800, point: [0.5, 2, -0.5], pixel: [300, 300], depth: 2,
     camera: { projection: "perspective", position: [0, 0, 0], target: [0, 1, 0], up: [1, 0, 0], fovDeg: 90, fovAxis: "vertical" },
+  },
+  {
+    name: "shifted, with a horizontal field of view", width: 800, height: 400, point: [-0.4, 2, -0.2], pixel: [480, 280], depth: 2,
+    camera: { projection: "perspective", position: [0, 0, 0], target: [0, 1, 0], up: [0, 0, 1], fovDeg: 90, fovAxis: "horizontal", shift: [0.2, 0.1] },
   },
   {
     name: "parallel", width: 800, height: 400, point: [1, 0, 1], pixel: [500, 100], depth: 10,

@@ -121,3 +121,24 @@ test("a 2 m wide quad with UVs from 0 to 4 and a stripe texture, in the parallel
     }
   }
 });
+
+test("a texture is upright and not mirrored: v = 0 is the bottom of the picture, u = 0 its left", { skip }, async () => {
+  // The picture's quarters: red and green above, blue and white below.
+  const size = 32;
+  const raw = Buffer.alloc(size * size * 3);
+  const quarters = [[[255, 0, 0], [0, 255, 0]], [[0, 0, 255], [255, 255, 255]]] as const;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) raw.set(quarters[y < size / 2 ? 0 : 1][x < size / 2 ? 0 : 1], (y * size + x) * 3);
+  const revision = await publishScene(project.id, "quarters", {
+    materials: [{ name: "Quarters", color: [255, 255, 255], texture: "textures/quarters.png" }],
+    meshes: [quadMesh(1, 1, 1)],
+    occurrences: [{ name: "Quad", mesh: 0 }],
+    files: { "textures/quarters.png": await sharp(raw, { raw: { width: size, height: size, channels: 3 } }).png().toBuffer() },
+  });
+  // Seen from its front, its u to the right and its v upwards: it fills pixels 50-150 both ways.
+  const { values } = readPass(await render(revision, panelRequest(revision, FRONT)), "beauty");
+  const at = (x: number, y: number) => [0, 1, 2].map((k) => (values[(y * 200 + x) * 3 + k]! > 0.5 ? 1 : 0));
+  assert.deepEqual(
+    { topLeft: at(75, 75), topRight: at(125, 75), bottomLeft: at(75, 125), bottomRight: at(125, 125) },
+    { topLeft: [1, 0, 0], topRight: [0, 1, 0], bottomLeft: [0, 0, 1], bottomRight: [1, 1, 1] },
+  );
+});
