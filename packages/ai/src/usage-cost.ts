@@ -33,9 +33,7 @@ const COUNTS = ["input_tokens", "output_tokens", "cache_read_input_tokens", "cac
  * ones (counts only grow), and a report may leave fields out, so each count keeps its largest value.
  * The result has the fields of both reports, so what the caller knew of either is kept in its type.
  */
-export function mergeUsage<N extends TokenUsage>(previous: undefined, next: N): N;
-export function mergeUsage<P extends TokenUsage, N extends TokenUsage>(previous: P, next: N): P & N;
-export function mergeUsage<P extends TokenUsage, N extends TokenUsage>(previous: P | undefined, next: N): N | (P & N);
+export function mergeUsage<P extends TokenUsage | undefined, N extends TokenUsage>(previous: P, next: N): P extends undefined ? N : P & N;
 export function mergeUsage(previous: TokenUsage | undefined, next: TokenUsage): TokenUsage {
   if (!previous) return next;
   const merged: TokenUsage = { ...previous, ...next };
