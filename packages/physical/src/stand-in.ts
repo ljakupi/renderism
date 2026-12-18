@@ -4,6 +4,7 @@
 // equal requests give equal bytes.
 import { open, writeFile, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { pngFromPixels } from "@renderism/images";
 import { NO_MATERIAL, readScene, SCENE_BIN, type BufferRange, type Scene } from "@renderism/scene";
 import { add, cross, dot, minus, normalize, scale, type Vec3 } from "./vectors.ts";
@@ -33,10 +34,11 @@ export async function renderStandIn(request: RenderRequest, sceneFolder: string,
 
   const rayAt = rays(request.camera, width, height);
   const nearest = new Float64Array(count).fill(Infinity);
+  const giveWay = turns(signal);
   for (const [shape, block] of blocks.entries()) {
-    signal.throwIfAborted();
     const { left, right, top, bottom } = frameOf(block, request);
     for (let y = top; y < bottom; y++) {
+      await giveWay();
       for (let x = left; x < right; x++) {
         const at = y * width + x;
         const ray = rayAt(x + 0.5, y + 0.5);
@@ -70,6 +72,21 @@ export async function renderStandIn(request: RenderRequest, sceneFolder: string,
     passes,
   };
   await writeFile(join(out, "passes.json"), JSON.stringify(record));
+}
+
+/** How long the drawing may keep the process to itself. The app serves its pages from the same one. */
+const TURN_MS = 20;
+
+/** Call it often during long work: when its turn is over it lets everything else in the process run, and then sees a cancel. */
+function turns(signal: AbortSignal): () => Promise<void> | undefined {
+  let started = performance.now();
+  return () => {
+    if (performance.now() - started < TURN_MS) return undefined;
+    return setImmediate().then(() => {
+      signal.throwIfAborted();
+      started = performance.now();
+    });
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -170,14 +187,17 @@ function rays(camera: RenderCamera, width: number, height: number): (x: number, 
   };
 }
 
-/** The pixels a block can be in: round its corners, or the whole frame when part of it is beside or behind the camera. */
+/** The pixels a block can be in: round its corners, the whole frame when part of it is beside or behind the camera, none when all of it is. */
 function frameOf(block: Block, { camera, width, height }: RenderRequest) {
   const { forward, right, up, half, shift } = view(camera, width, height);
   const perPixel = (2 * half) / height;
-  const xs: number[] = [], ys: number[] = [];
-  for (const corner of cornersOf(block)) {
+  const corners = cornersOf(block).map((corner) => {
     const to = minus(corner, camera.position);
-    const depth = dot(to, forward);
+    return { to, depth: dot(to, forward) };
+  });
+  if (corners.every(({ depth }) => depth < NEAR_M)) return { left: 0, right: 0, top: 0, bottom: 0 };
+  const xs: number[] = [], ys: number[] = [];
+  for (const { to, depth } of corners) {
     const away = camera.projection === "parallel" ? 1 : depth;
     if (away < NEAR_M) return { left: 0, right: width, top: 0, bottom: height };
     xs.push(dot(to, right) / (away * perPixel) + width * (0.5 + shift[0]));
