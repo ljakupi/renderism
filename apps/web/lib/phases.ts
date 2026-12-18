@@ -166,7 +166,7 @@ export function runningIndicator(jobs: Job[], openedAt: number): RunningIndicato
 
 const JOB_NAMES: Record<string, string> = {
   "render.view": "Render", "render.upscale": "4K version", "blender.exec": "Scene script", "blender.preview": "Scene preview", "blender.info": "Reading the scene",
-  "skp.materials": "Reading the materials", "blender.import": "Importing the 3D model",
+  "skp.materials": "Reading the materials", "blender.import": "Importing the 3D model", "scene.import": "Reading the 3D model",
 };
 
 /** A job as a person reads it: what it makes, and of which view when it says. */

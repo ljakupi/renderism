@@ -24,7 +24,8 @@ type MeshMaterial = z.infer<typeof meshMaterialsSchema>[number];
 
 /** The material of a set of triangles: its number in the model, and whether it is on both sides of its faces. */
 export type Paint = { material: number; bothSides: boolean };
-type Image = { data: Uint8Array; name: string };
+/** `tinted`: SketchUp gives the image the colour of its material, and `data` has it. */
+export type Image = { data: Uint8Array; name: string; tinted: boolean };
 
 /** `sizes` are those of the materials' images, by the material's name (image-sizes.ts). */
 export function readMaterials(model: SkpModel, scene: InstancedScene, sizes: Map<string, ImageSize>): { materials: ModelMaterial[]; images: (Image | null)[]; paints: Paint[]; skipped: Skipped[] } {
@@ -83,8 +84,9 @@ function chooseImages(model: SkpModel, scene: InstancedScene, meshMaterials: Mes
       openBytes += size.openBytes;
       handedOn.add(data);
     }
-    if (onFaces ? onFaces.extras?.sketchup?.colorized : colorized) count.untinted++;
-    images.set(name, { data, name: imageName(texture.filename) });
+    const untinted = onFaces ? onFaces.extras?.sketchup?.colorized : colorized;
+    if (untinted) count.untinted++;
+    images.set(name, { data, name: imageName(texture.filename), tinted: colorized && !untinted });
   }
   return {
     images,

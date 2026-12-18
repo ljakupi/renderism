@@ -11,6 +11,7 @@ pnpm is not on the PATH; always go through corepack. Node 24 runs `.ts` files di
 | Task | Command |
 |---|---|
 | Install | `corepack pnpm install` |
+| Install what reads a SketchUp file's sun and location, once per checkout | `cd workers/skp-metadata && uv sync --frozen` (without it imports go on and say it is missing) |
 | Install the physical renderer, once | `cd workers/mitsuba && uv sync --frozen` (Mitsuba 3.9.1 in an environment of its own; without it the tests that start it skip themselves) |
 | Type check everything | `corepack pnpm typecheck` |
 | Unit tests | `corepack pnpm test` (the `packages/blender` tests start a real Blender) |

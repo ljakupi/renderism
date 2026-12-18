@@ -16,8 +16,7 @@ process.env.BLENDER_BIN = join(dir, "no-blender");
 const core = await import("@renderism/core");
 const { POST } = await import("../app/api/projects/[id]/inputs/route.ts");
 const files = await import("../app/api/projects/[id]/files/[...path]/route.ts");
-// The import into the 3D scene (issue #32) starts with the upload too; skp-import-upload.test.ts is about it.
-core.registerJobHandler("blender.import", async () => null);
+// The import into the scene contract (issue #152) starts with the upload too; scene-upload.test.ts is about it.
 after(() => {
   core.closeDb();
   rmSync(dir, { recursive: true, force: true });
@@ -84,7 +83,8 @@ test("a file that only has the name of a SketchUp file is added, and its job say
 
 test("regression guard: other files start no job when they are added", async () => {
   const { id } = core.createProject({ title: "Views" });
-  const { status } = await upload(id, ["house.ifc", new TextEncoder().encode("ISO-10303-21;")], ["notes.txt", new TextEncoder().encode("x")]);
+  // A model file no reader takes (.ifc) is refused at the upload since #152 (scene-upload.test.ts).
+  const { status } = await upload(id, ["plan.pdf", new TextEncoder().encode("%PDF-1.7")], ["notes.txt", new TextEncoder().encode("x")]);
   assert.equal(status, 201);
   assert.deepEqual(core.listJobs(id), []);
 });

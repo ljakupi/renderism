@@ -21,6 +21,9 @@ export function materialLine({ texture, opacity }: Pick<Material, "texture" | "o
   return opacity < 1 ? `${look}, ${Math.round((1 - opacity) * 100)}% see-through` : look;
 }
 
-/** The reasons why parts of a file could not be read, each once: both parts often fail for the same one. */
-export const failures = ({ surfaces, geometry }: ModelFile): string[] =>
-  [...new Set([surfaces, geometry].flatMap((part) => (part.status === "failed" ? [part.reason] : [])))];
+/**
+ * The reasons why parts of a file could not be read, each once. When no reader could read the file itself,
+ * one reason says it; the readers have different words for it.
+ */
+export const failures = ({ surfaces, geometry, unreadable }: ModelFile): string[] =>
+  [...new Set((unreadable ? [surfaces] : [surfaces, geometry]).flatMap((part) => (part.status === "failed" ? [part.reason] : [])))];

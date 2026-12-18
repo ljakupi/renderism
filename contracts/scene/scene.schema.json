@@ -1111,7 +1111,13 @@
               "reader-unavailable",
               "units-unknown",
               "texture-missing",
-              "aspect-from-window"
+              "aspect-from-window",
+              "fov-axis-assumed",
+              "material-unmatched",
+              "hidden-objects-unresolved",
+              "section-plane-unapplied",
+              "sun-not-read",
+              "location-not-used"
             ]
           },
           "severity": {

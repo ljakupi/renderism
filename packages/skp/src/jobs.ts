@@ -3,16 +3,22 @@
 import { existsSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { addArtifact, enqueueJob, ensureProjectDirs, FailureWithReason, fileExtension, registerJobHandler, resolveInProject, type InputFile, type Job } from "@renderism/core";
+import { registerSceneAdapter } from "@renderism/scene";
 import { z } from "zod";
 import type { SkpContents } from "./contents.ts";
 import { extractSkp } from "./extract.ts";
+import { sketchUpAdapter } from "./scene/adapter.ts";
 
 export const SKP_MATERIALS_JOB = "skp.materials";
 /** `source` is the .skp in the project; `label` is the name the user knows it by. */
 const payloadSchema = z.object({ source: z.string(), label: z.string() });
 
-/** Register the job type that reads the materials of a SketchUp file. Safe to call more than once. */
+/**
+ * Register the job type that reads the materials of a SketchUp file, and the reader that the job
+ * scene.import (packages/scene) uses for one. Safe to call more than once.
+ */
 export function registerSkpJobs() {
+  registerSceneAdapter(sketchUpAdapter);
   registerJobHandler(SKP_MATERIALS_JOB, async (job: Job, { signal }) => {
     const { source, label } = payloadSchema.parse(job.payload);
     const file = resolveInProject(job.projectId, source);

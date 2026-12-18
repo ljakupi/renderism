@@ -1,17 +1,17 @@
-// The geometry and the saved scenes of a SketchUp file, read with OpenSKP (docs/skp-reader.md) and
-// written out for Blender. It takes seconds of one processor and hundreds of megabytes, so it runs in a
+// The geometry and the saved scenes of a SketchUp file, read with OpenSKP (docs/skp-reader.md) and written
+// out for Blender; ../scene/read.ts writes the same reading as a scene of the model route. It takes seconds of one processor and hundreds of megabytes, so it runs in a
 // process of its own (child.ts), never in the app's.
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { reasonOf } from "@renderism/core";
 import { buildInstancedScene, parseSkp, type InstancedScene, type Page, type SkpModel } from "openskp";
-import { openContainer } from "../container.ts";
+import { openContainer, type Container } from "../container.ts";
 import { noGeometry, unreadableGeometry } from "../refusals.ts";
 import { sceneCamera } from "./cameras.ts";
 import type { ModelCamera, ModelFile, ModelMesh, ModelObject, ModelSummary, ReadLimits } from "./format.ts";
 import { measureImages, type ImageSize } from "./image-sizes.ts";
 import { readMaterials, writeImages } from "./materials.ts";
-import { placeObjects } from "./objects.ts";
+import { meshBytes, placeObjects } from "./objects.ts";
 import { siteContext } from "./site.ts";
 import { prepareTinting, type Tinting } from "./tint.ts";
 
@@ -24,8 +24,10 @@ export async function readModel(bytes: Buffer, outDir: string, limits: ReadLimit
   const { model, scene, sizes, tinting } = await parse(bytes);
 
   const { materials, images, paints, skipped: skippedImages } = readMaterials(model, scene, sizes);
-  const { objects, placements, meshes, data, skipped: skippedObjects } = placeObjects(model, scene, paints);
-  if (!scene.bounds || meshes.length === 0) throw noGeometry();
+  const { objects: placed, placements, meshes: built, sectionPlanes, skipped: skippedObjects } = placeObjects(model, scene, paints);
+  if (!scene.bounds || built.length === 0) throw noGeometry();
+  const objects = placed.map(({ name, parent, tag, matrix, mesh }): ModelObject => ({ name, parent, tag, matrix, mesh }));
+  const { meshes, data } = meshBytes(built);
 
   const corners: [[number, number, number], [number, number, number]] = [toZUp(scene.bounds.min), toZUp(scene.bounds.max)];
   const cameras = model.pages.map((page) => sceneCamera(page, corners)).filter((camera) => camera !== null);
@@ -39,7 +41,9 @@ export async function readModel(bytes: Buffer, outDir: string, limits: ReadLimit
     counts: { objects: placements, materials: model.materials.length, cameras: cameras.length },
     cameras: cameras.map(describe),
     skipped: [
-      ...skippedObjects, ...skippedImages,
+      ...skippedObjects,
+      { what: "Section planes", count: sectionPlanes, why: "Section cuts are not imported; the model is whole." },
+      ...skippedImages,
       { what: "Saved scenes without a view of their own", count: model.pages.length - cameras.length, why: "They keep other settings, but no camera." },
       { what: "Saved scenes that leave out single objects", count: model.pages.filter(leavesOutObjects).length, why: "Their camera and tags are imported, but not which single objects they leave out." },
     ].filter((entry) => entry.count > 0),
@@ -48,7 +52,7 @@ export async function readModel(bytes: Buffer, outDir: string, limits: ReadLimit
 }
 
 /** The site, or null when it cannot be told: it only informs, so whatever goes wrong here must not cost the user the import. */
-function siteOrUnknown(objects: ModelObject[], meshes: ModelMesh[], data: Buffer, maxTriangles?: number): ModelSummary["site"] {
+export function siteOrUnknown(objects: ModelObject[], meshes: ModelMesh[], data: Buffer, maxTriangles?: number): ModelSummary["site"] {
   try {
     return siteContext(objects, meshes, data, maxTriangles);
   } catch (error) {
@@ -61,14 +65,18 @@ function siteOrUnknown(objects: ModelObject[], meshes: ModelMesh[], data: Buffer
  * Refuse, before the reader sees it, what is no SketchUp file, is damaged or unpacks to too much. The
  * reader does not compare checksums: of a damaged file it may read a part and leave out the rest unsaid.
  */
-async function checkContainer(bytes: Buffer) {
-  const { entries } = await openContainer(bytes, { maxUnpackedBytes: MAX_UNPACKED_BYTES });
-  for (const entry of entries.values()) {
+export async function checkContainer(bytes: Buffer): Promise<Container> {
+  const container = await openSkp(bytes);
+  for (const entry of container.entries.values()) {
     for await (const _ of entry.chunks()); // unpacked once for its checksum alone
   }
+  return container;
 }
 
-async function parse(bytes: Buffer): Promise<{ model: SkpModel; scene: InstancedScene; sizes: Map<string, ImageSize>; tinting: Tinting }> {
+/** The list of what is in the file, refused when it unpacks to too much. */
+export const openSkp = (bytes: Buffer): Promise<Container> => openContainer(bytes, { maxUnpackedBytes: MAX_UNPACKED_BYTES });
+
+export async function parse(bytes: Buffer): Promise<{ model: SkpModel; scene: InstancedScene; sizes: Map<string, ImageSize>; tinting: Tinting }> {
   try {
     const model = parseSkp(bytes);
     const sizes = await measureImages(model.materials);
@@ -81,7 +89,7 @@ async function parse(bytes: Buffer): Promise<{ model: SkpModel; scene: Instanced
 }
 
 /** A point of the reader, which has y up. */
-const toZUp = ([x, y, z]: [number, number, number]): [number, number, number] => [x, -z, y];
+export const toZUp = ([x, y, z]: [number, number, number]): [number, number, number] => [x, -z, y];
 
 const leavesOutObjects = (page: Page) =>
   (page.useHiddenObjects !== false || page.useHiddenGeometry !== false) && (page.hiddenEntityIds?.length ?? 0) > 0;

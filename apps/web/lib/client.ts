@@ -7,7 +7,10 @@ export async function api<T = any>(path: string, init?: RequestInit & { json?: u
     ...rest,
     ...(json === undefined ? {} : { body: JSON.stringify(json), headers: { "Content-Type": "application/json", ...rest.headers } }),
   });
-  const body = await response.json().catch(() => ({}));
+  const body = await response.json().catch((error: unknown) => {
+    if (error instanceof SyntaxError) return {}; // no body, or not JSON
+    throw error; // the answer did not arrive whole: the caller aborted, or the connection broke
+  });
   if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
   return body as T;
 }

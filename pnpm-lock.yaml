@@ -370,6 +370,9 @@ importers:
       '@renderism/core':
         specifier: workspace:*
         version: link:../core
+      '@renderism/scene':
+        specifier: workspace:*
+        version: link:../scene
       '@renderism/skp':
         specifier: workspace:*
         version: link:../skp
@@ -493,6 +496,9 @@ importers:
       '@renderism/core':
         specifier: workspace:*
         version: link:../core
+      '@renderism/scene':
+        specifier: workspace:*
+        version: link:../scene
       openskp:
         specifier: 1.8.0
         version: 1.8.0

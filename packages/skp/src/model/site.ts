@@ -121,7 +121,8 @@ function eachTriangle({ positions, indices }: PlacedMesh, inTime: () => void, vi
   }
 }
 
-function times(a: Matrix, b: Matrix): Matrix {
+/** The product of two matrices: `b` first, then `a`. */
+export function times(a: Matrix, b: Matrix): Matrix {
   return a.map((_, i) => {
     const [row, column] = [i - (i % 4), i % 4];
     return a[row]! * b[column]! + a[row + 1]! * b[column + 4]! + a[row + 2]! * b[column + 8]! + a[row + 3]! * b[column + 12]!;
