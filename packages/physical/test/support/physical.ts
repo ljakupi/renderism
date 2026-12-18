@@ -85,6 +85,8 @@ export const MIRROR_X = [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 export type MeshSpec = {
   name: string;
   positions: number[];
+  /** xyz per vertex; none when left out. */
+  normals?: number[];
   uvs?: number[];
   indices: number[];
   /** One per triangle: an index into the scene's materials. */
@@ -136,6 +138,7 @@ export async function publishScene(projectId: string, tag: string, spec: SceneSp
     writer.addMesh({
       id: `mesh-${i}`, name: m.name,
       positions: Float32Array.from(m.positions),
+      ...(m.normals ? { normals: Float32Array.from(m.normals) } : {}),
       uvs: Float32Array.from(m.uvs ?? new Array(vertices * 2).fill(0)),
       indices: Uint32Array.from(m.indices),
       material: Uint32Array.from(m.material),
@@ -199,6 +202,32 @@ export function twoSidedPanel(): MeshSpec {
     side: [0, 0, 1, 1],
     sourceFace: [0, 0, 0, 0],
   };
+}
+
+/**
+ * The wall of a round column of radius 1 m and height 2 m around the z axis, as a modeller stores it: 12 flat sides
+ * with smooth normals at their corners. Painted material 0 outside (side 0) and material 1 inside (side 1), each
+ * side one source face. Turned by 0.3 of a side, so that one side is seen at a low angle from along y.
+ */
+export function smoothColumn(): MeshSpec {
+  const sides = 12;
+  const positions: number[] = [], normals: number[] = [];
+  for (let i = 0; i < sides; i++) {
+    const angle = ((i + 0.3) * 2 * Math.PI) / sides;
+    for (const z of [-1, 1]) {
+      positions.push(Math.cos(angle), Math.sin(angle), z);
+      normals.push(Math.cos(angle), Math.sin(angle), 0);
+    }
+  }
+  const indices: number[] = [], material: number[] = [], side: number[] = [], sourceFace: number[] = [];
+  for (let i = 0; i < sides; i++) {
+    const a = 2 * i, b = 2 * ((i + 1) % sides); // the lower corners; the upper ones follow them
+    indices.push(a, b, b + 1, a, b + 1, a + 1, a, b + 1, b, a, a + 1, b + 1);
+    material.push(0, 0, 1, 1);
+    side.push(0, 0, 1, 1);
+    sourceFace.push(i, i, i, i);
+  }
+  return { name: "Column", positions, normals, indices, material, side, sourceFace };
 }
 
 /** A `width` × `height` m quad in the plane y = 0 facing -y, u from 0 to `uMax` along +x, v from 0 to 1 along +z. */

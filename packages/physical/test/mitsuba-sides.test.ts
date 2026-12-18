@@ -7,8 +7,8 @@ import { rmSync } from "node:fs";
 import { after, test } from "node:test";
 import sharp from "sharp";
 import {
-  IDENTITY, MIRROR_X, mitsubaSkip, parallelAlongY, publishScene, quadMesh, readPass, renderRequest, temporaryData, twoSidedPanel,
-  type RenderResult,
+  IDENTITY, MIRROR_X, mitsubaSkip, parallelAlongY, publishScene, quadMesh, readPass, renderRequest, smoothColumn, temporaryData, twoSidedPanel,
+  type RenderResult, type RequestCamera,
 } from "./support/physical.ts";
 
 const skip = mitsubaSkip();
@@ -141,4 +141,69 @@ test("a texture is upright and not mirrored: v = 0 is the bottom of the picture,
     { topLeft: at(75, 75), topRight: at(125, 75), bottomLeft: at(75, 125), bottomRight: at(125, 125) },
     { topLeft: [1, 0, 0], topRight: [0, 1, 0], bottomLeft: [0, 0, 1], bottomRight: [1, 1, 1] },
   );
+});
+
+// Seen from outside along y, 3 m in 400 px, so that its sides are met at every angle down to the column's two edges;
+// and from inside, near one side, so that the sides beside the camera are met at a low angle.
+const OUTSIDE = parallelAlongY(-5, 3);
+const INSIDE: RequestCamera = { projection: "perspective", position: [0.8, 0, 0], target: [0.8, 1, 0], up: [0, 0, 1], fovDeg: 90, fovAxis: "horizontal" };
+for (const { name, variant, matrix, camera, paint } of [
+  { name: "from outside it is red", variant: undefined, matrix: IDENTITY, camera: OUTSIDE, paint: "red" },
+  { name: "from outside it is red, on scalar_rgb", variant: "scalar_rgb", matrix: IDENTITY, camera: OUTSIDE, paint: "red" },
+  { name: "from outside it is red, placed by a matrix that mirrors x", variant: undefined, matrix: MIRROR_X, camera: OUTSIDE, paint: "red" },
+  { name: "from inside it is blue", variant: undefined, matrix: IDENTITY, camera: INSIDE, paint: "blue" },
+]) {
+  test(`two sides of a round column with smooth normals: ${name}, on every pixel it covers, in beauty and in albedo`, { skip }, async () => {
+    const { physicalWorker } = await load();
+    const revision = await publishScene(project.id, `column-${matrix === MIRROR_X ? "mirrored" : "as-it-is"}`, {
+      materials: [{ name: "Red paint", color: RED }, { name: "Blue paint", color: BLUE }],
+      meshes: [smoothColumn()],
+      occurrences: [{ name: "Column", mesh: 0, matrix }],
+    });
+    if (variant) {
+      process.env.RENDERISM_MITSUBA_VARIANT = variant;
+      await physicalWorker().stop();
+    }
+    let result: RenderResult;
+    try {
+      result = await render(revision, renderRequest(revision, camera, {
+        width: 400, height: 400, integrator: "path", aovs: ["albedo", "shape"], spp: 64, maxDepth: 2, rfilter: "box", seed: 4,
+      }));
+    } finally {
+      if (variant) {
+        delete process.env.RENDERISM_MITSUBA_VARIANT;
+        await physicalWorker().stop();
+      }
+    }
+    const coverage = readPass(result, "shape").values; // one shape: index 0 + 1, times coverage
+    const right = paint === "red" ? 0 : 2, wrong = 2 - right;
+    for (const pass of ["beauty", "albedo"]) {
+      const { values } = readPass(result, pass);
+      let covered = 0;
+      const off: string[] = [];
+      for (let k = 0; k < 400 * 400; k++) {
+        if (coverage[k]! < 0.9999) continue;
+        covered++;
+        // The paint's own two channels are 0.578 and 0.021: a pixel with any share of the other paint is over a tenth.
+        if (!(values[k * 3 + right]! > 0.05 && values[k * 3 + wrong]! < 0.1 * values[k * 3 + right]!)) off.push(`(${k % 400}, ${Math.floor(k / 400)})`);
+      }
+      assert.ok(covered > 60_000, `the column covers ${covered} pixels; more are expected`);
+      assert.equal(off.length, 0, `${off.length} of ${covered} pixels are not ${paint} in the ${pass} pass, such as ${off.slice(0, 3).join(" ")}`);
+    }
+  });
+}
+
+test("regression guard: the round column keeps its smooth normals: the normal pass turns across one flat side", { skip }, async () => {
+  const revision = await publishScene(project.id, "column-normals", {
+    materials: [{ name: "Red paint", color: RED }, { name: "Blue paint", color: BLUE }],
+    meshes: [smoothColumn()],
+    occurrences: [{ name: "Column", mesh: 0 }],
+  });
+  const result = await render(revision, renderRequest(revision, OUTSIDE, { width: 400, height: 400, integrator: "aov", aovs: ["normal"], spp: 16, rfilter: "box", seed: 4 }));
+  const { values } = readPass(result, "normal");
+  const at = (x: number) => values[(200 * 400 + x) * 3]!; // the normal's x in the middle row
+  // The side facing the camera runs from x = cos 249° = -0.358 (pixel 152) to x = cos 279° = 0.156 (pixel 221), and the
+  // normals at its corners have those same x. Flat, it would be cos 264° = -0.105 all over.
+  assert.ok(at(155) < -0.25, `at its left end the normal's x is ${at(155)}`);
+  assert.ok(at(218) > 0.05, `at its right end the normal's x is ${at(218)}`);
 });

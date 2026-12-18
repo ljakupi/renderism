@@ -15,7 +15,7 @@ import { rmSync } from "node:fs";
 import { after, test } from "node:test";
 import {
   envOf, mitsubaSkip, publishScene, readPass, recordChildProcesses, renderRequest, serverStart, sphereMesh, temporaryData, translate,
-  type RenderResult, type RequestCamera, type Vec3,
+  type OccurrenceSpec, type RenderResult, type RequestCamera, type Vec3,
 } from "./support/physical.ts";
 
 const skip = mitsubaSkip();
@@ -77,7 +77,7 @@ test("with RENDERISM_MITSUBA_VARIANT=scalar_rgb, status reports scalar_rgb", { s
 // the 800 px width, so a step of 1 at 1 m depth is 400 px; the shift puts the principal point at (560, 240), and the
 // point is 0.2 to the left of it and 0.1 below at 1 m depth: (560 - 80, 240 + 40). Camera at `position`; the point is where the sphere's centre sits.
 const R = 0.01;
-const CASES: { name: string; width: number; height: number; camera: RequestCamera; point: Vec3; pixel: [number, number]; depth: number }[] = [
+const CASES: { groups?: OccurrenceSpec[]; name: string; width: number; height: number; camera: RequestCamera; point: Vec3; pixel: [number, number]; depth: number }[] = [
   {
     name: "perspective", width: 800, height: 400, point: [1, 2, 1], pixel: [500, 100], depth: 2,
     camera: { projection: "perspective", position: [0, 0, 0], target: [0, 1, 0], up: [0, 0, 1], fovDeg: 90, fovAxis: "vertical" },
@@ -97,6 +97,18 @@ const CASES: { name: string; width: number; height: number; camera: RequestCamer
   {
     name: "parallel", width: 800, height: 400, point: [1, 0, 1], pixel: [500, 100], depth: 10,
     camera: { projection: "parallel", position: [0, -10, 0], target: [0, 0, 0], up: [0, 0, 1], heightM: 4 },
+  },
+  {
+    // The marker sits at (0.3, -0.2, 0.1) in its group. The group turns it a quarter round z, (x, y, z) -> (-y, x, z), and
+    // moves it by (0.4, 1.7, 0.4): (0.6, 2, 0.5). The outer group turns that a quarter round x, (x, y, z) -> (x, -z, y),
+    // and moves it by (-0.1, 2.5, -1.5): (0.5, 2, 0.5). Leaving out a group, or the other order, puts it elsewhere.
+    name: "placed two groups deep", width: 800, height: 400, point: [0.5, 2, 0.5], pixel: [450, 150], depth: 2,
+    camera: { projection: "perspective", position: [0, 0, 0], target: [0, 1, 0], up: [0, 0, 1], fovDeg: 90, fovAxis: "vertical" },
+    groups: [
+      { name: "Wing", mesh: null, matrix: [1, 0, 0, -0.1, 0, 0, -1, 2.5, 0, 1, 0, -1.5, 0, 0, 0, 1] },
+      { name: "Room", mesh: null, parent: 0, matrix: [0, -1, 0, 0.4, 1, 0, 0, 1.7, 0, 0, 1, 0.4, 0, 0, 0, 1] },
+      { name: "Marker", mesh: 0, parent: 1, matrix: translate([0.3, -0.2, 0.1]) },
+    ],
   },
 ];
 
@@ -118,7 +130,7 @@ for (const c of CASES) {
     const revision = await publishScene(project.id, `camera-${c.point.join("_")}`, {
       materials: [{ name: "Grey", color: [128, 128, 128] }],
       meshes: [sphereMesh(R)],
-      occurrences: [{ name: "Marker", mesh: 0, matrix: translate(c.point) }],
+      occurrences: c.groups ?? [{ name: "Marker", mesh: 0, matrix: translate(c.point) }],
     });
     const result = await renderToFolder(project.id, renderRequest(revision, c.camera, {
       width: c.width, height: c.height, integrator: "aov", aovs: ["depth", "shape"], spp: 64, rfilter: "box", seed: 1,

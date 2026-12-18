@@ -12,7 +12,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 import { after, test } from "node:test";
 import { z } from "zod";
-import { boxMesh, parallelAlongY, publishScene, readPass, recordChildProcesses, renderRequest, ROOT, temporaryData, type RenderResult } from "./support/physical.ts";
+import { boxMesh, filesUnder, parallelAlongY, publishScene, readPass, recordChildProcesses, renderRequest, ROOT, temporaryData, translate, type RenderResult } from "./support/physical.ts";
 
 const dir = temporaryData();
 process.env.RENDERISM_PHYSICAL_STUB = "1";
@@ -134,6 +134,47 @@ for (const { name, fovAxis, shift, box } of PERSPECTIVE) {
     }
   });
 }
+
+test("the stand-in, canceled while it draws a scene of many parts, stops as a cancellation soon after, and lets the rest of the app work meanwhile", async () => {
+  const { renderToFolder } = await load();
+  // 100 slabs one behind the other, the farthest first, each filling the whole frame: many seconds of work.
+  const slabs = await publishScene(project.id, "stub-slabs", {
+    materials: [{ name: "Timber", color: [140, 100, 60] }],
+    meshes: [boxMesh([-300, 0, -300], [300, 0.5, 300])],
+    occurrences: Array.from({ length: 100 }, (_, i) => ({ name: `Slab ${i}`, mesh: 0, matrix: translate([0, 104 - i, 0]) })),
+  });
+  // Measured in this process's own CPU time, which other programs on the machine do not use up.
+  const cpuSeconds = () => {
+    const { user, system } = process.cpuUsage();
+    return (user + system) / 1e6;
+  };
+  const before = filesUnder(core.resolveInProject(project.id, "physical"));
+  const canceling = new AbortController();
+  const started = cpuSeconds();
+  let lastTurn = started, longestWait = 0, canceledAt: number | undefined;
+  const otherWork = setInterval(() => {
+    const t = cpuSeconds();
+    longestWait = Math.max(longestWait, t - lastTurn);
+    lastTurn = t;
+    if (canceledAt === undefined && t - started > 1) {
+      canceledAt = t;
+      canceling.abort();
+    }
+  }, 5);
+  try {
+    await assert.rejects(renderToFolder(project.id, {
+      ...request, sceneRevision: slabs, width: 1400, height: 934,
+      camera: { projection: "perspective", position: [0, 0, 0], target: [0, 1, 0], up: [0, 0, 1], fovDeg: 60, fovAxis: "vertical" },
+    }, canceling.signal), { name: "AbortError" });
+  } finally {
+    clearInterval(otherWork);
+  }
+  const ended = cpuSeconds();
+  longestWait = Math.max(longestWait, ended - lastTurn);
+  assert.ok(longestWait < 5, `other work in the process waited ${longestWait.toFixed(1)} s of CPU time for its turn`);
+  assert.ok(canceledAt !== undefined && ended - canceledAt < 5, "it stopped soon after it was canceled");
+  assert.deepEqual(filesUnder(core.resolveInProject(project.id, "physical")), before, "nothing of it is left");
+});
 
 test("the stand-in's passes.json follows the committed contracts/worker/mitsuba-result.schema.json", async () => {
   const result = await render();
