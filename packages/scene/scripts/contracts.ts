@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { renderRecordSchema, workerLineSchema } from "../../physical/src/schema.ts";
 import { importRecordSchema, sceneSchema } from "../src/schema.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -13,6 +14,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const CONTRACTS: Record<string, z.ZodType> = {
   "contracts/scene/scene.schema.json": sceneSchema,
   "contracts/scene/import.schema.json": importRecordSchema,
+  "contracts/worker/mitsuba-request.schema.json": workerLineSchema,
+  "contracts/worker/mitsuba-result.schema.json": renderRecordSchema,
 };
 
 /** The text of every contract file, by its path from the repository root. */

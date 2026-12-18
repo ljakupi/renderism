@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "width": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "height": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "variant": {
+      "type": "string"
+    },
+    "mitsubaVersion": {
+      "type": "string"
+    },
+    "spp": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "timings": {
+      "type": "object",
+      "properties": {
+        "loadMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "renderMs": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "loadMs",
+        "renderMs"
+      ],
+      "additionalProperties": false
+    },
+    "shapes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "occurrence": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "frontMaterial": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "backMaterial": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "occurrence",
+          "frontMaterial",
+          "backMaterial"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "passes": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^[a-z]+\\.(?:f32|u32|u8)$"
+          },
+          "dtype": {
+            "type": "string",
+            "enum": [
+              "float32",
+              "uint32",
+              "uint8"
+            ]
+          },
+          "channels": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "file",
+          "dtype",
+          "channels"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "width",
+    "height",
+    "variant",
+    "mitsubaVersion",
+    "spp",
+    "seed",
+    "timings",
+    "shapes",
+    "passes"
+  ],
+  "additionalProperties": false
+}

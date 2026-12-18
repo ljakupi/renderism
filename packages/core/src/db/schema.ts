@@ -54,6 +54,8 @@ export const jobs = sqliteTable("jobs", {
   error: text("error"),
   /** A failed job's reason for the architect; `error` keeps the technical text. */
   reason: text("reason"),
+  /** Whether a restart of the app interrupted it and it was queued again: that happens once. */
+  requeued: integer("requeued", { mode: "boolean" }).notNull().default(false),
   createdAt: createdAt(),
   startedAt: integer("started_at"),
   finishedAt: integer("finished_at"),
