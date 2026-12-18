@@ -3,6 +3,7 @@
 // scenes (skp-import.ts); this puts what they left together.
 import { readFileSync } from "node:fs";
 import { fileExtension, GENERAL_REASON, listArtifactsOfKind, listInputs, listJobsOfType, resolveInProject, type Artifact, type InputFile, type Job } from "@renderism/core";
+import { SCENE_IMPORT_JOB } from "@renderism/scene";
 import { siteSchema, SKP_MATERIALS_JOB, skpContentsSchema, type SiteContext, type SkpContents } from "@renderism/skp";
 import { z } from "zod";
 import { IMPORT_JOB } from "./skp-import.ts";
@@ -24,6 +25,8 @@ const importSchema = z.object({ cameras: z.array(z.object({ name: z.string() }))
 
 const NEVER_READ = "This file was added before the app could read SketchUp files. Remove it and add it again to see what is in it.";
 const STOPPED = "Reading this file was stopped. Remove it and add it again to see what is in it.";
+/** Since files are read into a scene revision (scene.import, packages/scene) and no longer into Blender's scene. */
+const SCENES_NOT_LISTED = "The saved scenes of this file are not listed here yet.";
 const LOST = "What was read from this file can no longer be opened. Remove the file and add it again.";
 
 /** Every SketchUp file that is in the project now, in the order they were added. */
@@ -31,17 +34,25 @@ export function modelFiles(projectId: string): ModelFile[] {
   const files = sketchUpFiles(projectId);
   if (files.length === 0) return [];
   const surfaces = reader(projectId, "materials", SKP_MATERIALS_JOB, (json) => skpContentsSchema.parse(json));
-  const geometry = reader(projectId, "scene_import", IMPORT_JOB, (json) => {
+  const imported = reader(projectId, "scene_import", IMPORT_JOB, (json) => {
     const { cameras, site } = importSchema.parse(json);
     return { scenes: cameras.map(({ name }) => name), site: site ?? null };
   });
+  const toBlender = new Set(listJobsOfType(projectId, IMPORT_JOB).map(sourceOf));
+  const sceneImports = listJobsOfType(projectId, SCENE_IMPORT_JOB);
+  const geometry = (source: string): ModelFile["geometry"] => {
+    const read = imported(source);
+    const job = toBlender.has(source) ? undefined : sceneImports.find((candidate) => sourceOf(candidate) === source);
+    if (read.status === "read" || !job) return read;
+    return { status: "failed", reason: job.status === "failed" ? (job.reason ?? GENERAL_REASON) : SCENES_NOT_LISTED };
+  };
   return files.map(({ id, filename, relPath }) => ({ inputId: id, filename, source: relPath, surfaces: surfaces(relPath), geometry: geometry(relPath) }));
 }
 
 /** The jobs that still read a SketchUp file of the project, or wait to. */
 export function openModelJobs(projectId: string): Job[] {
   const sources = new Set(sketchUpFiles(projectId).map(({ relPath }) => relPath));
-  return [SKP_MATERIALS_JOB, IMPORT_JOB].flatMap((type) => listJobsOfType(projectId, type)).filter((job) => isOpen(job) && sources.has(sourceOf(job) ?? ""));
+  return [SKP_MATERIALS_JOB, IMPORT_JOB, SCENE_IMPORT_JOB].flatMap((type) => listJobsOfType(projectId, type)).filter((job) => isOpen(job) && sources.has(sourceOf(job) ?? ""));
 }
 
 const sketchUpFiles = (projectId: string): InputFile[] => listInputs(projectId).filter(({ filename }) => fileExtension(filename) === ".skp");
