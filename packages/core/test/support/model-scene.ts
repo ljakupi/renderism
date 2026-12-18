@@ -4,7 +4,8 @@
 // read from. The scene is written with SceneWriter (M1), so it needs neither the SketchUp nor the FBX
 // reader. Nothing here imports @renderism/core itself: the functions it needs are passed in, so the
 // tests of every package can use it with their own copy of the module.
-import { writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SceneWriter } from "../../../scene/src/buffers.ts";
 
@@ -96,3 +97,18 @@ export async function projectWithModel(core: CoreForScenes, title = "Model views
 /** Add an image view of the design ("street-side.png" or the name given). */
 export const addImageView = (core: CoreForScenes, projectId: string, filename = "street-side.png") =>
   core.saveInput(projectId, { filename, mime: "image/png", bytes: PNG_BYTES, kind: "snapshot", size: { width: 1480, height: 740 } });
+
+/** The ways a published scene.json can be unreadable, each done to the file given. */
+export const DAMAGED_SCENES: Record<string, (file: string) => void> = {
+  "is missing": (file) => rmSync(file),
+  "is cut off": (file) => writeFileSync(file, '{"version":1,"views":[{"id":"view'),
+  "holds something else": (file) => writeFileSync(file, '{"views":"none"}'),
+};
+
+/** A sentence for an architect: no path of the machine or the project, and nothing of the error behind it. */
+export function assertPlainProblem(text: string | undefined, dataDir: string, revision: string) {
+  assert.match(text ?? "", /^\S.{14,}[.!]$/s, `a sentence: ${text}`);
+  for (const internal of [dataDir, revision, "scenes/", "scene.json", "ENOENT", "JSON", "expected", "Invalid input"]) {
+    assert.ok(!text?.includes(internal), `no "${internal}" in it: ${text}`);
+  }
+}

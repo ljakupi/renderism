@@ -2,6 +2,7 @@
 //
 //   GET /api/projects/<id>/model-scenes -> 200 { scenes: { inputId, sceneRevision, savedViews: { id, name }[] }[] }
 //     the newest published revision of each model file (publishedScenes of @renderism/core)
+//     a scene that cannot be read any more: { inputId, sceneRevision, savedViews: [], problem: <a sentence> }
 //     404 { error } for a project that is not there
 import "./support/route-loader.ts";
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { GARDEN_SIDE, projectWithModel, publishRevision, SCENE_1 } from "../../../packages/core/test/support/model-scene.ts";
+import { assertPlainProblem, DAMAGED_SCENES, GARDEN_SIDE, projectWithModel, publishRevision, SCENE_1 } from "../../../packages/core/test/support/model-scene.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-model-scenes-route-"));
 process.env.RENDERISM_DATA_DIR = dir;
@@ -44,4 +45,17 @@ test("GET model-scenes is empty while no model file was read, and answers 404 fo
   const missing = await get("00000000-0000-4000-8000-000000000000");
   assert.equal(missing.status, 404);
   assert.ok(missing.body.error);
+});
+
+test("GET model-scenes gives the scenes that can be read beside one that cannot, with a plain sentence for that one", async () => {
+  const { projectId, model, sceneRevision } = await projectWithModel(core, "One damaged");
+  const annex = core.saveInput(projectId, { filename: "annex.skp", mime: "", bytes: new Uint8Array([1]), kind: "model_3d" });
+  await publishRevision(core, projectId, annex);
+  DAMAGED_SCENES["is missing"]!(core.resolveInProject(projectId, `scenes/${sceneRevision}/scene.json`));
+  const { status, body } = await get(projectId);
+  assert.equal(status, 200, JSON.stringify(body));
+  const scenes = new Map<string, { savedViews: unknown[]; problem?: string }>(body.scenes.map((scene: { inputId: string }) => [scene.inputId, scene]));
+  assert.equal(scenes.get(annex.id)?.savedViews.length, 2);
+  assert.deepEqual(scenes.get(model.id)?.savedViews, []);
+  assertPlainProblem(scenes.get(model.id)?.problem, dir, sceneRevision);
 });

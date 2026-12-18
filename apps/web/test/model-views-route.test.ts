@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { addImageView, newRevisionName, projectWithModel, SCENE_1 } from "../../../packages/core/test/support/model-scene.ts";
+import { addImageView, assertPlainProblem, DAMAGED_SCENES, newRevisionName, projectWithModel, SCENE_1 } from "../../../packages/core/test/support/model-scene.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-model-views-route-"));
 process.env.RENDERISM_DATA_DIR = dir;
@@ -94,3 +94,14 @@ test("a project that is not there answers 404", async () => {
   assert.equal((await get(missing)).status, 404);
   assert.equal((await post(missing, { inputId: "x", sceneRevision: newRevisionName(), savedViewId: null, name: "A", group: null, aspect: null })).status, 404);
 });
+
+for (const [what, damage] of Object.entries(DAMAGED_SCENES)) {
+  test(`POST from a scene whose scene.json ${what} answers in plain words, without a path or technical text`, async () => {
+    const { projectId, model, sceneRevision } = await projectWithModel(core, "Route, damaged");
+    damage(core.resolveInProject(projectId, `scenes/${sceneRevision}/scene.json`));
+    const refused = await post(projectId, { inputId: model.id, sceneRevision, savedViewId: SCENE_1.id, name: "A", group: null, aspect: null });
+    assert.ok(refused.status >= 400, `${refused.status}`);
+    assertPlainProblem(refused.body.error, dir, sceneRevision);
+    assert.deepEqual((await get(projectId)).body.views, []);
+  });
+}
