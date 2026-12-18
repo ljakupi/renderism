@@ -4,7 +4,7 @@
 // the normals of smooth edges, and what each saved scene hides and cuts.
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { IMPORT_JSON, info, NO_MATERIAL, SceneWriter, sceneRevision, type Finding, type MeshData, type Occurrence, type Scene } from "@renderism/scene";
 import type { SkpModel } from "openskp";
 import { describeMaterials } from "../extract.ts";
@@ -22,7 +22,7 @@ import type { FileSettings } from "./settings.ts";
 import { hasSectionPlanes, savedViews } from "./views.ts";
 
 /** Read a .skp and write its scene into the folder of the task. */
-export async function readSkpScene(bytes: Buffer, { file, outDir, fileSettings, adapterSettings, startedAt }: SceneTask): Promise<void> {
+export async function readSkpScene(bytes: Buffer, filename: string, { outDir, fileSettings, adapterSettings, startedAt }: SceneTask): Promise<void> {
   const readFrom = performance.now();
   const { version, entries } = await checkContainer(bytes);
   const { surfaces } = await describeMaterials(entries);
@@ -44,7 +44,7 @@ export async function readSkpScene(bytes: Buffer, { file, outDir, fileSettings, 
 
   const fileSha256 = createHash("sha256").update(bytes).digest("hex");
   const writer = new SceneWriter({
-    source: { product: "sketchup", format: "skp", fileSha256, filename: basename(file), formatVersion: version, exporter: null },
+    source: { product: "sketchup", format: "skp", fileSha256, filename, formatVersion: version, exporter: null },
     units: { metresPerUnit: 1, upAxis: "z", sourceUnit: "inch", sourceUpAxis: "z" },
     layers: model.layers.map(({ name, hidden }) => ({ name, hidden })),
     sun: null, site: place.site, lights: [],

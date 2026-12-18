@@ -14,13 +14,13 @@ const MAX_HEAP_MB = 4096;
 
 /** Read the .skp at `file` and write the model into `outDir` (format.ts), in a process of its own. */
 export async function readSkpModel(file: string, outDir: string, { signal, limits = {} }: { signal?: AbortSignal; limits?: ReadLimits } = {}): Promise<ModelSummary> {
-  return summarySchema.parse(await runReader({ output: "model", file, outDir, limits }, signal));
+  return summarySchema.parse(await runReader(file, { output: "model", outDir, limits }, signal));
 }
 
-/** Read the .skp as a task says, in a process of its own; resolves with its answer once its last file is written. */
-export function runReader(task: Task, signal?: AbortSignal): Promise<unknown> {
+/** Read the .skp at `file` as a task says, in a process of its own; resolves with its answer once its last file is written. */
+export function runReader(file: string, task: Task, signal?: AbortSignal): Promise<unknown> {
   return new Promise((done, failed) => {
-    const child = spawn(process.execPath, [`--max-old-space-size=${MAX_HEAP_MB}`, resolve(findRoot(), "packages/skp/src/model/child.ts")], {
+    const child = spawn(process.execPath, [`--max-old-space-size=${MAX_HEAP_MB}`, resolve(findRoot(), "packages/skp/src/model/child.ts"), file], {
       stdio: ["ignore", "ignore", "pipe", "ipc"],
       env: { NODE_ENV: process.env.NODE_ENV }, // and no keys: it reads a file from outside
       timeout: MAX_MINUTES * 60_000, killSignal: "SIGKILL", signal,

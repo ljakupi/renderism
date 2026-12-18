@@ -22,6 +22,6 @@ export const sketchUpAdapter: SceneAdapter = {
     await openSkp(await readFile(file, { signal }));
     const fileSettings = await readFileSettings(file, signal);
     progress(0.2);
-    await runReader({ output: "scene", file, outDir: folder, fileSettings, adapterSettings, startedAt }, signal);
+    await runReader(file, { output: "scene", outDir: folder, fileSettings, adapterSettings, startedAt }, signal);
   },
 };

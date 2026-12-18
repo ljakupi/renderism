@@ -5,10 +5,10 @@ import { readLimitsSchema } from "./format.ts";
 
 export const taskSchema = z.discriminatedUnion("output", [
   /** The model for Blender (format.ts). Answered with its summary. */
-  z.object({ output: z.literal("model"), file: z.string(), outDir: z.string(), limits: readLimitsSchema }),
+  z.object({ output: z.literal("model"), outDir: z.string(), limits: readLimitsSchema }),
   /** A scene of the model route (../scene/read.ts). Answered with null. */
   z.object({
-    output: z.literal("scene"), file: z.string(), outDir: z.string(),
+    output: z.literal("scene"), outDir: z.string(),
     /** What skppy read of the file; null when it could not. */
     fileSettings: fileSettingsSchema.nullable(),
     /** The settings of the reader, which are part of the scene revision. */

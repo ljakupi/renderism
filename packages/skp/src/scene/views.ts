@@ -64,12 +64,9 @@ function settingsOf(page: Page, index: number, model: SkpModel, settings: FileSe
 function viewCamera(page: Page, boundsM: [Vector, Vector], read: SavedSceneSettings | null): Camera | null {
   const camera = sceneCamera(page, boundsM);
   if (!camera || !page.eye || !page.target) return null;
-  const frame = {
-    position: inMetres(page.eye), target: inMetres(page.target),
-    // The camera's own y axis: at a right angle to its direction also where the scene's is not.
-    up: [camera.matrix[1] ?? 0, camera.matrix[5] ?? 0, camera.matrix[9] ?? 0] satisfies Vector as Vector,
-    aspect: null,
-  };
+  // The camera's own y axis: at a right angle to its direction also where the scene's is not.
+  const up: Vector = [camera.matrix[1] ?? 0, camera.matrix[5] ?? 0, camera.matrix[9] ?? 0];
+  const frame = { position: inMetres(page.eye), target: inMetres(page.target), up, aspect: null };
   return camera.projection === "parallel"
     ? { ...frame, projection: "parallel", heightM: camera.heightM }
     : { ...frame, projection: "perspective", fovDeg: camera.fovDeg, fovAxis: read?.fov_is_height === false ? "horizontal" : "vertical", shift: null };
