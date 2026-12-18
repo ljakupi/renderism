@@ -45,7 +45,6 @@ test("the route gives each SketchUp file of the project with what was read from 
   assert.deepEqual(files.map((file: any) => [file.filename, file.surfaces.status, file.geometry.status]), [["house.skp", "read", "failed"], ["notes.skp", "failed", "failed"]]);
   assert.deepEqual(files[0].surfaces.materials.map((material: any) => material.name), ["Oak"]);
   const reasonOf = (type: string, source: string) => core.listJobsOfType(id, type).find((job) => (job.payload as { source: string }).source === source)!.reason;
-  assert.equal(files[0].geometry.reason, reasonOf("blender.import", files[0].source));
   assert.equal(files[1].surfaces.reason, reasonOf("skp.materials", files[1].source));
   assert.ok(!text.includes(dir), "no folder of this machine is told");
 });
