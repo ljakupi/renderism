@@ -19,7 +19,7 @@ const FILE_TYPES: Record<string, string> = { ".skp": "SketchUp file", ".ifc": "I
 const isSketchUp = ({ filename }: InputFile) => fileExtension(filename) === ".skp";
 
 /** The jobs that read a SketchUp file: when one of them gets further, there is more to show. */
-const READING_JOBS = ["skp.materials", "blender.import"];
+const READING_JOBS = ["skp.materials", "scene.import", "blender.import"];
 
 /** What was read from the project's SketchUp files, by the file's id; read again when a file is added or a reading ends. */
 function useModelFiles(projectId: string, files: InputFile[]): { contents: ReadonlyMap<string, ModelFile>; error: string } {
@@ -76,6 +76,8 @@ const ModelFileCard = memo(function ModelFileCard({ projectId, file, contents, s
   const type = FILE_TYPES[fileExtension(file.filename)] ?? "Model file";
   const version = surfaces?.status === "read" ? `, version ${versionName(surfaces.version)}` : "";
   const reading = reads(file, contents, error);
+  // Both say it when a scene that was read cannot be used any more.
+  const problems = new Set([...(contents ? failures(contents) : isSketchUp(file) && error ? [error] : []), ...(scene?.problem ? [scene.problem] : [])]);
   return (
     <article aria-label={file.filename} className="@container rounded-2xl border border-line bg-surface p-4">
       {/* On a narrow card the picture goes above the rest. */}
@@ -98,8 +100,7 @@ const ModelFileCard = memo(function ModelFileCard({ projectId, file, contents, s
             </IconButton>
           </div>
           {reading && <p role="status" className="flex items-center gap-2 text-[13px] text-ink-soft"><Spinner />{reading}</p>}
-          {(contents ? failures(contents) : isSketchUp(file) && error ? [error] : []).map((reason) => <ErrorNote key={reason}>{reason}</ErrorNote>)}
-          {scene?.problem && <ErrorNote>{scene.problem}</ErrorNote>}
+          {[...problems].map((reason) => <ErrorNote key={reason}>{reason}</ErrorNote>)}
           {contents && <ScenesAndTags file={contents} scenesListed={scene !== undefined && !scene.problem} />}
         </div>
       </div>

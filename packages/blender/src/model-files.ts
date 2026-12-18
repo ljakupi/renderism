@@ -1,8 +1,9 @@
 // What the app knows about the SketchUp files of a project, for the panel in Model and the assistant
 // alike. Two jobs read each file, one its surfaces (packages/skp) and one its geometry and saved
-// scenes (skp-import.ts); this puts what they left together.
+// scenes (scene.import in packages/scene; for files added before #152, skp-import.ts); this puts what
+// they left together.
 import { readFileSync } from "node:fs";
-import { fileExtension, GENERAL_REASON, listArtifactsOfKind, listInputs, listJobsOfType, resolveInProject, type Artifact, type InputFile, type Job } from "@renderism/core";
+import { fileExtension, GENERAL_REASON, listArtifactsOfKind, listInputs, listJobsOfType, publishedScenes, resolveInProject, type Artifact, type InputFile, type Job } from "@renderism/core";
 import { SCENE_IMPORT_JOB } from "@renderism/scene";
 import { siteSchema, SKP_MATERIALS_JOB, skpContentsSchema, type SiteContext, type SkpContents } from "@renderism/skp";
 import { z } from "zod";
@@ -25,8 +26,6 @@ const importSchema = z.object({ cameras: z.array(z.object({ name: z.string() }))
 
 const NEVER_READ = "This file was added before the app could read SketchUp files. Remove it and add it again to see what is in it.";
 const STOPPED = "Reading this file was stopped. Remove it and add it again to see what is in it.";
-/** Since files are read into a scene revision (scene.import, packages/scene) and no longer into Blender's scene. */
-const SCENES_NOT_LISTED = "The saved scenes of this file are not listed here yet.";
 const LOST = "What was read from this file can no longer be opened. Remove the file and add it again.";
 
 /** Every SketchUp file that is in the project now, in the order they were added. */
@@ -38,15 +37,26 @@ export function modelFiles(projectId: string): ModelFile[] {
     const { cameras, site } = importSchema.parse(json);
     return { scenes: cameras.map(({ name }) => name), site: site ?? null };
   });
-  const toBlender = new Set(listJobsOfType(projectId, IMPORT_JOB).map(sourceOf));
-  const sceneImports = listJobsOfType(projectId, SCENE_IMPORT_JOB);
-  const geometry = (source: string): ModelFile["geometry"] => {
-    const read = imported(source);
-    const job = toBlender.has(source) ? undefined : sceneImports.find((candidate) => sourceOf(candidate) === source);
-    if (read.status === "read" || !job) return read;
-    return { status: "failed", reason: job.status === "failed" ? (job.reason ?? GENERAL_REASON) : SCENES_NOT_LISTED };
+  const fromScene = sceneReader(projectId);
+  return files.map(({ id, filename, relPath }) => {
+    const geometry = fromScene(id, relPath) ?? imported(relPath);
+    return { inputId: id, filename, source: relPath, surfaces: surfaces(relPath), geometry };
+  });
+}
+
+/** Finds what scene.import has read from a file; null when it was never started for it. */
+function sceneReader(projectId: string): (inputId: string, source: string) => ModelFile["geometry"] | null {
+  const jobs = listJobsOfType(projectId, SCENE_IMPORT_JOB);
+  const published = new Map(publishedScenes(projectId).map((scene) => [scene.inputId, scene]));
+  return (inputId, source) => {
+    const job = jobs.find((candidate) => sourceOf(candidate) === source);
+    if (!job) return null;
+    if (job.status !== "succeeded") return unread(job);
+    const scene = published.get(inputId);
+    if (!scene || scene.problem) return { status: "failed", reason: scene?.problem ?? LOST };
+    // What stands round the building is in the scene's import record, which nothing reads yet.
+    return { status: "read", scenes: scene.savedViews.map(({ name }) => name), site: null };
   };
-  return files.map(({ id, filename, relPath }) => ({ inputId: id, filename, source: relPath, surfaces: surfaces(relPath), geometry: geometry(relPath) }));
 }
 
 /** The jobs that still read a SketchUp file of the project, or wait to. */
@@ -67,10 +77,14 @@ function reader<T extends object>(projectId: string, kind: string, jobType: stri
     const artifact = artifacts.find(({ meta }) => meta.source === source);
     if (artifact) return contentsOf(artifact, parse);
     const job = jobs.find((candidate) => sourceOf(candidate) === source);
-    if (!job) return { status: "failed", reason: NEVER_READ };
-    if (isOpen(job)) return { status: "reading" };
-    return { status: "failed", reason: job.status === "canceled" ? STOPPED : (job.reason ?? GENERAL_REASON) };
+    return job ? unread(job) : { status: "failed", reason: NEVER_READ };
   };
+}
+
+/** How far a job is that has left nothing to read, or why it has not. */
+function unread(job: Job): Unread {
+  if (isOpen(job)) return { status: "reading" };
+  return { status: "failed", reason: job.status === "canceled" ? STOPPED : (job.reason ?? GENERAL_REASON) };
 }
 
 function contentsOf<T extends object>({ projectId, relPath }: Artifact, parse: (json: unknown) => T): Unread | ({ status: "read" } & T) {
