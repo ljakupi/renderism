@@ -19,6 +19,8 @@ export type ModelFile = {
   surfaces: Unread | ({ status: "read" } & SkpContents);
   /** The names of the saved scenes, and what stands round the building; null when that was not looked at. */
   geometry: Unread | { status: "read"; scenes: string[]; site: SiteContext | null };
+  /** Both readers failed on the file itself, so their reasons are about the same thing. Not there otherwise. */
+  unreadable?: true;
 };
 
 /** What is needed here of the record of an import (`ImportRecord`). */
@@ -38,10 +40,18 @@ export function modelFiles(projectId: string): ModelFile[] {
     return { scenes: cameras.map(({ name }) => name), site: site ?? null };
   });
   const fromScene = sceneReader(projectId);
+  const badSurfaces = failedSources(projectId, SKP_MATERIALS_JOB);
+  const badGeometry = failedSources(projectId, SCENE_IMPORT_JOB);
   return files.map(({ id, filename, relPath }) => {
     const geometry = fromScene(id, relPath) ?? imported(relPath);
-    return { inputId: id, filename, source: relPath, surfaces: surfaces(relPath), geometry };
+    return { inputId: id, filename, source: relPath, surfaces: surfaces(relPath), geometry, ...(badSurfaces.has(relPath) && badGeometry.has(relPath) ? { unreadable: true } : {}) };
   });
+}
+
+/** The files whose newest job of a type failed. One that was stopped has not failed, nor has one whose result was lost later. */
+function failedSources(projectId: string, type: string): Set<string> {
+  const newest = new Map(listJobsOfType(projectId, type).toReversed().map((job) => [sourceOf(job), job.status]));
+  return new Set([...newest].flatMap(([source, status]) => (source !== undefined && status === "failed" ? [source] : [])));
 }
 
 /** Finds what scene.import has read from a file; null when it was never started for it. */
