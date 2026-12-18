@@ -17,6 +17,8 @@
 // Since #152 a file is read by "scene.import" instead of "blender.import". `geometry` follows that job: reading while
 // it is queued or running, its own reason when it failed, the reason of a reading that was stopped when it was
 // cancelled. When it succeeded it is neither failed nor still reading; if scenes are told then, they are the file's.
+// A file has `unreadable: true` when the newest job of both readers, "skp.materials" and "scene.import", failed on it;
+// otherwise it has no such field.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { after, test, type TestContext } from "node:test";
@@ -248,4 +250,56 @@ test("a file whose scene.import succeeded is told neither as failed nor as still
   const geometry = blender.modelFiles(id)[0]!.geometry as { status: string; scenes?: string[] };
   assert.ok(!["failed", "reading"].includes(geometry.status), JSON.stringify(geometry));
   assert.deepEqual(geometry.scenes ?? ["Street"], ["Street"]);
+});
+
+type Outcome = "failed" | "canceled" | "succeeded";
+/** Runs the readers on a new file, one job after the other, each with the outcome given, and tells what is known of the file then. */
+async function readWith(t: TestContext, runs: [type: "skp.materials" | "scene.import", outcome: Outcome][]) {
+  t.after(() => skp.registerSkpJobs());
+  const input = add(project());
+  for (const [type, outcome] of runs) {
+    core.registerJobHandler(type, async () => {
+      if (outcome === "failed") throw new core.FailureWithReason(type, `The reader ${type} could not read this file.`);
+    });
+    const job = core.enqueueJob({ projectId: input.projectId, type, payload: { source: input.relPath, label: input.filename } });
+    if (outcome === "canceled") core.cancelJob(job.id);
+    assert.equal((await core.waitForJob(job.id)).status, outcome);
+    await new Promise((done) => setTimeout(done, 5)); // which job is the newest goes by the millisecond
+  }
+  return blender.modelFiles(input.projectId)[0]!;
+}
+
+test("a file that both readers failed on is marked as unreadable, also when an earlier reading of it had succeeded", async (t) => {
+  assert.equal((await readWith(t, [["skp.materials", "failed"], ["scene.import", "failed"]])).unreadable, true);
+  assert.equal((await readWith(t, [["scene.import", "succeeded"], ["skp.materials", "failed"], ["scene.import", "failed"]])).unreadable, true);
+});
+
+for (const [what, runs] of [
+  ["only its materials failed", [["skp.materials", "failed"], ["scene.import", "succeeded"]]],
+  ["only its scene failed", [["skp.materials", "succeeded"], ["scene.import", "failed"]]],
+  ["its materials failed and nothing has read its scene", [["skp.materials", "failed"]]],
+  ["its materials failed and its scene import was cancelled", [["skp.materials", "failed"], ["scene.import", "canceled"]]],
+  ["its scene failed and the reading of its materials was cancelled", [["skp.materials", "canceled"], ["scene.import", "failed"]]],
+  ["both failed and a later scene import succeeded", [["skp.materials", "failed"], ["scene.import", "failed"], ["scene.import", "succeeded"]]],
+  ["both failed and a later reading of its materials succeeded", [["skp.materials", "failed"], ["scene.import", "failed"], ["skp.materials", "succeeded"]]],
+] as [string, Parameters<typeof readWith>[1]][]) {
+  test(`a file is not marked as unreadable when ${what}`, async (t) => {
+    assert.ok(!("unreadable" in (await readWith(t, runs))));
+  });
+}
+
+test("a file that was read, and whose materials record and published scene are both damaged later, is not marked as unreadable: each has its own reason", PATIENT, async () => {
+  const id = project();
+  skp.registerSkpJobs();
+  scene.registerSceneJobs();
+  const input = add(id, houseWithScene("Street"));
+  for (const job of [skp.startSkpMaterials(input), scene.startSceneImport(input)]) assert.equal((await core.waitForJob(job!.id)).status, "succeeded");
+  const [materials, revision] = ["materials", "scene_revision"].map((kind) => core.listArtifactsOfKind(id, kind)[0]!);
+  writeFileSync(core.resolveInProject(id, materials!.relPath), "{");
+  writeFileSync(core.resolveInProject(id, `scenes/${String(revision!.meta.sceneRevision)}/scene.json`), "{");
+  const file = blender.modelFiles(id)[0]!;
+  assertFailedPlainly(file.surfaces, "surfaces");
+  assertFailedPlainly(file.geometry, "geometry");
+  assert.notDeepEqual(file.surfaces, file.geometry);
+  assert.ok(!("unreadable" in file));
 });

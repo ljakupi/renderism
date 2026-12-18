@@ -4,7 +4,8 @@
 //   versionName(version)                  has the year SketchUp goes by, and the version itself
 //   materialLine({ texture, opacity })    has the size of one repeat of the texture, width before height, and how much can be
 //                                         seen through a material that is not opaque, in percent
-//   failures(file)                        the reasons of the parts that failed, each once
+//   failures(file)                        the reasons of the parts that failed, each once; of a file
+//                                         that no reader could read (`unreadable`) only the materials reader's
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ModelFile } from "@renderism/blender";
@@ -55,4 +56,14 @@ test("the reasons of the parts that failed are given, one that both share only o
   assert.deepEqual(failures(file(failed("Damaged."), failed("No Blender."))), ["Damaged.", "No Blender."]);
   assert.deepEqual(failures(file({ status: "reading" }, failed("No Blender."))), ["No Blender."]);
   assert.deepEqual(failures(file({ status: "reading" }, read)), []);
+});
+
+test("a file that no reader could read gives one reason, the materials reader's; two problems of a file that was read give both, and the same sentence from both is given once", () => {
+  const file = (geometryReason: string, unreadable?: true) => ({
+    inputId: "1", filename: "house.skp", source: "inputs/house.skp",
+    surfaces: { status: "failed", reason: "The materials are damaged." }, geometry: { status: "failed", reason: geometryReason }, ...(unreadable ? { unreadable } : {}),
+  }) satisfies ModelFile;
+  assert.deepEqual(failures(file("The scene is damaged.", true)), ["The materials are damaged."]);
+  assert.deepEqual(failures(file("The scene is damaged.")), ["The materials are damaged.", "The scene is damaged."]);
+  assert.deepEqual(failures(file("The materials are damaged.")), ["The materials are damaged."]);
 });
