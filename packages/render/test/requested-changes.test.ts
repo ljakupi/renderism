@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import sharp from "sharp";
 import { mark, marksOf, names, type ChangeInput, type Place, type Point } from "../../core/test/support/marks.ts";
-import { enlarged, renderOf, sampleView } from "./support/camera-images.ts";
+import { enlarged, renderOf, sampleView } from "../../verification/test/support/camera-images.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-requested-changes-"));
 process.env.RENDERISM_DATA_DIR = dir;

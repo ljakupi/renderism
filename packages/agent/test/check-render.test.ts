@@ -29,7 +29,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { enlarged, sampleView, shifted, whiteRoom } from "../../render/test/support/camera-images.ts";
+import { enlarged, sampleView, shifted, whiteRoom } from "../../verification/test/support/camera-images.ts";
 import { answerChecks, CHECK_USD, type Reported } from "./support/checker-service.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-check-render-"));

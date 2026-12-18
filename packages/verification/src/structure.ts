@@ -1,8 +1,5 @@
 // Structure check: does a render still show the building of its source image?
-import sharp from "sharp";
-import { imageSize } from "@renderism/images";
-
-const open = (path: string) => sharp(path, { failOn: "none" }).rotate(); // rotate(): apply the camera's orientation tag
+import { imageSize, openImage } from "@renderism/images";
 
 /** The width outlines are compared at, in pixels: fine enough for a window, coarse enough to be quick. */
 const W = 384;
@@ -19,7 +16,7 @@ export type StructureReport = {
 };
 
 async function pixels(path: string, width: number, height: number, channels: 1 | 3) {
-  const image = open(path).resize(width, height, { fit: "fill" }).flatten({ background: "#ffffff" });
+  const image = openImage(path).resize(width, height, { fit: "fill" }).flatten({ background: "#ffffff" });
   return (channels === 1 ? image.greyscale() : image.toColourspace("srgb")).raw().toBuffer();
 }
 

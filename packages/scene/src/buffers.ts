@@ -99,12 +99,25 @@ async function readSceneJson(folder: string): Promise<Scene> {
 function checkLimitsAndReferences(scene: Scene) {
   if (scene.occurrences.length > SCENE_LIMITS.occurrences) throw tooLarge("placed parts", scene.occurrences.length, SCENE_LIMITS.occurrences);
   if (scene.materials.length > SCENE_LIMITS.materials) throw tooLarge("materials", scene.materials.length, SCENE_LIMITS.materials);
+  // Views refer to occurrences by id (hiddenOccurrences), so an id must name one thing.
+  for (const [what, items] of [["material", scene.materials], ["mesh", scene.meshes], ["occurrence", scene.occurrences], ["view", scene.views]] as const) {
+    const seen = new Set<string>();
+    for (const { id } of items) {
+      if (seen.has(id)) throw unreadable(`two of the ${what}s have the id ${JSON.stringify(id)}`);
+      seen.add(id);
+    }
+  }
   let placed = 0;
+  const world: number[][] = [];
   scene.occurrences.forEach((occurrence, i) => {
     if (occurrence.parent !== null && occurrence.parent >= i) throw unreadable(`occurrence ${i} has parent ${occurrence.parent}, which does not come before it`);
+    // Checked where the parents put it, so a chain of parents or a scale cannot carry it beyond the limit.
     // The contract already refuses a matrix that is not finite.
-    for (const t of [occurrence.matrix[3], occurrence.matrix[7], occurrence.matrix[11]]) {
-      if (t !== undefined && Math.abs(t) > MAX_COORDINATE_M) throw damaged(`occurrence ${i} is placed ${t} m from the origin`);
+    const parent = occurrence.parent === null ? undefined : world[occurrence.parent];
+    const placement = parent ? multiply(parent, occurrence.matrix) : occurrence.matrix;
+    world.push(placement);
+    for (const t of [placement[3], placement[7], placement[11]]) {
+      if (t !== undefined && !(Math.abs(t) <= MAX_COORDINATE_M)) throw damaged(`occurrence ${i} is placed ${t} m from the origin`);
     }
     if (occurrence.mesh === null) return;
     const mesh = scene.meshes[occurrence.mesh];
@@ -179,13 +192,64 @@ async function checkValues(handle: Awaited<ReturnType<typeof open>>, mesh: Mesh,
   }
 }
 
-/** A hold for every occurrence whose matrix squashes it flat; the other occurrences are not touched. */
+/**
+ * A hold for every occurrence whose matrix squashes flat something that would be drawn: its own mesh or
+ * one beneath it. An empty group squashed flat hides nothing. The other occurrences are not touched.
+ */
 function placementFindings(occurrences: Occurrence[]): Finding[] {
-  return occurrences.filter((o) => Math.abs(determinant(o.matrix)) < SINGULAR_DETERMINANT).map((o) => hold(
-    "singular-transform",
-    `“${o.name}” is scaled to nothing in the model, so it cannot be drawn.`,
-    `In the model, give “${o.name}” its size back (or delete it if it is not needed), save, and add the file again.`,
-  ));
+  const drawn = occurrences.map((o) => o.mesh !== null);
+  // A parent comes before its children, so walking backwards reaches every child before its parent.
+  for (let i = occurrences.length - 1; i >= 0; i--) {
+    const parent = occurrences[i]?.parent;
+    if (drawn[i] && parent !== null && parent !== undefined) drawn[parent] = true;
+  }
+  return occurrences.flatMap((o, i) => {
+    if (!drawn[i] || Math.abs(determinant(o.matrix)) >= SINGULAR_DETERMINANT) return [];
+    const name = nameInModel(occurrences, i);
+    return [hold(
+      "singular-transform",
+      `${name} is scaled to nothing in the model, so it cannot be drawn.`,
+      `In the model, give ${name} its size back (or delete it if it is not needed), save, and add the file again.`,
+    )];
+  });
+}
+
+/**
+ * How the architect can find an occurrence in the model: its name; where another shares it, the
+ * groups it sits in (“Stair” in “South wing”); where those are the same too, which one of them it is.
+ * Worked out only for an occurrence that has a finding, so a large model is not walked for each part.
+ */
+function nameInModel(occurrences: Occurrence[], index: number): string {
+  const groupsOf = (i: number): string[] => {
+    const groups: string[] = [];
+    for (let parent = occurrences[i]?.parent ?? null; parent !== null; parent = occurrences[parent]?.parent ?? null) {
+      groups.unshift(occurrences[parent]?.name ?? "");
+    }
+    return groups;
+  };
+  const name = occurrences[index]?.name ?? "";
+  const quoted = `“${name}”`;
+  const sameName = occurrences.flatMap((o, i) => (o.name === name ? [i] : []));
+  if (sameName.length < 2) return quoted;
+  const groups = groupsOf(index);
+  const where = groups.length ? `${quoted} in ${groups.map((group) => `“${group}”`).join(" › ")}` : quoted;
+  const key = groups.join("\u0000");
+  const samePlace = sameName.filter((i) => groupsOf(i).join("\u0000") === key);
+  if (samePlace.length < 2) return where;
+  return `${where} (number ${samePlace.indexOf(index) + 1} of the ${samePlace.length} there with this name)`;
+}
+
+/** The product of two row-major 4 × 4 matrices: `a` applied after `b`. */
+function multiply(a: number[], b: number[]): number[] {
+  const out = new Array<number>(16);
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      let sum = 0;
+      for (let k = 0; k < 4; k++) sum += (a[r * 4 + k] ?? 0) * (b[k * 4 + c] ?? 0);
+      out[r * 4 + c] = sum;
+    }
+  }
+  return out;
 }
 
 /** The determinant of a row-major 4 × 4 matrix, by its 2 × 2 minors. */

@@ -1,5 +1,5 @@
 // Issue #24 (C4 · Cross-view colour check): one element of a design, measured in several renders. The
-// contract, exported by @renderism/render (src/consistency.ts):
+// contract, exported by @renderism/verification (src/consistency.ts):
 //
 //   compareElement(regions, against?): Promise<ElementComparison>
 //     regions: { view: string; image: string; box: Box; side?: string }[]
@@ -36,7 +36,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import sharp from "sharp";
-import { BEIGE, BEIGE_SHADED_SIDE, FRONT_WALL, lit, paintedView, type Colour } from "../../render/test/support/painted-views.ts";
+import { BEIGE, BEIGE_SHADED_SIDE, FRONT_WALL, lit, paintedView, type Colour } from "./support/painted-views.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-consistency-"));
 process.env.RENDERISM_DATA_DIR = dir;
@@ -44,7 +44,7 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = (async () => {
   throw new Error("network access is not allowed in tests");
 }) as typeof fetch;
-const render = await import("../src/index.ts");
+const verification = await import("../src/index.ts");
 after(() => {
   globalThis.fetch = realFetch;
   rmSync(dir, { recursive: true, force: true });
@@ -56,7 +56,7 @@ type Against = {
   sun: { direction: number; height: number; light: "clear" | "soft" | "overcast"; why: string; lightBy: "user" | "assistant" } | null;
   sides: { sides: { name: string; faces: number }[]; cameras: []; north: number | null } | null;
 };
-const { compareElement } = render as unknown as { compareElement(regions: Region[], against?: Against): Promise<{ matches: boolean; differences: Difference[] }> };
+const { compareElement } = verification as unknown as { compareElement(regions: Region[], against?: Against): Promise<{ matches: boolean; differences: Difference[] }> };
 
 let files = 0;
 /** The front wall in a render of one of the sample views. */

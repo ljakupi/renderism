@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { enlarged, renderOf, sampleView } from "../../render/test/support/camera-images.ts";
+import { enlarged, renderOf, sampleView } from "../../verification/test/support/camera-images.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-agent-camera-moved-"));
 process.env.RENDERISM_DATA_DIR = dir;

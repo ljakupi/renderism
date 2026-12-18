@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { promisify } from "node:util";
 import sharp from "sharp";
-import { enlarged, renderOf, sampleView } from "./support/camera-images.ts";
+import { enlarged, renderOf, sampleView } from "../../verification/test/support/camera-images.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-correction-chain-"));
 process.env.RENDERISM_DATA_DIR = dir;

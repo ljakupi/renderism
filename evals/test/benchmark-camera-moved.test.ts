@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { enlarged, renderOf } from "../../packages/render/test/support/camera-images.ts";
+import { enlarged, renderOf } from "../../packages/verification/test/support/camera-images.ts";
 import { NOW, approx, isolate, readRun, repoRoot, stubImageModel, tempDir } from "./helpers.ts";
 
 isolate("renderism-benchmark-camera-");

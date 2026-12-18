@@ -804,5 +804,14 @@ Known limits:
 - Measured (free): the package's 74 tests, among them a cancel 300 ms into the check of a sparse `scene.bin` of about 2.45 GiB that stops within one chunk's time (the test's limit is the larger of 1 s and the time to check about two chunks).
 - Known limit: one chunk's check is not interrupted; a cancel waits for it (well under a second).
 
+### Follow-ups from the reviews of #150 and #169 (#174, 2026-12-18)
+- **`scene.import`** removes every leftover `scenes/.attempt-*` folder when it starts (a crash or restart during extract left them behind), also when the revision was already published. Published revisions are not touched.
+- **`readScene`** refuses two materials, meshes, occurrences or views with one id (`scene-invalid`), and checks the 1,000,000 m limit on each occurrence's world placement (its parents' matrices, scale included, composed), not its local translation alone (`buffer-invalid`).
+- **The hold `singular-transform`** is raised only for a placement that squashes something drawn (its own mesh or one beneath it); an empty group squashed flat raises none. Where two parts share a name, the hold names the groups it sits in (“Stair” in “South wing”), and where those are the same too, which one of them it is.
+- **`frameSize`** refuses an aspect whose short side would be under 2 px at the given long edge; every other size is unchanged.
+- **The advice on a misnamed file** suggests renaming it only when a reader of its real format can run here; otherwise it gives the `reader-unavailable` wording.
+- **`openImage`** (`@renderism/images`) is the one way a picture file is opened, used by the crops and by `structure.ts`, so both apply the orientation tag the same way. The error for a refused box is named `BoxRefused`; its reason is unchanged. `mergeUsage` and `usageCost` take a typed `TokenUsage` instead of `any`.
+- Measured (free): all tests pass (scene 96); the request guard for the sample building now also covers a render with two reference crops and a style reference, unchanged by this issue.
+
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, drawing views from the scene (#33). The order is in `PLAN.md`, section 6.

@@ -14,21 +14,38 @@ const PRICE = { input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrit
 export const CHECK_ESTIMATE_USD = 0.15;
 
 /**
+ * The token counts of one model request, as the service reports them. Every field may be left out
+ * or null: a report sent when a reply starts has no output count yet.
+ */
+export type TokenUsage = {
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+  /** How the cache writes split by lifetime, when the service says. */
+  cache_creation?: { ephemeral_5m_input_tokens?: number | null; ephemeral_1h_input_tokens?: number | null } | null;
+};
+
+const COUNTS = ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"] as const;
+
+/**
  * Combine two usage reports of the same API message. Later reports repeat or extend earlier
  * ones (counts only grow), and a report may leave fields out, so each count keeps its largest value.
+ * The result has the fields of both reports, so what the caller knew of either is kept in its type.
  */
-export function mergeUsage(previous: any, next: any): any {
+export function mergeUsage<N extends TokenUsage>(previous: undefined, next: N): N;
+export function mergeUsage<P extends TokenUsage, N extends TokenUsage>(previous: P, next: N): P & N;
+export function mergeUsage<P extends TokenUsage, N extends TokenUsage>(previous: P | undefined, next: N): N | (P & N);
+export function mergeUsage(previous: TokenUsage | undefined, next: TokenUsage): TokenUsage {
   if (!previous) return next;
-  const merged = { ...previous, ...next };
-  for (const key of ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]) {
-    merged[key] = Math.max(previous[key] ?? 0, next[key] ?? 0);
-  }
+  const merged: TokenUsage = { ...previous, ...next };
+  for (const key of COUNTS) merged[key] = Math.max(previous[key] ?? 0, next[key] ?? 0);
   merged.cache_creation = next.cache_creation ?? previous.cache_creation;
   return merged;
 }
 
 /** Cost in USD of the model requests whose usage records are given. */
-export function usageCost(usages: Iterable<any>): number {
+export function usageCost(usages: Iterable<TokenUsage>): number {
   let usd = 0;
   for (const u of usages) {
     // Cache writes cost more with the one-hour lifetime; without the breakdown assume five minutes.

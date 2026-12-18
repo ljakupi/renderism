@@ -15,12 +15,16 @@ class BoxRefused extends Error {
   readonly reason: string;
   constructor(message: string, reason: string) {
     super(message);
-    this.name = "FailureWithReason";
+    this.name = "BoxRefused";
     this.reason = reason;
   }
 }
 
-const open = (path: string) => sharp(path, { failOn: "none" }).rotate(); // rotate(): apply the camera's orientation tag
+/**
+ * Open an image file the one way every package does, so crops and outline maps agree on what is up:
+ * tolerant of small damage, with the camera's orientation tag applied.
+ */
+export const openImage = (path: string): sharp.Sharp => sharp(path, { failOn: "none" }).rotate();
 
 /** The size an image is displayed at, from its header: a photo stored on its side has width and height swapped. */
 function displayedSize(meta: sharp.Metadata): { width: number; height: number } | null {
@@ -68,7 +72,7 @@ function boxToPixels(box: Box, width: number, height: number) {
  * Used for everything sent to a model: Claude's eyes (small) and the image model's inputs (large).
  */
 export async function encodeImage(path: string, opts: { maxEdge: number; quality?: number; box?: Box; minEdge?: number }): Promise<EncodedImage> {
-  let image = open(path);
+  let image = openImage(path);
   let enlarge = false;
   if (opts.box) {
     const size = await imageSize(path);
@@ -108,7 +112,7 @@ export async function boxSize(path: string, box: Box): Promise<{ width: number; 
 
 /** Write a smaller JPEG copy for the browser next to a full-size render. */
 export async function writeWebCopy(path: string, outPath: string, maxEdge = 2048) {
-  await open(path).resize({ width: maxEdge, height: maxEdge, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88 }).toFile(outPath);
+  await openImage(path).resize({ width: maxEdge, height: maxEdge, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88 }).toFile(outPath);
 }
 
 /** The largest source, in pixels, a thumbnail is made from (50 megapixels). */
@@ -135,5 +139,5 @@ export async function thumbnailJpeg(path: string, width: number, height: number,
     width: Math.max(1, Math.min(width, Math.round(source.width * scale))),
     height: Math.max(1, Math.min(height, Math.round(source.height * scale))),
   };
-  return open(path).resize({ ...out, fit }).flatten({ background: "#ffffff" }).jpeg({ quality: 80 }).toBuffer();
+  return openImage(path).resize({ ...out, fit }).flatten({ background: "#ffffff" }).jpeg({ quality: 80 }).toBuffer();
 }

@@ -41,7 +41,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { z } from "zod";
-import { BEIGE, FRONT_WALL, lit, paintedView, type Colour } from "../../render/test/support/painted-views.ts";
+import { BEIGE, FRONT_WALL, lit, paintedView, type Colour } from "../../verification/test/support/painted-views.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "renderism-agent-consistency-"));
 process.env.RENDERISM_DATA_DIR = dir;
