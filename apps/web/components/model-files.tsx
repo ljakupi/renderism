@@ -5,10 +5,12 @@ import { memo, useEffect, useState } from "react";
 import type { ModelFile } from "@renderism/blender";
 import type { InputFile } from "@renderism/core";
 import { fileExtension } from "@renderism/core/files";
+import type { ModelScene } from "@/app/api/projects/[id]/model-scenes/route";
 import { api, fileSize } from "@/lib/client";
 import { useLive } from "@/lib/live";
 import { failures, versionName } from "@/lib/skp-contents";
 import type { Uploads } from "@/lib/uploads";
+import { ModelFileViews, useModelScenes } from "./model-file-views";
 import { PendingTiles } from "./pending-tiles";
 import { Materials, ScenesAndTags, SkpThumbnail } from "./skp-contents";
 import { ErrorNote, IconButton, Spinner } from "./ui";
@@ -47,17 +49,19 @@ type ModelFilesProps = { projectId: string; files: InputFile[]; uploads: Uploads
 /** The model files, one card each; the card of a SketchUp file shows what is in it. */
 export function ModelFiles({ projectId, files, uploads, onRemove }: ModelFilesProps) {
   const { contents, error } = useModelFiles(projectId, files);
+  const { scenes, error: scenesError } = useModelScenes(projectId);
   return (
     <div>
       <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <h3 id="model-file-heading" className="text-[15px] font-semibold">Model file</h3>
-        <p className="text-[13px] text-ink-soft">Optional. Renders are made from the views, not from this file</p>
+        <p className="text-[13px] text-ink-soft">Optional. For now, renders are made from your images, not from this file</p>
       </div>
-      <ul aria-labelledby="model-file-heading" className="space-y-2.5">
+      {scenesError && <div className="mb-2.5"><ErrorNote>{scenesError}</ErrorNote></div>}
+      <div className="space-y-2.5">
         {files.map((file) => (
-          <ModelFileCard key={file.id} projectId={projectId} file={file} contents={contents.get(file.id)} error={error} onRemove={onRemove} />
+          <ModelFileCard key={file.id} projectId={projectId} file={file} contents={contents.get(file.id)} scene={scenes.get(file.id)} error={error} onRemove={onRemove} />
         ))}
-      </ul>
+      </div>
       <ul aria-label="Model files being added" className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-3.5 empty:hidden">
         <PendingTiles uploads={uploads} section="model-file" />
       </ul>
@@ -65,15 +69,15 @@ export function ModelFiles({ projectId, files, uploads, onRemove }: ModelFilesPr
   );
 }
 
-type CardProps = { projectId: string; file: InputFile; contents: ModelFile | undefined; error: string; onRemove: (file: InputFile) => Promise<boolean> };
+type CardProps = { projectId: string; file: InputFile; contents: ModelFile | undefined; scene: ModelScene | undefined; error: string; onRemove: (file: InputFile) => Promise<boolean> };
 
-const ModelFileCard = memo(function ModelFileCard({ projectId, file, contents, error, onRemove }: CardProps) {
+const ModelFileCard = memo(function ModelFileCard({ projectId, file, contents, scene, error, onRemove }: CardProps) {
   const surfaces = contents?.surfaces;
   const type = FILE_TYPES[fileExtension(file.filename)] ?? "Model file";
   const version = surfaces?.status === "read" ? `, version ${versionName(surfaces.version)}` : "";
   const reading = reads(file, contents, error);
   return (
-    <li className="@container rounded-2xl border border-line bg-surface p-4">
+    <article aria-label={file.filename} className="@container rounded-2xl border border-line bg-surface p-4">
       {/* On a narrow card the picture goes above the rest. */}
       <div className="flex flex-col gap-x-4 gap-y-3 @md:flex-row">
         {surfaces?.status === "read" && surfaces.thumbnail ? (
@@ -95,11 +99,12 @@ const ModelFileCard = memo(function ModelFileCard({ projectId, file, contents, e
           </div>
           {reading && <p role="status" className="flex items-center gap-2 text-[13px] text-ink-soft"><Spinner />{reading}</p>}
           {(contents ? failures(contents) : isSketchUp(file) && error ? [error] : []).map((reason) => <ErrorNote key={reason}>{reason}</ErrorNote>)}
-          {contents && <ScenesAndTags file={contents} />}
+          {contents && <ScenesAndTags file={contents} scenesListed={scene !== undefined} />}
         </div>
       </div>
+      {scene && <ModelFileViews projectId={projectId} scene={scene} />}
       {surfaces?.status === "read" && <Materials projectId={projectId} materials={surfaces.materials} />}
-    </li>
+    </article>
   );
 });
 

@@ -813,5 +813,21 @@ Known limits:
 - **`openImage`** (`@renderism/images`) is the one way a picture file is opened, used by the crops and by `structure.ts`, so both apply the orientation tag the same way. The error for a refused box is named `BoxRefused`; its reason is unchanged. `mergeUsage` and `usageCost` take a typed `TokenUsage` instead of `any`.
 - Measured (free): all tests pass (scene 96); the request guard for the sample building now also covers a render with two reference crops and a style reference, unchanged by this issue.
 
+## Model views: each view knows its source (M2, #151, 2026-12-18)
+
+The shot list holds two kinds of view. A view of an uploaded image is what it was. A **model view** is a view of a published scene revision of a model file; it has no image and cannot be rendered yet.
+
+- **Stored** (migration 13): `views.source` (JSON, null for an image view), `views.revision`, and the table `view_revisions`, one row per change of a model view's source with its `geometry_key` and `camera_key`. A model view has no `input_id` and the key `model-view/<id>`, which is never a file.
+- **Code** in `packages/core/src`: `view-route.ts` (`routeOf`, the one place that decides the route), `model-view-source.ts` (the source, its keys, `whatIsStale`), `model-views.ts` (`addModelView`, `moveModelView`, `setModelVisibility`, `publishedScenes`), `saved-views.ts` (the saved views of a revision). `geometryKey` and `cameraKey` moved to `content-key.ts` in core, because `scene` depends on `core`; `@renderism/scene` re-exports them.
+- **The image route refuses a model view** by its key, its id, or any render that goes back to one (`checkRenderSource`), before a job or a charge. Model views are also left out of the estimates, the sun's cameras, the sun control, "n of m approved" and the views a list of requested changes renders.
+- **API**: `GET` and `POST /api/projects/<id>/views`; `GET /api/projects/<id>/model-scenes` gives what views can be made from.
+- **Assistant**: `<project_state>` gives every view its id and route, and for a model view the file, the saved view or "placed by hand", and "needs a camera". `set_shot_list` takes ids and files.
+- **App**: each row of the views panel says "From an image" or "From the model", and a model view "Needs a camera" or "File removed". The card of a model file whose scene was read lists its saved views with "Add as a view", and has "New view of the model".
+
+Known limits:
+- The camera is always null until M7, so `camera_key` is too, and the stored source accepts no camera yet.
+- Section planes of a saved view are not stored on the view and not part of its geometry key: the source has no place for them yet.
+- A removed model file that is added again is a new file: its old views keep the hold "source-missing", and a view cannot be removed from the list yet, only left out.
+
 ## Next
 Groundwork that is still open (the reference photographs; the benchmark runner is built, see above, and its real runs are deferred to #68), then the realism judge and baseline (Q1, Q2). On the SketchUp side, drawing views from the scene (#33). The order is in `PLAN.md`, section 6.
