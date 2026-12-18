@@ -424,6 +424,9 @@ importers:
       '@renderism/core':
         specifier: workspace:*
         version: link:../core
+      '@renderism/images':
+        specifier: workspace:*
+        version: link:../images
       '@renderism/scene':
         specifier: workspace:*
         version: link:../scene
@@ -431,9 +434,15 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
       sharp:
         specifier: ^0.34.0
         version: 0.34.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
 
   packages/render:
     dependencies:
