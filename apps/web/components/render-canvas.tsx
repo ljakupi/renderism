@@ -79,7 +79,7 @@ export const RenderCanvas = memo(function RenderCanvas({ projectId, views, liste
       {views.length === 0 ? (
         <EmptyPhase
           holds="Each view of your design gets its render here, with its earlier attempts kept as versions."
-          next="Add the views of your design in Model first."
+          next="Add images of your design in Model first. Views of the model cannot be rendered yet."
           action={<PhaseLink href={hrefFor({ phase: "model" })}>Add views</PhaseLink>}
         />
       ) : (

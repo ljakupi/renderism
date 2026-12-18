@@ -3,7 +3,9 @@
 import { Box, Images } from "lucide-react";
 import { memo, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import type { Artifact, InputFile, Project, View } from "@renderism/core";
+import { routeOf } from "@renderism/core/view-route";
 import { count } from "@/lib/client";
+import { useLive } from "@/lib/live";
 import type { FileSection } from "@/lib/model-files";
 import type { Uploads } from "@/lib/uploads";
 import { PhaseHeader } from "./canvas";
@@ -40,9 +42,11 @@ export const ModelCanvas = memo(function ModelCanvas({ project, inputs, views, l
   const addingViews = useAdding(uploads, "view");
   const addingModelFiles = useAdding(uploads, "model-file");
   const modelFiles = useMemo(() => inputs.filter(isModelFile), [inputs]);
-  const empty = views.length === 0 && modelFiles.length === 0 && !addingViews && !addingModelFiles;
-  const summary = views.length + modelFiles.length > 0
-    ? [count(views.length, "view", "views"), modelFiles.length > 0 && count(modelFiles.length, "model file", "model files")].filter(Boolean).join(" · ")
+  const modelViews = useLive((state) => state.views.filter((view) => routeOf(view) === "model").length);
+  const allViews = views.length + modelViews;
+  const empty = allViews === 0 && modelFiles.length === 0 && !addingViews && !addingModelFiles;
+  const summary = allViews + modelFiles.length > 0
+    ? [count(allViews, "view", "views"), modelFiles.length > 0 && count(modelFiles.length, "model file", "model files")].filter(Boolean).join(" · ")
     : undefined;
 
   return (

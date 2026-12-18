@@ -5,7 +5,7 @@ import { requireProject, storeProject } from "./projects.ts";
 import { buildingSidesInput, sunInput, sunLight } from "./sun-schema.ts";
 import { sameName, storedAngle, sunName, withZeroTurned, zeroTurned, type BuildingSides, type Camera, type StoredSun, type SunLight, type SunRead } from "./sun.ts";
 import type { Project } from "./types.ts";
-import { listViews } from "./views.ts";
+import { listImageViews } from "./views.ts";
 
 /** A sun or a light that was refused, with the reason in a sentence. */
 export class SunRefused extends Error {}
@@ -22,7 +22,7 @@ function checkedSides(projectId: string, input: SidesInput): SidesInput {
   const { sides, cameras } = parsed.data;
   const names = new Set(sides.map(({ name }) => name));
   if (names.size !== sides.length) throw refused("Two sides have the same name. Give every side its own.");
-  const files = new Set(listViews(projectId).map(({ relPath }) => relPath));
+  const files = new Set(listImageViews(projectId).map(({ relPath }) => relPath));
   const seen = new Set<string>();
   for (const { view, shows } of cameras) {
     if (!files.has(view)) throw refused(`${view} is not a view of this project. Give the view's file exactly as the shot list in <project_state> gives it.`);
@@ -59,7 +59,7 @@ export function setSides(projectId: string, input: SidesInput): Project {
 
 /** The stored cameras that new sides leave out and that still hold: their view is in the project, and every side they show is among the new ones. */
 function camerasToKeep(projectId: string, before: BuildingSides, now: BuildingSides): Camera[] {
-  const files = new Set(listViews(projectId).map(({ relPath }) => relPath));
+  const files = new Set(listImageViews(projectId).map(({ relPath }) => relPath));
   return before.cameras.flatMap((camera) => {
     if (!files.has(camera.view) || now.cameras.some(({ view }) => view === camera.view)) return [];
     const shows = camera.shows.flatMap((name) => now.sides.find((side) => sameName(side.name, name))?.name ?? []);

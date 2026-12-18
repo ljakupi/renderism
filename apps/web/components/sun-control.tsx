@@ -4,6 +4,7 @@ import { memo, useMemo, useState } from "react";
 import type { Project, View } from "@renderism/core";
 import { findSidesLimit, newSunEstimate } from "@renderism/core/estimates";
 import { sameSun, SUN_LIGHTS, sunName, type BuildingSides, type StoredSun, type SunLight } from "@renderism/core/sun";
+import { routeOf } from "@renderism/core/view-route";
 import { api, count, inWords, money } from "@/lib/client";
 import { useLive, useLiveProject } from "@/lib/live";
 import { VIEW_TYPE_NAMES } from "@/lib/model-files";
@@ -25,7 +26,7 @@ export const SunControl = memo(function SunControl({ projectId }: { projectId: s
     (a, b) => a === b || (a !== null && b !== null && sameSun(a, b) && a.why === b.why && a.lightBy === b.lightBy),
   );
   const allViews = useLive((state) => state.views);
-  const views = useMemo(() => allViews.filter((view) => view.included), [allViews]);
+  const views = useMemo(() => allViews.filter((view) => view.included && routeOf(view) === "image"), [allViews]);
   return (
     // Below the renders where the canvas is too narrow to show both: the renders come first (`RenderCanvas`).
     <section id="sun" tabIndex={-1} aria-labelledby="sun-heading" className="@container order-last mt-6 rounded-2xl border border-line bg-surface px-5 py-2.5 @lg:order-none @lg:mt-0 @lg:mb-5">

@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Artifact, InputFile, View, ViewGroup } from "@renderism/core";
 import { MARK_SHAPES } from "@renderism/core/drawn-changes";
+import { routeOf } from "@renderism/core/view-route";
 import { navigate, useAddress, type Destination } from "@/lib/address";
 import { api, downloadUrl, fileUrl, isTypingOrInDialog, saveFile, webOf } from "@/lib/client";
 import { deliveryRows, fourKInProgress } from "@/lib/deliver";
@@ -35,7 +36,7 @@ import { ToolRail } from "./tool-rail";
 import { TopBar } from "./top-bar";
 import { cx } from "./ui";
 import type { ZoomControls } from "./view-frame";
-import { stateLine, viewRows, ViewsPanel, type ShotListActions } from "./views-panel";
+import { panelRows, stateLine, viewRows, ViewsPanel, type ShotListActions } from "./views-panel";
 
 const NO_RENDER_YET = "Available once a view has a render.";
 const NO_SELECTED_RENDER = "Select a view that has a render first.";
@@ -155,20 +156,25 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
       }),
     [views, listed, artifacts, jobs],
   );
-  const approval = useMemo(() => approvalCount(shotList), [shotList]);
+  // Render shows the views of uploaded images only: a view of the model has nothing to approve there yet.
+  const approval = useMemo(() => approvalCount(shotList.filter((view) => routeOf(view) === "image")), [shotList]);
   const rejectedOnly = useMemo(() => views.map((view) => rejectedOnlyCount(viewRenders(view, artifacts))), [views, artifacts]);
   const rejectedKept = rejectedOnly.some((count) => count > 0);
   const linesKey = useMemo(() => states.map((state, index) => stateLine(state, rejectedOnly[index] ?? 0)).join("\n"), [states, rejectedOnly]);
   // Look needs only where each view stands, not its progress.
   const keysKey = states.map((state) => state.key).join("\n");
   const stateKeys = useMemo(() => states.map(({ key }) => ({ key })), [keysKey]);
-  const rows = useMemo(() => viewRows(views, groups, linesKey.split("\n"), listed), [views, groups, linesKey, listed]);
+  const imageRows = useMemo(() => viewRows(views, groups, linesKey.split("\n"), listed), [views, groups, linesKey, listed]);
+  const rows = useMemo(() => panelRows(shotList, imageRows), [shotList, imageRows]);
   const selected = views.some((view) => view.id === viewId) ? viewId : null;
+  // A view of the model can be selected in the panel, but has no render to open yet.
+  const modelViewIds = useMemo(() => new Set(shotList.filter((view) => routeOf(view) === "model").map((view) => view.id)), [shotList]);
+  const selectedModelView = viewId !== null && modelViewIds.has(viewId) ? viewId : null;
   const delivery = useMemo(() => deliveryRows(groups, shotList), [groups, shotList]);
   // Job progress arrives many times a second; Deliver only changes when the set of 4K files being made does.
   const fourKKey = fourKInProgress(jobs).join("\n");
   const fourKMaking = useMemo(() => new Set(fourKKey ? fourKKey.split("\n") : []), [fourKKey]);
-  const notRendered = useMemo(() => rows.filter((row) => !groups.some((group) => group.source === row.relPath)), [rows, groups]);
+  const notRendered = useMemo(() => imageRows.filter((row) => !groups.some((group) => group.source === row.relPath)), [imageRows, groups]);
 
   const selectedView = views.find((view) => view.id === selected);
   // Drawing on the selected view, in Model; its tools then take the place of Model's.
@@ -182,7 +188,7 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
   const compareGroup = selectedGroup ?? groups[0];
 
   // One view: the selected view, or else the first, on its own.
-  const oneViewView = phase === "render" && oneView ? (selectedView ?? views[0]) : undefined;
+  const oneViewView = phase === "render" && oneView && !selectedModelView ? (selectedView ?? views[0]) : undefined;
   const oneViewIndex = oneViewView ? views.indexOf(oneViewView) : -1;
   // A render's progress gives every view a new state object; One view, its strip and the chat
   // change only when the state itself does, or the view's renders.
@@ -236,8 +242,8 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
   );
   // In Render a view chosen in the panel opens on its own, at its chosen version; elsewhere it is selected.
   const viewHref = useCallback(
-    (id: string) => hrefFor(phase === "render" ? { phase, view: id, one: true, version: null } : { view: id }),
-    [phase, hrefFor],
+    (id: string) => hrefFor(phase === "render" ? { phase, view: id, one: !modelViewIds.has(id), version: null } : { view: id }),
+    [phase, hrefFor, modelViewIds],
   );
   const aboutView = oneViewEntry?.name;
   const aboutVersion = oneViewEntry && shown ? oneViewEntry.renders.indexOf(shown) + 1 : 0;
@@ -393,7 +399,7 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
     return { open: openImage, remove: (input: InputFile) => call(() => removeInput(input)), choose: () => choosers.current?.chooseReferences() };
   }, [openImage, removeInput]);
 
-  const nothingBrought = !adding && !inputs.some((input) => input.kind === "snapshot" || isModelFile(input));
+  const nothingBrought = !adding && modelViewIds.size === 0 && !inputs.some((input) => input.kind === "snapshot" || isModelFile(input));
   // Look shows the reference photos whether or not there are views, and Model the scene previews of a
   // project that started from scratch; the grid is never behind an image.
   const empty = { model: nothingBrought && previews.length === 0, look: views.length === 0 && references.length === 0 && !referencesAdding, render: views.length === 0, deliver: groups.length === 0 }[phase];
@@ -411,7 +417,7 @@ function ProjectScreen({ projectId, fallbackPhase, layout }: Omit<Props, "initia
 
       <div className="flex min-h-0 flex-1">
         <ToolRail tools={tools} mode={modeHere} assistantOpen={assistantOpen} on={railOn} unavailable={unavailable} onUse={applyTool} />
-        <ViewsPanel projectId={projectId} rows={rows} selected={oneViewView?.id ?? selected} open={viewsOpen} onToggle={toggleViews} hrefFor={hrefFor} viewHref={viewHref} actions={listActions} error={listError} />
+        <ViewsPanel projectId={projectId} rows={rows} selected={oneViewView?.id ?? selected ?? selectedModelView} open={viewsOpen} onToggle={toggleViews} hrefFor={hrefFor} viewHref={viewHref} actions={listActions} error={listError} />
 
         <div className="relative flex min-w-0 flex-1">
           <main className={cx("min-w-0 flex-1 overflow-y-auto px-6 py-5", empty && "drafting-grid", (oneViewEntry || isDrawing) && "flex flex-col")}>

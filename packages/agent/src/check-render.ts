@@ -3,7 +3,7 @@ import {
   addCost, FailureWithReason, getArtifactByPath, listApprovals, listArtifactsOfKind, listMessages, newId, renderSun, requireProject, storedChanges, sunInView, updateArtifactMeta, viewOfSource, type Artifact, type FindingNote,
 } from "@renderism/core";
 import { askModel, CHECK_ESTIMATE_USD, MODEL } from "@renderism/ai";
-import { imagePath, setFinalRender } from "@renderism/render";
+import { imagePath, refuseModelView, setFinalRender } from "@renderism/render";
 import { checkCamera, checkPairs, framingChange, storedCameraReport, type Framing } from "@renderism/verification";
 import { z } from "zod";
 import { checkAnswer, checkQuestion, CHECKER_INSTRUCTIONS, type Allowed } from "./check-request.ts";
@@ -70,9 +70,11 @@ const running = (shared.__renderismChecks ??= new Map());
 
 /**
  * Compare a render with its source and store what differs on the render. A render is checked once:
- * asked again, the stored findings come back without a call, so a second try cannot lose one.
+ * asked again, the stored findings come back without a call, so a second try cannot lose one. A render
+ * of a view of the 3D model is refused, whether it was checked or not.
  */
 export async function checkRender(projectId: string, relPath: string, options: CheckOptions): Promise<Finding[]> {
+  refuseModelView(projectId, relPath);
   const render = renderOf(projectId, relPath);
   const stored = storedFindings(render);
   if (stored) return stored;
@@ -126,6 +128,7 @@ async function makeCheck(projectId: string, render: Artifact, { signal, turnId }
  * (A finding that was corrected belongs to the earlier render; the corrected one has its own check.)
  */
 export function chooseCheckedRender(projectId: string, relPath: string, caveats: string, notes: readonly FindingNote[]): void {
+  refuseModelView(projectId, relPath);
   const findings = storedFindings(renderOf(projectId, relPath));
   if (!findings) {
     throw new FailureWithReason(

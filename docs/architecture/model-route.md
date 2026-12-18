@@ -105,7 +105,7 @@ One **scene revision** per (source file bytes, adapter, adapter version, adapter
   - `lookKey` = material overlay revision + lighting revision + entourage revision
   - `recipeKey` = cameraKey + lookKey + renderer settings (variant, Mitsuba version, spp, seed, denoiser) + size
   - `photoKey` (H3) = recipeKey + the group's look revision + reference crop boxes + `PHOTO_RULES_VERSION`
-  - All keys are computed by one module, `packages/scene/src/keys.ts`, created by M1.
+  - All keys are computed by one module, `packages/scene/src/keys.ts`, created by M1. `geometryKey` and `cameraKey` are defined in `packages/core/src/content-key.ts`, because the views that store them live in `core` and `scene` depends on `core`; `keys.ts` re-exports them.
 - **What goes stale.** A change of camera or geometry stales the view's confirmation (M10), drafts, approvals and checks. A change of look stales drafts, approvals and the cross-view checks, but **not** the camera confirmation. A change of the check evidence (the original export PNG) stales only the confirmation.
 - **Confirmed view** (M10): the architect has confirmed `cameraKey`; until then no physical draft that counts and no AI request for the view.
 

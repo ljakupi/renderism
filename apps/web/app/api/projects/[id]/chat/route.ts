@@ -1,5 +1,5 @@
 import { needsChangesBlock, resetAgentSession, startAgentTurn, stopAgentTurn, sunTurnBlock, viewContextBlock, type OnScreen, type SunTurn } from "@renderism/agent";
-import { getArtifactByPath, getView, listArtifactsOfKind, listViews, MAX_REVIEW_NOTE, requestHistory, setViewReview, viewOfSource, type Project, type View } from "@renderism/core";
+import { getArtifactByPath, getView, listArtifactsOfKind, listImageViews, MAX_REVIEW_NOTE, requestHistory, routeOf, setViewReview, viewOfSource, type Project, type View } from "@renderism/core";
 import { findSidesLimit } from "@renderism/core/estimates";
 import { z } from "zod";
 import { viewRenders } from "@/lib/render-states";
@@ -35,6 +35,7 @@ function onScreen(projectId: string, relPath: string): OnScreen {
 function viewToRender(projectId: string, viewId: string): View {
   const view = getView(viewId);
   if (!view || view.projectId !== projectId) throw new HttpError(404, "That view is not in this project any more. Reload the page to see the current list.");
+  if (routeOf(view) === "model") throw new HttpError(409, `"${view.name}" comes from the 3D model, so it is rendered from the model, not from an image.`);
   if (!view.included) throw new HttpError(409, `"${view.name}" is left out of the renders, so it is not rendered again. Include it in the list of views first.`);
   return view;
 }
@@ -47,7 +48,7 @@ function viewsForSun(project: Project, viewIds: readonly string[]): SunTurn {
 
 /** Working out the sides of the building, for what the button stated at most; refused while there is no view to work them out for. */
 function sidesForSun(projectId: string): SunTurn {
-  const views = listViews(projectId).filter((view) => view.included).length;
+  const views = listImageViews(projectId).filter((view) => view.included).length;
   if (!views) throw new HttpError(409, "Every view is left out of the renders. Include a view in the list of views first.");
   return { task: "sides", limitUsd: findSidesLimit(requestHistory(), views) };
 }

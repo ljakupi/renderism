@@ -97,7 +97,7 @@ export const LookCanvas = memo(function LookCanvas({ project, views: allViews, l
             {views.length === 0 ? (
               <EmptyPhase
                 holds="Look will hold the look of your renders in a line, and the first renders to judge it on."
-                next="Add the views of your design in Model first, then start the first renders here."
+                next="Add images of your design in Model first, then start the first renders here. Views of the model cannot be rendered yet."
                 action={<PhaseLink href={hrefFor({ phase: "model" })}>Add views in Model</PhaseLink>}
               />
             ) : rendered.length === 0 && run.unsorted.length > 0 ? (
