@@ -1,0 +1,16 @@
+{
+  "name": "@renderism/physical",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-timeout=600000 test/*.test.ts"
+  },
+  "dependencies": {
+    "@renderism/core": "workspace:*",
+    "@renderism/scene": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "sharp": "^0.34.0"
+  }
+}

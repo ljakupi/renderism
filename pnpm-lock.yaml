@@ -419,6 +419,22 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  packages/physical:
+    dependencies:
+      '@renderism/core':
+        specifier: workspace:*
+        version: link:../core
+      '@renderism/scene':
+        specifier: workspace:*
+        version: link:../scene
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      sharp:
+        specifier: ^0.34.0
+        version: 0.34.5
+
   packages/render:
     dependencies:
       '@renderism/ai':
